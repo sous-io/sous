@@ -1173,6 +1173,8 @@ export interface SearchMatch {
     readonly score: number;
     /** Every version a matched recipe publishes, oldest first. */
     readonly versions?: string[];
+    /** The newest stable version a matched recipe publishes (the newest prerelease when it has no stable one). */
+    readonly latest?: string;
     /** The version this project pins of a matched recipe, from this repository. */
     readonly installed?: string;
 }

@@ -2095,3 +2095,9 @@ All in `packages/sous-plugin-recipes/`. Ruling by the user, 2026-10-30 (ADR 0022
 - **Changed** "should mask the value for a secret" (`sous-plugin-cli/src/terminal-prompter.spec.ts`): the written output starts with a blank line.
   - **Why:** every question now starts with a blank line, so it stands apart from the output above it, as it did before the refactor.
 - **New** "should write a blank line before each question, but not before a re-ask" (`sous-plugin-cli/src/terminal-prompter.spec.ts`).
+
+### A search shows each recipe's latest version, not every version (sous-plugin-recipes, sous)
+
+- **Changed** "should narrow repo list and repo search to what is installed" (`sous/test/integration/browse-flags.test.ts`): it expects the installed version, then the latest one, instead of the list "1.0.0, 1.1.0".
+  - **Why:** the search table's Versions column listed every published version, so a recipe with dozens of them took most of a terminal's width and left the description a narrow strip. The column is now Latest, as in `recipe list`; the command's data still carries every version.
+- **New** "should show only the latest version of a matched recipe" (`sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`).

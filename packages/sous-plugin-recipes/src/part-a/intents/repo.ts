@@ -544,6 +544,7 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
             const score = Math.max(matchScore(input.text, splitRecipeKey(key).name, recipe.description), matchScore(input.text, key));
 
             const pinned = lock.recipes[key]?.repo === repo.name ? lock.recipes[key]!.version : undefined;
+            const version = latestVersion(recipe.versions);
 
             if (score > 0) {
                 matches.push({
@@ -554,6 +555,7 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
                     ...(recipe.description === undefined ? {} : { description: recipe.description }),
                     score,
                     versions: sortVersions(Object.keys(recipe.versions)),
+                    ...(version === undefined ? {} : { latest: version }),
                     ...(pinned === undefined ? {} : { installed: pinned }),
                 });
             }
@@ -561,8 +563,6 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
             if (input.installed === true) {
                 continue;
             }
-
-            const version = latestVersion(recipe.versions);
 
             for (const variable of (version === undefined ? undefined : recipe.versions[version]?.variables) ?? []) {
                 const variableScore = matchScore(input.text, variable.name, variable.description);

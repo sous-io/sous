@@ -1,7 +1,7 @@
 import { BufferedReporter, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, Table, TextBlock, VariableSet, type Context } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
 import { lockShowOutputs, storeGcOutputs } from "../../part-b/intents/lock-intents.js";
-import type { LockDiff, LockShowResult, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
+import type { LockDiff, LockShowResult, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
 import { describeSize, finish, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
 import { namespaceListOutputs, recipeListOutputs, repoSearchOutputs, subscriptionListOutputs } from "./catalog-outputs.js";
 import { repoAddOutputs } from "./repo-outputs.js";
@@ -36,6 +36,32 @@ describe("the browsing outputs", () => {
 
         expect(kind?.minWidth).toBeGreaterThanOrEqual("namespace".length);
         expect(kind?.overflow).toBe("truncate");
+    });
+
+    /**
+     * A search row shows only the newest version: a recipe with dozens of versions would otherwise
+     * take most of the terminal and leave the description a narrow strip.
+     *
+     * repoSearchOutputs(ctx, { text: "x" }, [match with versions 1.0.0, 1.1.0 and latest 1.1.0])
+     * -> the row's Latest cell is "1.1.0", and the data still carries every version
+     */
+    it("should show only the latest version of a matched recipe", () => {
+        const match: SearchMatch = {
+            ref: { kind: "recipe" } as SearchMatch["ref"],
+            key: "workflow/a",
+            kind: "recipe",
+            repo: "acme",
+            description: "Does a thing.",
+            score: 100,
+            versions: ["1.0.0", "1.1.0"],
+            latest: "1.1.0",
+        };
+        const outputs = repoSearchOutputs(fakeContext(), { text: "x" }, [match]);
+        const table = outputs.toArray()[1]?.result as Table;
+
+        expect(table.columns.map((column) => column.key)).toEqual(["key", "kind", "latest", "repo", "description"]);
+        expect(table.rows[0]).toMatchObject({ latest: "1.1.0" });
+        expect(outputs.toPlain()).toEqual({ matches: [match] });
     });
 
     /** `--installed` and `--latest` change what the Command Variables and the empty text say. */
