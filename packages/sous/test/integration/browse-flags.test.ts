@@ -290,7 +290,7 @@ describe("the browsing flags and the newer-version notice", () => {
    * `sous repo list --installed` keeps the repositories something is installed
    * from and names the installed recipes under each row; `sous repo search
    * --installed` searches only installed recipes and shows the installed
-   * version.
+   * version beside the latest one.
    */
   it(
     "should narrow repo list and repo search to what is installed",
@@ -301,7 +301,7 @@ describe("the browsing flags and the newer-version notice", () => {
       const search = output(sous(projectRoot, "repo", "search", "a", "--installed", "--latest"));
       expect(search).toContain("workflow/alpha");
       expect(search).not.toContain("workflow/beta");
-      expect(search).toContain("1.0.0, 1.1.0");
+      expect(search).toMatch(/workflow\/alpha\s+1\.0\.0\s+1\.1\.0\s/);
     },
     CLI_TIMEOUT
   );

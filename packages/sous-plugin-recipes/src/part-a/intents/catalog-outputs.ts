@@ -77,7 +77,8 @@ const CONTENT_COLUMNS: TableColumn[] = [
 const SEARCH_COLUMNS: TableColumn[] = [
     { key: "key", header: "Match", kind: "path", overflow: "truncate", minWidth: 12 },
     { key: "kind", header: "Kind", overflow: "truncate", minWidth: 9 },
-    { key: "versions", header: "Versions", overflow: "truncate", minWidth: 7 },
+    // The newest version only: every published version would crowd the description out. `recipe show` lists them all.
+    { key: "latest", header: "Latest", overflow: "truncate", minWidth: 6 },
     { key: "repo", header: "Repository", overflow: "truncate", priority: "medium" },
     { key: "description", header: "What it is", overflow: "wrap", flex: 1, priority: "low", minWidth: 16 },
 ];
@@ -86,7 +87,8 @@ const SEARCH_COLUMNS: TableColumn[] = [
 const INSTALLED_SEARCH_COLUMNS: TableColumn[] = [
     { key: "key", header: "Recipe", kind: "path", overflow: "truncate", minWidth: 12 },
     { key: "installed", header: "Installed", overflow: "truncate", minWidth: 9 },
-    { key: "versions", header: "Versions", overflow: "truncate", minWidth: 7 },
+    // The newest version only: every published version would crowd the description out. `recipe show` lists them all.
+    { key: "latest", header: "Latest", overflow: "truncate", minWidth: 6 },
     { key: "repo", header: "Repository", overflow: "truncate", priority: "medium" },
     { key: "description", header: "What it is", overflow: "wrap", flex: 1, priority: "low", minWidth: 16 },
 ];
@@ -452,7 +454,7 @@ export function repoSearchOutputs(ctx: Context, input: RepoSearchInput, result: 
             result.map((match) => ({
                 key: match.key,
                 kind: match.kind,
-                versions: match.versions?.join(", ") ?? "",
+                latest: match.latest ?? "",
                 installed: match.installed ?? "",
                 repo: match.repo,
                 description: match.description !== undefined && match.description.length > 0 ? match.description : "no description published",
