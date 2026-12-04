@@ -372,8 +372,10 @@ publishes something. A bump edits the manifest in place, so comments, field orde
 block of YAML prose may be re-wrapped and the space before a trailing comment collapsed to one.
 
 !> A release commits the version bumps and the index, and nothing else; the only other commit sous ever makes
-for you is `sous repo submit --commit`. It refuses to run while anything else is
-uncommitted, because a tag names one commit and the index records what each recipe folder holds right now. It also
+for you is `sous repo submit --commit`. It refuses to run while a recipe folder, `sous.repo.yaml` or the index has
+uncommitted changes, because a tag names one commit and the index records what each recipe folder holds right now.
+Uncommitted changes to any other file (such as the project files a newer sous rewrites when it runs its
+migrations in a continuous integration checkout) do not stop it, and its commit leaves them out. It also
 refuses when git does not know who is committing: set `git config user.name` and `git config user.email` first, or
 give that identity to the account a continuous integration job runs as (the scaffolded workflow already does).
 

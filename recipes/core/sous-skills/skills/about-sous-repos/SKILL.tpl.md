@@ -103,8 +103,10 @@ the next release that publishes a version.
 
 ## Releasing
 
-`sous repo release` publishes. It refuses to run while anything is uncommitted, or while git
-cannot say who is committing. In one run it:
+`sous repo release` publishes. It refuses to run while a recipe folder, the repository manifest or
+the index has uncommitted changes, or while git cannot say who is committing. Uncommitted changes
+to other files (a project file a sous migration rewrote, for example) do not stop it, and its
+commit leaves them out. In one run it:
 
 1. validates every manifest;
 2. finds the recipes whose files changed since the tag that last published them (a recipe never

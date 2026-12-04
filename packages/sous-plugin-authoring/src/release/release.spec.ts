@@ -457,12 +457,59 @@ describe("runRelease()", () => {
         expect(reporter.at("error").join("\n")).toContain("which has never been published");
     });
 
-    /** Anything uncommitted stops a release before anything is written. */
-    it("should refuse to release while anything is uncommitted", async () => {
+    /**
+     * An uncommitted change inside a recipe folder stops a release before anything is written, and
+     * the error lists only the files that block it.
+     *
+     * // recipes/core/example/skills/example.md edited, scratch.md untracked
+     * // -> Cannot release while files it publishes have uncommitted changes.
+     * //      recipes/core/example/skills/example.md
+     */
+    it("should refuse to release while a recipe file is uncommitted, listing only that file", async () => {
+        writeFile(repo, "recipes/core/example/skills/example.md", "edited\n");
         writeFile(repo, "scratch.md", "scratch\n");
 
-        await expect(release({ yes: true })).rejects.toThrow(/uncommitted changes[\s\S]*scratch\.md/);
+        const failure = await release({ yes: true }).then(
+            () => undefined,
+            (error: unknown) => error as Error,
+        );
+
+        expect(failure).toBeInstanceOf(Error);
+        expect(failure!.message).toMatch(/files it publishes have uncommitted changes[\s\S]*recipes\/core\/example\/skills\/example\.md/);
+        expect(failure!.message).not.toContain("scratch.md");
         expect(tags()).toEqual([]);
+    });
+
+    /** An uncommitted repository manifest stops a release too: it says which folders are published. */
+    it("should refuse to release while the repository manifest is uncommitted", async () => {
+        fs.appendFileSync(path.join(repo, "sous.repo.yaml"), "# edited\n");
+
+        await expect(release({ yes: true })).rejects.toThrow(/uncommitted changes[\s\S]*sous\.repo\.yaml/);
+        expect(tags()).toEqual([]);
+    });
+
+    /**
+     * Uncommitted changes outside the recipe folders, the repository manifest and the index (the
+     * project files a sous migration rewrites in a continuous integration checkout, for example) do
+     * not stop a release, and the release commit leaves them out.
+     *
+     * // .sous/sous.lock.json and .sous/MEMORIES.tpl.md edited
+     * // -> released and tagged; both files are still uncommitted afterwards
+     */
+    it("should release past uncommitted changes outside what it publishes, and leave them out of its commit", async () => {
+        writeFile(repo, ".sous/sous.lock.json", "{}\n");
+        writeFile(repo, ".sous/MEMORIES.tpl.md", "memories\n");
+        commitAll(repo, "add project files");
+        writeFile(repo, ".sous/sous.lock.json", '{"migrated":"1.2.3"}\n');
+        writeFile(repo, ".sous/MEMORIES.tpl.md", "migrated\n");
+        writeFile(repo, "scratch.md", "scratch\n");
+
+        const result = await release({ ci: true });
+
+        expect(result.tagged).toEqual(["core/example@0.1.0"]);
+        expect(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").filter(Boolean)).toEqual(["sous.index.json"]);
+        expect(git(repo, "diff", "--name-only").split("\n")).toEqual([".sous/MEMORIES.tpl.md", ".sous/sous.lock.json"]);
+        expect(git(repo, "ls-files", "--others", "--exclude-standard")).toBe("scratch.md");
     });
 
     /** Flags that would mean two things at once are refused. */

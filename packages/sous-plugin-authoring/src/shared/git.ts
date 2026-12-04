@@ -22,6 +22,8 @@ export interface ChangedPath {
     /** The two status letters, trimmed: `M`, `??`, `A`. */
     readonly status: string;
     readonly path: string;
+    /** For a rename or a copy, the path it came from. */
+    readonly from?: string;
 }
 
 /** What a push did: sent new commits, or found the remote already had them. */
@@ -52,7 +54,53 @@ export class RepoGit {
     async uncommittedChanges(): Promise<ChangedPath[]> {
         const entries: GitStatusEntry[] = await this.runner.status(this.rootDir);
 
-        return entries.map((entry) => ({ status: entry.code.trim(), path: entry.path }));
+        return entries.map((entry) => ({ status: entry.code.trim(), path: entry.path, ...(entry.from === undefined ? {} : { from: entry.from }) }));
+    }
+
+    /**
+     * The uncommitted changes that touch any of these paths (files or folders, relative to the
+     * checkout's root, with forward slashes), with each path made relative to that root. A change
+     * outside the root never counts. An untracked folder counts when it holds one of the paths.
+     */
+    async uncommittedChangesWithin(paths: readonly string[]): Promise<ChangedPath[]> {
+        const changed = await this.uncommittedChanges();
+
+        if (changed.length === 0) {
+            return [];
+        }
+
+        // git reports paths from the top of the work tree, which may be above the root.
+        const prefix = (await this.run(["rev-parse", "--show-prefix"])).replace(/\/+$/, "");
+        const fromRoot = (entryPath: string): string | undefined => {
+            if (prefix === "") {
+                return entryPath;
+            }
+
+            return entryPath.startsWith(`${prefix}/`) ? entryPath.slice(prefix.length + 1) : undefined;
+        };
+        const wanted = paths.map((entry) => entry.replace(/^\.\//, "").replace(/\/+$/, ""));
+        const touches = (entryPath: string | undefined): boolean =>
+            entryPath !== undefined &&
+            wanted.some(
+                (wantedPath) =>
+                    wantedPath === "" ||
+                    wantedPath === "." ||
+                    entryPath === wantedPath ||
+                    entryPath.startsWith(`${wantedPath}/`) ||
+                    (entryPath.endsWith("/") && wantedPath.startsWith(entryPath)),
+            );
+        const within: ChangedPath[] = [];
+
+        for (const entry of changed) {
+            const entryPath = fromRoot(entry.path);
+            const from = entry.from === undefined ? undefined : fromRoot(entry.from);
+
+            if (touches(entryPath) || touches(from)) {
+                within.push({ status: entry.status, path: entryPath ?? entry.path, ...(from === undefined ? {} : { from }) });
+            }
+        }
+
+        return within;
     }
 
     /** The checked-out branch, or `undefined` on a detached head. */
