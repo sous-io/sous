@@ -4,7 +4,8 @@
  * published versions starts from, so `sous repo release` and a client building the same facts from
  * the repository's tags read it the same way.
  *
- * Nothing here judges what it reads beyond whether it can be read; a release adds its own checks.
+ * Nothing here judges what it reads beyond whether it can be read, and which keys a recipe manifest
+ * dropped because this sous does not know them; a release adds its own checks.
  */
 
 import path from "node:path";
@@ -114,7 +115,14 @@ export async function readRepoSnapshot(tools: PublishedTools, reader: TreeReader
 
         try {
             const raw = await parseFile(tools, reader, where);
-            const parsed = tools.recipeManifest.parse(raw, reader.nameOf(where));
+            const warnings: string[] = [];
+            const parsed = tools.recipeManifest.parse(raw, reader.nameOf(where), (message) => warnings.push(message));
+            const recipe = parsed.namespace === undefined ? {} : { recipe: `${parsed.namespace}/${parsed.name}` };
+
+            // A key this sous does not know was dropped; the author hears about each one.
+            for (const message of warnings) {
+                problems.push({ level: "warning", ...recipe, where, message });
+            }
 
             if (parsed.namespace === undefined) {
                 problems.push({

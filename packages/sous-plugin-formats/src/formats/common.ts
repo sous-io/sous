@@ -171,6 +171,12 @@ export const recipeKeySchema = z
   );
 
 /**
+ * The most characters of a recommendation's `reason` sous shows. `sous repo release` warns about a
+ * longer one and publishes it as written; display code shortens it to this length.
+ */
+export const RECOMMENDATION_REASON_MAX_LENGTH = 280;
+
+/**
  * The two ways one recipe can bring in another, named after the manifest lists
  * that declare them: `subscribes` is a co-subscription, whose files land in the
  * project and whose questions are asked; `depends` is a build dependency, a

@@ -1,8 +1,9 @@
 /**
- * Settling, at release time, the dependencies (and the replacements of retired recipes) that read more than one way: a GitLab URL with nested
- * groups (where does the project path end?) and a browser URL copied from a host's file view (which
- * recipe is that folder?). Each is settled once, by reading the index of every candidate repository
- * through its `repository-host` entity, and keeping the reading whose index publishes what was named.
+ * Settling, at release time, the dependencies (and the recommendations, and the replacements of
+ * retired recipes) that read more than one way: a GitLab URL with nested groups (where does the
+ * project path end?) and a browser URL copied from a host's file view (which recipe is that folder?).
+ * Each is settled once, by reading the index of every candidate repository through its
+ * `repository-host` entity, and keeping the reading whose index publishes what was named.
  * What it settled on is recorded in the index, so a consumer never probes.
  *
  * A failed read fails the release: it never falls through to the next reading, because that reading
@@ -13,6 +14,7 @@ import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { Reporter } from "@sous-io/sous-plugin-api";
 import { INDEX_FILENAME as INDEX_FILE } from "@sous-io/sous-plugin-formats";
+import { recommendationsOf } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type { IndexReader, PublishedProblem, PublishedRepo, SettledDependency, SettleResult } from "../../types.js";
@@ -47,10 +49,18 @@ export async function settleDependencyLocations(tools: PublishedTools, validatio
         return pending;
     };
 
-    // Each recipe's dependencies, then the replacements the repository manifest names for each
-    // recipe it retired.
+    // Each recipe's dependencies and recommendations, then the replacements the repository manifest
+    // names for each recipe it retired.
     const entries: Array<{ recipe: string; where: string; written: readonly string[] }> = [
-        ...validation.recipes.map((recipe) => ({ recipe: recipe.key, where: recipe.path, written: [...(recipe.manifest.depends ?? []), ...(recipe.manifest.subscribes ?? [])] })),
+        ...validation.recipes.map((recipe) => ({
+            recipe: recipe.key,
+            where: recipe.path,
+            written: [
+                ...(recipe.manifest.depends ?? []),
+                ...(recipe.manifest.subscribes ?? []),
+                ...recommendationsOf(recipe.manifest).map((entry) => entry.ref),
+            ],
+        })),
         ...Object.entries(validation.manifest.retired ?? {}).map(([key, retired]) => ({
             recipe: key,
             where: `${path.basename(validation.manifestPath)} retired['${key}']`,
@@ -143,8 +153,14 @@ async function settleOne(tools: PublishedTools, readings: readonly SousRef[], in
 
     const [choice] = matches as [IndexMatch];
     const range = readings.map((reading) => rangeOf(tools, reading)).find((written) => written !== undefined);
+    const namespace = choice.reading.kind === "namespace" ? namespaceNameOf(tools, choice.reading) : undefined;
 
-    return { identity: choice.location.identity, keys: choice.keys, ...(range === undefined ? {} : { range }) };
+    return {
+        identity: choice.location.identity,
+        keys: choice.keys,
+        ...(range === undefined ? {} : { range }),
+        ...(namespace === undefined ? {} : { namespace }),
+    };
 }
 
 /** The recipe keys a reading reaches in an index; empty when it publishes nothing of the kind. */

@@ -20,6 +20,7 @@ import type {
     InlineContent,
     IndexDependency,
     IndexFile,
+    IndexRecommendation,
     IndexReplacement,
     IndexVersion,
     LinkOrigin,
@@ -1320,7 +1321,7 @@ export interface RepoSnapshot extends PublishedRepo {
     readonly manifest: RepoManifest;
     /** Every recipe that could be read and names its namespace, in the order the manifest lists them. */
     readonly recipes: SnapshotRecipe[];
-    /** Every entry that could not be read, as an error. */
+    /** Every entry that could not be read, as an error; every key a recipe manifest dropped, as a warning. */
     readonly problems: PublishedProblem[];
 }
 
@@ -1332,6 +1333,8 @@ export interface SettledDependency {
     readonly keys: string[];
     /** The range the manifest wrote. */
     readonly range?: string;
+    /** The namespace, when it settled to a whole namespace rather than to recipes. */
+    readonly namespace?: string;
 }
 
 /** What settling found. */
@@ -1367,7 +1370,14 @@ export interface DeclaredDependencies {
 }
 
 /** What a published version records beyond its hash, tag and date. */
-export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "variables">;
+export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables">;
+
+/** One recommendation as a release records it, and whether its range is the default for a sibling. */
+export interface SettledRecommendation {
+    readonly entry: IndexRecommendation;
+    /** True for a sibling recipe named with no range, recorded as `^<its version at release>`. */
+    readonly siblingDefault: boolean;
+}
 
 /** What `describeVersion` needs beyond the repository and the recipe. */
 export interface DescribeVersionOptions {
@@ -1397,7 +1407,7 @@ export interface SettleReplacementsInput {
 
 /**
  * The facts a recipe repository publishes about each version (its dependencies, the lists its
- * manifest declares, its variables), and the settling of dependencies written several ways. One
+ * manifest declares, its recommendations, its variables), and the settling of dependencies written several ways. One
  * implementation, used by `sous repo release` and by every client reading a repository.
  */
 export interface RecipesPublished {
@@ -1419,8 +1429,15 @@ export interface RecipesPublished {
      * @throws ConfigError when the tree holds no repository manifest, or it cannot be read.
      */
     readSnapshot(reader: TreeReader, options?: ReadSnapshotOptions): Promise<RepoSnapshot>;
-    /** The keys of the recipes in the same repository a recipe depends on, a location left out. */
+    /**
+     * A recipe's `recommends` list as a version records it, each entry settled like a `subscribes`
+     * entry; `options.declared` is not used.
+     */
+    recommendations(repo: PublishedRepo, recipe: PublishedRecipe, options?: DescribeVersionOptions): SettledRecommendation[];
+    /** The keys of the recipes in the same repository a recipe depends on or recommends, a location left out. */
     siblingKeys(repo: PublishedRepo, key: string): string[];
+    /** The keys of the recipes in the same repository a recipe depends on, its recommendations and a location left out. */
+    dependencySiblingKeys(repo: PublishedRepo, key: string): string[];
     /** The replacements a repository manifest names for one retired recipe, each settled to one recipe. */
     settleReplacements(input: SettleReplacementsInput): { replacements: IndexReplacement[]; problems: PublishedProblem[] };
     /** Whether readings need an index to settle: more than one, or a browser path. */

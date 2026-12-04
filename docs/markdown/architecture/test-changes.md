@@ -2163,3 +2163,10 @@ All in `packages/sous-plugin-recipes/`. Ruling by the user, 2026-10-30 (ADR 0022
   - **Now:** the key is dropped from the result, and one warning naming the file, the key and its path is handed to the caller.
   - **Why:** recipe manifests now accept keys they do not know, with a warning, so a manifest written for a newer sous still reads in an older one. Ruling by the user, choosing "manifests from now on accept keys they don't know, with a warning" (2026-12-03).
 - **New** in `recipe-manifest.spec.ts`: a real problem beside an unknown key, an unknown key in a content group, no warning callback, the `recommends` list (both entry forms, namespace refs, bad refs, a bad entry, a duplicate across forms, an unknown key in an object entry) and `recommendationsOf()`; in `index-file.spec.ts`, a version's `recommends`; in `parsers.spec.ts` and `manifests.spec.ts`, warnings from `formats.recipe-manifest` and `formats.manifests`.
+
+### A release settles and records `recommends` (sous-plugin-recipes, sous-plugin-authoring)
+
+- **Changed** "should keep the reading whose index publishes what it names" (`sous-plugin-recipes/src/part-b/published/settle.spec.ts`): the settled answer now also carries `namespace: "d"`.
+  - **Why:** a recommendation of a whole namespace is recorded in the index under the namespace's bare name, so settling says when the reading it kept named a namespace.
+- **Changed** `sous-plugin-authoring/test/support/standins.ts`: `testTools()` takes `recipeManifest`, the recipe manifest format both authoring and its `recipes.published` use.
+  - **Why:** the recipe manifests are read by `recipes.published` (`readSnapshot`), so a test that needs the real format (one that drops an unknown key with a warning) hands it to both.

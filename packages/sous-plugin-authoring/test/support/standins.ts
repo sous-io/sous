@@ -654,6 +654,8 @@ export interface TestToolsOptions {
     git?: GitRunner;
     /** Where `sous repo link` would have cloned checkouts. */
     cloneDirectories?: string[];
+    /** The recipe manifest format, for authoring and `recipes.published` both; the stand-in drops no key. */
+    recipeManifest?: FormatParser<RecipeManifest>;
 }
 
 /** Authoring's tools, built from the stand-ins. */
@@ -670,11 +672,12 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const hostContext = (() => ({ reporter })) as AuthoringTools["hostContext"];
     const refs = refsResolver(options.known);
     const git = options.git ?? realGit();
+    const recipeManifest = options.recipeManifest ?? recipeManifestParser;
 
     return {
         git,
         manifests,
-        recipeManifest: recipeManifestParser,
+        recipeManifest,
         repoManifest: repoManifestParser,
         indexFile: indexFileParser,
         hash: recipeHash,
@@ -691,7 +694,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             manifests,
             repoLocation,
             repoManifest: repoManifestParser,
-            recipeManifest: recipeManifestParser,
+            recipeManifest,
             git,
             entities,
             hostContext,

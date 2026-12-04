@@ -128,6 +128,7 @@ export { storeEntryKey } from "./formats/store-entry.js";
 export {
     INDEX_CACHE_DIRNAME,
     INDEX_FILENAME,
+    RECOMMENDATION_REASON_MAX_LENGTH,
     LINKS_FILENAME,
     LOCKFILE_FILENAME,
     MANIFEST_EXTENSIONS,

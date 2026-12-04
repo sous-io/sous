@@ -1112,6 +1112,162 @@ describe("buildIndex() and published dependencies", { timeout: GIT_TIMEOUT }, ()
   });
 });
 
+describe("buildIndex() and recommendations", { timeout: GIT_TIMEOUT }, () => {
+  const REASON = "Flags untested changes more precisely.";
+  const RECOMMENDS =
+    "recommends:\n" +
+    "  - workflow/alpha\n" +
+    "  - ref: tools/gamma@^0.1\n" +
+    `    reason: ${REASON}\n` +
+    "  - ref: workflow\n" +
+    "    reason: The whole workflow set.\n" +
+    "  - github://o/r/review/lint@^2\n" +
+    "  - github://o/r/review\n";
+
+  beforeEach(async () => {
+    writeSetRepository(["omakase/house", "workflow/alpha", "workflow/beta", "tools/gamma"]);
+    fs.rmSync(path.join(repo, "recipes/core"), { recursive: true, force: true });
+    writeSetRecipe("omakase/house", "0.1.0", RECOMMENDS);
+    writeSetRecipe("workflow/alpha", "0.1.0");
+    writeSetRecipe("workflow/beta", "0.1.0");
+    writeSetRecipe("tools/gamma", "0.1.0");
+    commitAll(repo, "the set and its recipes");
+    await publish({
+      "omakase/house": "0.1.0",
+      "workflow/alpha": "0.1.0",
+      "workflow/beta": "0.1.0",
+      "tools/gamma": "0.1.0",
+    });
+  });
+
+  /**
+   * A version records its `recommends` list in the manifest's order, each entry
+   * settled: a sibling recipe written with no range takes `^<its version>`, a
+   * written range is kept, a namespace records its bare name and no range,
+   * another repository is recorded by identity, and each reason is kept as
+   * written. None of it enters `dependencies`.
+   *
+   * recommends [workflow/alpha, { ref: tools/gamma@^0.1, reason }, ...]
+   * // -> [{ key: "workflow/alpha", range: "^0.1.0" }, { key: "tools/gamma", range: "^0.1", reason }, ...]
+   */
+  it("should record each recommendation settled, with its reason, outside the dependencies", async () => {
+    const house = readIndexFile(repo)!.recipes["omakase/house"]!.versions["0.1.0"]!;
+
+    expect(house.recommends).toEqual([
+      { key: "workflow/alpha", declared: "workflow/alpha", range: "^0.1.0" },
+      { key: "tools/gamma", declared: "tools/gamma@^0.1", range: "^0.1", reason: REASON },
+      { key: "workflow", declared: "workflow", reason: "The whole workflow set." },
+      { key: "review/lint", repo: "github.com/o/r", declared: "github://o/r/review/lint@^2", range: "^2" },
+      { key: "review", repo: "github.com/o/r", declared: "github://o/r/review" },
+    ]);
+    expect(house.dependencies).toEqual({});
+    expect(readIndexFile(repo)!.recipes["tools/gamma"]!.versions["0.1.0"]!.recommends).toEqual([]);
+  });
+
+  /**
+   * An entry that reads more than one way is recorded as the release settled
+   * it: a namespace by its bare name, a recipe under its key with its range.
+   *
+   * settled: { "gitlab://a/b/c/d" -> namespace d in gitlab.com/a/b/c }
+   * // -> { key: "d", repo: "gitlab.com/a/b/c", declared: "gitlab://a/b/c/d" }
+   */
+  it("should record a settled recommendation as the release settled it", async () => {
+    writeSetRecipe("omakase/house", "0.2.0", "recommends:\n  - gitlab://a/b/c/d\n  - ref: gitlab://e/f/g/h\n    reason: One recipe.\n");
+    commitAll(repo, "recommend nested groups");
+
+    const result = await buildIndex({
+      validation: await validateRepo(repo),
+      existing: readIndexFile(repo),
+      sousVersion: GENERATOR,
+      publishing: { "omakase/house": "0.2.0" },
+      settled: new Map([
+        ["gitlab://a/b/c/d", { identity: "gitlab.com/a/b/c", keys: ["d/x", "d/y"], namespace: "d" }],
+        ["gitlab://e/f/g/h", { identity: "gitlab.com/e/f", keys: ["g/h"] }],
+      ]),
+    });
+
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(result.index.recipes["omakase/house"]!.versions["0.2.0"]!.recommends).toEqual([
+      { key: "d", repo: "gitlab.com/a/b/c", declared: "gitlab://a/b/c/d" },
+      { key: "g/h", repo: "gitlab.com/e/f", declared: "gitlab://e/f/g/h", range: "*", reason: "One recipe." },
+    ]);
+    expect(result.index.recipes["omakase/house"]!.versions["0.2.0"]!.dependencies).toEqual({});
+  });
+
+  /**
+   * A published version's recommendations are frozen, reasons included: a
+   * reason edited in the index is an error, as an edited list is.
+   *
+   * recorded reason "Edited.", manifest reason REASON // -> error naming 'recommends'
+   */
+  it("should report a recorded reason that disagrees with the manifest", async () => {
+    editIndex((index) => {
+      index.recipes["omakase/house"].versions["0.1.0"].recommends[1].reason = "Edited.";
+    });
+
+    const result = await regenerate();
+
+    const messages = errorsIn(result.problems).map((problem) => problem.message).join("\n");
+    expect(messages).toContain("'recommends': the index records");
+    expect(messages).toContain('(reason: "Edited.")');
+  });
+
+  /**
+   * The settled part of a recorded recommendation is frozen too: an edited
+   * repository or range is an error.
+   *
+   * recorded review/lint at ^3, manifest ^2 // -> error under .recommends
+   */
+  it("should report a recorded recommendation that disagrees with the manifest", async () => {
+    editIndex((index) => {
+      index.recipes["omakase/house"].versions["0.1.0"].recommends[3].range = "^3";
+    });
+
+    const result = await regenerate();
+
+    const errors = errorsIn(result.problems);
+    expect(errors.map((problem) => problem.where)).toContain("sous.index.json recipes['omakase/house'].versions['0.1.0'].recommends");
+    expect(errors.map((problem) => problem.message).join("\n")).toContain(
+      "the index records 'review/lint' at the range '^3' from github.com/o/r"
+    );
+  });
+
+  /**
+   * A sibling recommended with no range was recorded as `^<its version then>`;
+   * after the sibling releases a later version, the recorded range still
+   * stands, and the published version is carried forward unchanged.
+   */
+  it("should keep a sibling recommendation's recorded range after the sibling releases", async () => {
+    writeSetRecipe("workflow/alpha", "0.2.0");
+    commitAll(repo, "alpha moves on");
+    await publish({ "workflow/alpha": "0.2.0" });
+
+    const result = await regenerate();
+
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(result.index.recipes["omakase/house"]!.versions["0.1.0"]!.recommends![0]).toEqual({
+      key: "workflow/alpha",
+      declared: "workflow/alpha",
+      range: "^0.1.0",
+    });
+  });
+
+  /**
+   * A version published before sous recorded recommendations has no
+   * `recommends` field; it is carried forward without one, and without an error.
+   */
+  it("should carry forward an entry published before recommendations were recorded", async () => {
+    editIndex((index) => {
+      delete index.recipes["omakase/house"].versions["0.1.0"].recommends;
+    });
+
+    const result = await regenerate();
+
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(result.index.recipes["omakase/house"]!.versions["0.1.0"]!.recommends).toBeUndefined();
+  });
+});
+
 describe("readIndexFile()", () => {
   /**
    * A repository with no index yet reads back as undefined rather than failing,
