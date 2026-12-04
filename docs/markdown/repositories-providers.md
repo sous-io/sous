@@ -171,8 +171,10 @@ https://<gitlab host>/api/v4/projects/<owner>%2F<name>/repository/files/sous.rep
 The first file read walks those ways in order. A way that reached the repository and found a file missing
 (a `404`, or git's "does not exist") reads the rest of the files for that read, and the other places a
 manifest may be are read together, so a repository whose manifest is in `.sous/` costs a few small extra
-requests. When every way agrees a file is missing, that is an answer rather than a failure: sous moves on to
-the next file, and the error, if any, is the one under
+requests. A file is missing, which is an answer rather than a failure, when git (or, for a local
+repository, its working tree) reached the repository and found no such file, or when a way answered `404`
+and no other failed to connect or was refused (a `404` alone may also mean a private repository). Sous then
+moves on to the next file, and the error, if any, is the one under
 [How a project reads a repository](repositories-file-formats.md#how-a-project-reads-a-repository).
 
 GitHub's raw host can answer with a copy it cached for up to five minutes. When sous must see the

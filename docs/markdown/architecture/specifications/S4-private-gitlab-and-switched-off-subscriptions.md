@@ -62,8 +62,10 @@ Reading a file a repository publishes (its sous.repo.yaml, then the index it lea
   `https://<host>/api/v4/projects/<owner>%2F<name>/repository/files/<path>/raw?ref=HEAD`.
 - One read is several files. The first walks the chain in order; a strategy that reached the
   repository and found a file missing (a `404`, git's "does not exist") reads the rest of that read's
-  files, and the other manifest locations are read together. A file every strategy agrees is missing
-  is an answer, not a failure: it does not drop the remembered strategy.
+  files, and the other manifest locations are read together. A file is missing (an answer, not a
+  failure, which does not drop the remembered strategy) when git or a working tree found no such file,
+  or a strategy answered `404` and none failed to connect or was refused, since a `404` alone may also
+  mean a private repository.
 - A cached copy's ETag belongs to the file it was read from (`readFrom` in its sidecar), and is sent
   only when that file is read again.
 - ETag caching is kept. The GitLab API address sends no ETag for a file; it sends

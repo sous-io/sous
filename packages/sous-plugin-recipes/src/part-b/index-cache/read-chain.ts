@@ -217,8 +217,9 @@ export class IndexReadError extends ConfigError {
     /**
      * @param failure - Each attempt, and the fixes.
      * @param missingIn - The ids of the strategies that reached the repository and found no such file.
-     * @param missing - True when the attempts agree the file is not there: some strategy found it
-     *   missing, and none failed to connect or was refused.
+     * @param missing - True when the file is not there: a strategy that certainly reached the
+     *   repository (git, a working tree) found it missing, or some strategy answered 404 and none
+     *   failed to connect or was refused.
      */
     constructor(
         readonly failure: IndexReadFailure,
@@ -285,6 +286,8 @@ export async function readThroughChain(read: ChainRead, memory: StrategyMemoryFi
     /** The strategies that reached the repository and found no such file, and whether any failed otherwise. */
     const missingIn: string[] = [];
     let failedOtherwise = false;
+    /** Whether a strategy that certainly reached the repository (git, a working tree) found no such file. */
+    let surelyMissing = false;
     /** Each failed attempt's strategy, with whether it sent a token, for the fixes. */
     const failed: Array<{ strategy: RepositoryReadStrategy; reason: string; withToken: boolean }> = [];
     const tokens = new TokenFinder(read, ctx);
@@ -351,6 +354,8 @@ export async function readThroughChain(read: ChainRead, memory: StrategyMemoryFi
 
             if (saysMissing(outcome)) {
                 missingIn.push(strategy.id);
+                // A 404 may also be a private repository; git saying the path does not exist reached it.
+                surelyMissing ||= !outcome.ok && outcome.status !== 404;
             } else if (attemptKind(outcome.reason) !== "other") {
                 failedOtherwise = true;
             }
@@ -368,7 +373,7 @@ export async function readThroughChain(read: ChainRead, memory: StrategyMemoryFi
         }
     }
 
-    const missing = missingIn.length > 0 && !failedOtherwise;
+    const missing = surelyMissing || (missingIn.length > 0 && !failedOtherwise);
 
     // A file the repository does not have says nothing against the strategy that found that out.
     if (!missing) {

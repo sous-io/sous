@@ -71,6 +71,12 @@ describe("readThroughChain", () => {
         const refused = await readThroughChain(readOf([notFound, strategy("git", "Permission denied (publickey)")]), memory, ctx).catch((error: IndexReadError) => error);
 
         expect(refused).toMatchObject({ missing: false });
+
+        // git reached the repository and found no such file, though HTTP could not connect: missing.
+        const offline: RepositoryReadStrategy = { id: "http", label: "HTTP", read: async () => ({ ok: false, reason: "could not connect: getaddrinfo ENOTFOUND fake.test" }) };
+        const reached = await readThroughChain(readOf([offline, strategy("git", "path 'sous.repo.yaml' does not exist in 'FETCH_HEAD'")]), memory, ctx).catch((error: IndexReadError) => error);
+
+        expect(reached).toMatchObject({ missing: true, missingIn: ["git"] });
     });
 
     it("should try each strategy in order until one works", async () => {
