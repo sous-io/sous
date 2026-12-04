@@ -27,6 +27,7 @@
  */
 
 import { z } from "zod";
+import { ConfigError } from "@sous-io/sous-plugin-api";
 import {
   extensibleObject,
   formatVersionSchema,
@@ -221,16 +222,20 @@ export const recipeRequirementsSchema = extensibleObject({
 export function createRecipeManifestSchema(check: DependencyRefChecker = acceptAnyRef) {
   return extensibleObject({
   formatVersion: formatVersionSchema,
-  /** The namespace this recipe belongs to. Must be declared by the repo manifest. */
-  namespace: namespaceNameSchema,
+  /**
+   * The namespace this recipe belongs to. Optional: a recipe that names none
+   * gets one from where it lives, and a published recipe always has one.
+   */
+  namespace: namespaceNameSchema.optional(),
   /** The recipe's name, unique within its namespace. */
   name: recipeNameSchema,
   /**
    * The published version. Recipe metadata is the source of truth for versions;
    * a git tag of the shape `namespace/recipe@1.2.3` is a convenience ref that
-   * `sous repo release` keeps consistent with this field.
+   * `sous repo release` keeps consistent with this field. Optional until the
+   * recipe is published.
    */
-  version: semverVersionSchema,
+  version: semverVersionSchema.optional(),
   /** One-paragraph summary, shown by `sous repo search` and `sous repo list`. */
   description: z.string().optional(),
   /**
@@ -412,5 +417,11 @@ export function parseRecipeManifest(
  * @param manifest - A validated recipe manifest.
  */
 export function recipeManifestKey(manifest: RecipeManifest): string {
+  if (manifest.namespace === undefined) {
+    throw new ConfigError(
+      `The recipe manifest of '${manifest.name}' names no namespace, so it has no key yet.\n` +
+        `  Add a 'namespace' to the manifest.`
+    );
+  }
   return `${manifest.namespace}/${manifest.name}`;
 }

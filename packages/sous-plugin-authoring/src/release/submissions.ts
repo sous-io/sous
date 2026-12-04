@@ -10,7 +10,8 @@ import semver from "semver";
 import type { RepoGit } from "../shared/git.js";
 import { lines, UPSTREAM_REMOTE } from "../shared/git.js";
 import { toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
-import { listRecipeTags, recipeTagKey } from "./tags.js";
+import { recipeTagKey } from "@sous-io/sous-plugin-formats";
+import { listRecipeTags } from "./tags.js";
 
 /** Whether one recipe takes proposals, and which manifest said so. */
 export interface SubmissionPolicy {

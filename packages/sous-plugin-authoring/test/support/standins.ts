@@ -161,8 +161,12 @@ export const recipeManifestParser: FormatParser<RecipeManifest> = {
             throw new ConfigError(`${sourceLabel}: 'formatVersion' must be 1.`);
         }
 
-        for (const key of ["namespace", "name", "version"]) {
-            requireString(object, key, sourceLabel);
+        requireString(object, "name", sourceLabel);
+
+        for (const key of ["namespace", "version"]) {
+            if (object[key] !== undefined) {
+                requireString(object, key, sourceLabel);
+            }
         }
 
         const variables = Array.isArray(object.variables)
@@ -185,13 +189,17 @@ export const repoManifestParser: FormatParser<RepoManifest> = {
     parse(value, sourceLabel) {
         const object = record(value, sourceLabel);
 
-        requireString(object, "name", sourceLabel);
+        if (object.name !== undefined) {
+            requireString(object, "name", sourceLabel);
+        }
 
-        if (!Array.isArray(object.recipes)) {
+        const recipes = typeof object.recipes === "string" ? [object.recipes] : object.recipes;
+
+        if (!Array.isArray(recipes)) {
             throw new ConfigError(`${sourceLabel}: 'recipes' is required.`);
         }
 
-        return { ...object, namespaces: (object.namespaces ?? {}) as RepoManifest["namespaces"] } as RepoManifest;
+        return { ...object, recipes } as RepoManifest;
     },
     check(value, sourceLabel) {
         try {
@@ -248,7 +256,7 @@ export const indexFileParser: WritableFormatParser<IndexFile> = {
 
 export const manifests: FormatsManifests = {
     find(directory, kind) {
-        const base = kind === "repo" ? "sous.repo" : "sous.recipe";
+        const base = kind === "repo" ? "sous.repo" : kind === "namespace" ? "sous.namespace" : "sous.recipe";
 
         return EXTENSIONS.map((extension) => path.join(directory, `${base}${extension}`)).find((file) => fs.existsSync(file));
     },
@@ -261,6 +269,11 @@ export const manifests: FormatsManifests = {
         const file = this.find(directory, "repo");
 
         return file === undefined ? undefined : { path: file, manifest: repoManifestParser.parse(await this.readFile(file), file) };
+    },
+    async readNamespace(directory) {
+        const file = this.find(directory, "namespace");
+
+        return file === undefined ? undefined : { path: file, manifest: (await this.readFile(file)) as { name?: string; description?: string } };
     },
     async requireRecipe(directory) {
         const found = await this.readRecipe(directory);

@@ -2101,3 +2101,15 @@ All in `packages/sous-plugin-recipes/`. Ruling by the user, 2026-10-30 (ADR 0022
 - **Changed** "should narrow repo list and repo search to what is installed" (`sous/test/integration/browse-flags.test.ts`): it expects the installed version, then the latest one, instead of the list "1.0.0, 1.1.0".
   - **Why:** the search table's Versions column listed every published version, so a recipe with dozens of them took most of a terminal's width and left the description a narrow strip. The column is now Latest, as in `recipe list`; the command's data still carries every version.
 - **New** "should show only the latest version of a matched recipe" (`sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`).
+
+### Repository and recipe manifests need less, and the tag helpers move to sous-plugin-formats (sous-plugin-formats, sous-plugin-authoring, sous-plugin-init; gh-207)
+
+- **Replaced** "should accept a manifest with only the required fields" and **removed** "should reject a manifest with no formatVersion" (`sous-plugin-formats/src/formats/repo-manifest.spec.ts`) with "should accept a manifest holding only recipes" and "should reject a manifest with no recipes".
+  - **Why:** only `recipes` is required in `sous.repo.yaml` now; `formatVersion`, `name` and `namespaces` are optional.
+- **Moved** "should round-trip a namespace, a name and a version", "should keep a prerelease version whole" and "should return undefined for a tag that is not a recipe release" from `sous-plugin-authoring/src/release/tags.spec.ts` to `sous-plugin-formats/src/tags.spec.ts` (the last renamed "should return undefined for a tag that is not a recipe release tag").
+  - **Why:** the tag name helpers moved to sous-plugin-formats, which owns the formats; authoring keeps only listing the tags with git.
+- **Changed** the stand-in recipe and repo manifest parsers (`sous-plugin-authoring/test/support/standins.ts`): `namespace`, `version` and `name` are optional, `recipes` may be a string, and `namespaces` is no longer filled in; the stand-in `formats.manifests` has `readNamespace`. **Changed** "should write files that round-trip through the real parsers" and "should honour explicit name and namespace overrides" in `sous-plugin-authoring/src/scaffold/scaffold.spec.ts` to read `namespaces` as optional.
+  - **Why:** the stand-ins follow the formats they stand in for.
+- **Changed** `sous-plugin-init/test/helpers.ts`: the context has `formats.repo-location`, which `isRecipeRepository` now uses.
+  - **Why:** the list of places a repository manifest may be has one owner.
+- **New** in `sous-plugin-formats`: `namespace-manifest.spec.ts`, `repo-location.spec.ts`, `tags.spec.ts`; in `repo-manifest.spec.ts`, the single-string and glob `recipes`, the `index` setting, the `published` block and `stringifyRepoManifest()`; in `recipe-manifest.spec.ts`, a manifest with no namespace and no version; in `manifests.spec.ts`, a repo manifest in `.sous/` and a namespace manifest. **New** in `sous-plugin-authoring/src/shared/repository.spec.ts`: a recipe with no namespace or version, a glob under `recipes`, and a repository manifest with no name.

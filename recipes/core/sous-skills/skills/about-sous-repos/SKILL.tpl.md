@@ -34,10 +34,13 @@ For one recipe (its manifest, version, variables, contents and dependencies), YO
 
 A recipe repository holds three kinds of file that sous reads:
 
-- `sous.repo.yaml`, the **repo manifest**, written by hand: the repository's suggested short name,
-  an optional description, its namespaces, and the list of recipe folders it publishes. A folder
+- `sous.repo.yaml`, the **repo manifest**, written by hand, at the repository root or in its
+  `.sous/` directory (the root's wins when both exist): the repository's suggested short name, an
+  optional description, its namespaces, and the list of recipe folders it publishes. A folder
   is a recipe because this list names it; a new recipe folder MUST be added to the list, or it is
-  not published. Every recipe MUST belong to a namespace declared here.
+  not published. Only `recipes` is required for the file to be valid, but `sous repo release`
+  needs a `name`, a plain folder path per recipe (it refuses a glob pattern), and every recipe's
+  namespace declared here.
 - `sous.recipe.yaml`, one **recipe manifest** in each recipe folder; see `about-sous-recipes`.
 - `sous.index.json`, the **index**: the catalog projects read, written only by `sous repo release`.
   NEVER edit it by hand.

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseRepoManifest, repoManifestSchema } from "./repo-manifest.js";
+import YAML from "yaml";
+import { embeddedIndexOf, parseRepoManifest, repoManifestSchema, stringifyRepoManifest } from "./repo-manifest.js";
 import { isConfigError } from "../../test/errors.js";
 
 /**
@@ -7,6 +8,7 @@ import { isConfigError } from "../../test/errors.js";
  */
 
 const SOURCE = "/repo/sous.repo.yaml";
+const HASH = `sha256-${"a".repeat(64)}`;
 
 /** A minimal manifest that passes, used as the base for rejection cases. */
 function validManifest() {
@@ -46,16 +48,40 @@ describe("parseRepoManifest()", () => {
   });
 
   /**
-   * Only `formatVersion`, `name`, `namespaces` and `recipes` are required; a
-   * repo with no description and no recipes yet is still valid.
+   * Only `recipes` is required: a manifest naming nothing else, not even a
+   * format version, a name or its namespaces, is valid.
+   *
+   * parseRepoManifest({ recipes: ["recipes/a"] }, SOURCE);  // -> { recipes: ["recipes/a"] }
    */
-  it("should accept a manifest with only the required fields", () => {
-    const manifest = {
-      formatVersion: 1,
-      name: "team-recipes",
-      namespaces: { workflow: {} },
-      recipes: [],
-    };
+  it("should accept a manifest holding only recipes", () => {
+    expect(parseRepoManifest({ recipes: ["recipes/a"] }, SOURCE)).toEqual({ recipes: ["recipes/a"] });
+    expect(parseRepoManifest({ recipes: [] }, SOURCE)).toEqual({ recipes: [] });
+  });
+
+  /**
+   * A manifest with no `recipes` is rejected, naming the field.
+   */
+  it("should reject a manifest with no recipes", () => {
+    expect(expectRejectMessage({ name: "team" })).toContain("recipes");
+  });
+
+  /**
+   * `recipes` may be one path written as a string; it is read as a list of
+   * one.
+   *
+   * parseRepoManifest({ recipes: ".sous/recipes/*" }, SOURCE).recipes;  // -> [".sous/recipes/*"]
+   */
+  it("should read a single recipes string as a list of one", () => {
+    expect(parseRepoManifest({ recipes: ".sous/recipes/*" }, SOURCE).recipes).toEqual([".sous/recipes/*"]);
+  });
+
+  /**
+   * A recipe path may be a glob pattern.
+   *
+   * parseRepoManifest({ recipes: ["recipes/**", "tools/{a,b}"] }, SOURCE);  // -> accepted
+   */
+  it("should accept glob patterns as recipe paths", () => {
+    const manifest = { recipes: ["recipes/**", "tools/{a,b}", "x/*/y"] };
     expect(parseRepoManifest(manifest, SOURCE)).toEqual(manifest);
   });
 
@@ -78,16 +104,6 @@ describe("parseRepoManifest()", () => {
     const message = expectRejectMessage({ ...validManifest(), recipies: [] });
     expect(message).toContain(`Invalid repo manifest at ${SOURCE}:`);
     expect(message).toContain("unknown key 'recipies' at the top level");
-  });
-
-  /**
-   * A missing formatVersion is rejected; every Repositories format carries one
-   * from day one.
-   */
-  it("should reject a manifest with no formatVersion", () => {
-    const manifest = validManifest() as Record<string, unknown>;
-    delete manifest.formatVersion;
-    expect(expectRejectMessage(manifest)).toContain("formatVersion");
   });
 
   /**
@@ -238,5 +254,151 @@ describe("the retired block", () => {
     expect(expectRejectMessage({ ...validManifest(), retired: { "workflow/old": { replacements: [" "] } } })).toMatch(
       /retired\.workflow\/old\.replacements/
     );
+  });
+});
+
+describe("the index setting", () => {
+  /**
+   * `index` may be `embedded`, `tags`, or the path of a `.json` file relative
+   * to the repository root.
+   *
+   * parseRepoManifest({ index: "tags", recipes: [] }, SOURCE).index;  // -> "tags"
+   */
+  it("should accept embedded, tags and a json path", () => {
+    for (const index of ["embedded", "tags", "published/index.json"]) {
+      expect(parseRepoManifest({ index, recipes: [] }, SOURCE).index).toBe(index);
+    }
+  });
+
+  /**
+   * Any other value is rejected, and so is a path that leaves the repository.
+   */
+  it("should reject another value and a path outside the repository", () => {
+    expect(expectRejectMessage({ index: "index.yaml", recipes: [] })).toContain(
+      "must be 'embedded', 'tags', or the path of a '.json' file"
+    );
+    expect(expectRejectMessage({ index: "../index.json", recipes: [] })).toContain("index");
+  });
+});
+
+describe("the published block", () => {
+  /** The published data of one recipe, as an embedded index holds it. */
+  function published() {
+    return {
+      generatedAt: "2026-12-03T10:00:00.000Z",
+      generator: "1.2.0",
+      namespaces: { tooling: { description: "Team tools." } },
+      recipes: {
+        "tooling/review-helpers": {
+          path: ".sous/recipes/review-helpers",
+          versions: { "1.0.0": { hash: HASH, tag: "tooling/review-helpers@1.0.0", prerelease: false } },
+        },
+      },
+    };
+  }
+
+  /**
+   * A manifest may embed its index under `published:`, holding the same data
+   * as `sous.index.json` apart from `formatVersion` and `name`.
+   */
+  it("should accept a published block", () => {
+    const manifest = { recipes: [".sous/recipes/*"], published: published() };
+    expect(parseRepoManifest(manifest, SOURCE)).toEqual(manifest);
+  });
+
+  /**
+   * The published block passes the same checks as an index: a version's tag
+   * must name its recipe and version, with the path of the bad field.
+   */
+  it("should check the published block as an index", () => {
+    const bad = published();
+    bad.recipes["tooling/review-helpers"].versions["1.0.0"].tag = "main";
+    const message = expectRejectMessage({ recipes: [], published: bad });
+    expect(message).toContain("published.recipes.tooling/review-helpers.versions.1.0.0.tag");
+  });
+
+  /**
+   * A published block contradicts an `index` setting naming tags or a file,
+   * so the pair is rejected; `index: embedded` agrees with it.
+   */
+  it("should reject a published block beside index tags or a path", () => {
+    expect(expectRejectMessage({ index: "tags", recipes: [], published: published() })).toContain(
+      "in the repository's tags"
+    );
+    expect(expectRejectMessage({ index: "x.json", recipes: [], published: published() })).toContain("in 'x.json'");
+    expect(parseRepoManifest({ index: "embedded", recipes: [], published: published() }, SOURCE).index).toBe(
+      "embedded"
+    );
+  });
+
+  /**
+   * `embeddedIndexOf` turns the block into a whole index, named by the
+   * manifest or, when it names none, by the name given.
+   *
+   * embeddedIndexOf({ recipes, published }, "widget").name;  // -> "widget"
+   */
+  it("should give the embedded index as a whole index file", () => {
+    const manifest = parseRepoManifest({ recipes: [], published: published() }, SOURCE);
+    const index = embeddedIndexOf(manifest, "widget");
+    expect(index).toEqual({ formatVersion: 1, name: "widget", ...published() });
+    expect(embeddedIndexOf({ ...manifest, name: "team" }, "widget")?.name).toBe("team");
+    expect(embeddedIndexOf(parseRepoManifest({ recipes: [] }, SOURCE), "widget")).toBeUndefined();
+  });
+});
+
+describe("stringifyRepoManifest()", () => {
+  /**
+   * The file starts with the comments note, writes the hand-edited fields in
+   * a fixed order whatever order the object holds them in, then a marker line
+   * and the published block with its keys sorted.
+   */
+  it("should write the header, the hand-edited fields in order, then the published block", () => {
+    const manifest = parseRepoManifest(
+      {
+        recipes: [".sous/recipes/*"],
+        name: "team",
+        published: {
+          recipes: {},
+          namespaces: {},
+          generator: "1.2.0",
+          generatedAt: "2026-12-03T10:00:00.000Z",
+        },
+        formatVersion: 1,
+        namespaces: { tooling: { description: "Team tools." } },
+      },
+      SOURCE
+    );
+
+    expect(stringifyRepoManifest(manifest)).toBe(
+      [
+        "# Note: Comments are systematically removed from this file.",
+        "formatVersion: 1",
+        "name: team",
+        "namespaces:",
+        "  tooling:",
+        "    description: Team tools.",
+        "recipes:",
+        "  - .sous/recipes/*",
+        "# Everything below is written by Sous when it publishes recipes. Do not edit it by hand.",
+        "published:",
+        "  generatedAt: 2026-12-03T10:00:00.000Z",
+        "  generator: 1.2.0",
+        "  namespaces: {}",
+        "  recipes: {}",
+        "",
+      ].join("\n")
+    );
+    expect(parseRepoManifest(YAML.parse(stringifyRepoManifest(manifest)), SOURCE)).toEqual(manifest);
+  });
+
+  /**
+   * Without published data there is no marker line, and what is written reads
+   * back as the same manifest.
+   */
+  it("should leave out the marker without published data, and read back the same", () => {
+    const manifest = parseRepoManifest(validManifest(), SOURCE);
+    const text = stringifyRepoManifest(manifest);
+    expect(text).not.toContain("Everything below");
+    expect(parseRepoManifest(YAML.parse(text), SOURCE)).toEqual(manifest);
   });
 });

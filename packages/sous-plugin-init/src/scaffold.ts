@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, type Context } from "@sous-io/sous-plugin-api";
 import "@sous-io/sous-plugin-config-files/types";
+import "@sous-io/sous-plugin-formats/types";
 import "@sous-io/sous-plugin-host/types";
 import { planPackageJson } from "./package-json.js";
 import {
@@ -45,12 +46,9 @@ const LOCKFILE_NAME = "sous.lock.json";
 /** The lines of the sous-managed block in `.sous/.gitignore`: what stays on this machine. */
 export const IGNORE_BLOCK_LINES: readonly string[] = ["sous.links.json", "sous.state.json", "sous.edits.json", "sous.pid", ENV_LOCAL_NAME, "repos/", "backups/"];
 
-/** The names a recipe repository's manifest may have, at its root. */
-const REPO_MANIFEST_NAMES = ["sous.repo.yaml", "sous.repo.yml", "sous.repo.json", "sous.repo.jsonc"];
-
-/** Whether `root` is a sous recipe repository: it holds a repo manifest. */
-export function isRecipeRepository(root: string): boolean {
-    return REPO_MANIFEST_NAMES.some((name) => fs.existsSync(path.join(root, name)));
+/** Whether `root` is a sous recipe repository: it holds a repo manifest, at the root or in `.sous/`. */
+export function isRecipeRepository(ctx: Context, root: string): boolean {
+    return ctx.services.get("formats.repo-location").find(root) !== undefined;
 }
 
 /** What to scaffold, and where. */
@@ -153,7 +151,7 @@ export async function scaffoldProject(ctx: Context, options: ScaffoldOptions): P
         { file: configPath, contents: buildConfigJsonc(context) },
         { file: path.join(sousDir, MEMORIES_SOURCE_RELATIVE_PATH), contents: buildMemoriesSource() },
         ...(options.starterMemory === true
-            ? [{ file: path.join(sousDir, STARTER_MEMORY_RELATIVE_PATH), contents: isRecipeRepository(root) ? buildRepoStarterMemory(context) : buildStarterMemory(context) }]
+            ? [{ file: path.join(sousDir, STARTER_MEMORY_RELATIVE_PATH), contents: isRecipeRepository(ctx, root) ? buildRepoStarterMemory(context) : buildStarterMemory(context) }]
             : []),
         { file: path.join(sousDir, ENV_DEFAULTS_NAME), contents: buildEnvDefaults(context) },
         { file: path.join(sousDir, `${ENV_LOCAL_NAME}.example`), contents: buildEnvLocalExample(context) },

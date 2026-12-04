@@ -5,6 +5,7 @@ import {
     indexFileFormat,
     linksMapFormat,
     lockfileFormat,
+    namespaceManifestFormat,
     repoManifestFormat,
     storeEntryFormat,
     variableDefinitionFormat,
@@ -112,6 +113,21 @@ describe("the other formats", () => {
             ).name,
         ).toBe("r");
         expect(repoManifestFormat.check({ formatVersion: 1 }, SOURCE).issues).toBeDefined();
+    });
+
+    /**
+     * The repo manifest format also writes a manifest whole, and gives its
+     * embedded index; the namespace manifest format reads `sous.namespace.yaml`.
+     *
+     * repoManifestFormat.stringify({ recipes: ["a"] });
+     * // -> "# Note: Comments are systematically removed from this file.\nrecipes:\n  - a\n"
+     */
+    it("should write a repo manifest and read a namespace manifest", () => {
+        expect(repoManifestFormat.stringify({ recipes: ["a"] })).toBe(
+            "# Note: Comments are systematically removed from this file.\nrecipes:\n  - a\n",
+        );
+        expect(repoManifestFormat.embeddedIndex({ recipes: [] }, "x")).toBeUndefined();
+        expect(namespaceManifestFormat.parse({ name: "tooling" }, SOURCE)).toEqual({ name: "tooling" });
     });
 
     /** A variable definition applies its defaults. */

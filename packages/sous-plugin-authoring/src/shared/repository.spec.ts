@@ -217,6 +217,48 @@ describe("validateRepo()", () => {
   });
 
   /**
+   * The recipe manifest format leaves `namespace` and `version` optional, but
+   * a release publishes neither without them, so each is an error naming the
+   * file, and the rest of the repository is still checked.
+   */
+  it("should report a recipe manifest with no namespace or no version", async () => {
+    writeRepoManifest(["core"], ["recipes/a", "recipes/b", "recipes/c"]);
+    write("recipes/a/sous.recipe.yaml", "formatVersion: 1\nname: a\nversion: 1.0.0\n");
+    write("recipes/b/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: b\n");
+    writeRecipe("recipes/c", "core", "good");
+
+    const result = await validateRepo(tmp.path);
+    const errors = errorsIn(result.problems);
+
+    expect(errors.map((problem) => problem.where)).toEqual(["recipes/a/sous.recipe.yaml", "recipes/b/sous.recipe.yaml"]);
+    expect(errors[0]!.message).toMatch(/names no 'namespace'/);
+    expect(errors[1]!.message).toMatch(/names no 'version'/);
+    expect(result.recipes.map((entry) => entry.key)).toEqual(["core/good"]);
+  });
+
+  /**
+   * A glob pattern under `recipes` is valid in the manifest, but a release
+   * lists recipe folders one by one, so the pattern is an error saying so.
+   */
+  it("should report a glob pattern under recipes", async () => {
+    writeRepoManifest(["core"], ["recipes/*"]);
+
+    const result = await validateRepo(tmp.path);
+
+    expect(errorsIn(result.problems)[0]!.message).toMatch(/is a glob pattern/);
+  });
+
+  /**
+   * A repository manifest with no `name` is valid, but a release needs one,
+   * so validating stops with an error saying what to add.
+   */
+  it("should refuse a repository manifest with no name", async () => {
+    write("sous.repo.yaml", "recipes: []\n");
+
+    await expect(validateRepo(tmp.path)).rejects.toThrow(/names no 'name'/);
+  });
+
+  /**
    * Two definitions of DIFFERENT variables claiming one environment variable is
    * a collision: one answer would silently satisfy both.
    */

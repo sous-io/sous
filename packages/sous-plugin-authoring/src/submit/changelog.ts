@@ -12,14 +12,14 @@ import type { RecipeManifest, RepoManifest, VariableDefinition } from "@sous-io/
 import { IntentOutput, ItemList, ReportEntryStyle, TextBlock, type Reporter } from "@sous-io/sous-plugin-api";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
-import { MANIFEST_EXTENSIONS, type RepoValidation } from "../shared/repository.js";
+import { MANIFEST_EXTENSIONS, type PublishableRecipeManifest, type RepoValidation } from "../shared/repository.js";
 import { pathsInside } from "../release/submissions.js";
 
 /** The manifests as they stood at one commit. */
 export interface ManifestSnapshot {
     readonly repo: RepoManifest;
     /** Every readable recipe manifest, by key. */
-    readonly recipes: Map<string, { path: string; manifest: RecipeManifest }>;
+    readonly recipes: Map<string, { path: string; manifest: PublishableRecipeManifest }>;
 }
 
 export interface RecipeEntry {
@@ -82,7 +82,7 @@ export async function readManifestsAt(tools: AuthoringTools, git: RepoGit, commi
         return undefined;
     }
 
-    const recipes = new Map<string, { path: string; manifest: RecipeManifest }>();
+    const recipes = new Map<string, { path: string; manifest: PublishableRecipeManifest }>();
 
     for (const recipePath of repo.recipes) {
         const raw = await readManifestAt(tools, git, commit, recipePath, RECIPE_BASENAME);
@@ -94,7 +94,12 @@ export async function readManifestsAt(tools: AuthoringTools, git: RepoGit, commi
         try {
             const manifest = tools.recipeManifest.parse(raw.value, `${raw.file} at ${commit.slice(0, 12)}`);
 
-            recipes.set(`${manifest.namespace}/${manifest.name}`, { path: recipePath, manifest });
+            // A recipe a release could not publish (no namespace or no version) is left out, as an unreadable one is.
+            if (manifest.namespace === undefined || manifest.version === undefined) {
+                continue;
+            }
+
+            recipes.set(`${manifest.namespace}/${manifest.name}`, { path: recipePath, manifest: manifest as PublishableRecipeManifest });
         } catch {
             continue;
         }
@@ -105,7 +110,7 @@ export async function readManifestsAt(tools: AuthoringTools, git: RepoGit, commi
 
 /** The working tree's manifests, in the same shape. */
 export function snapshotOf(validation: RepoValidation): ManifestSnapshot {
-    const recipes = new Map<string, { path: string; manifest: RecipeManifest }>();
+    const recipes = new Map<string, { path: string; manifest: PublishableRecipeManifest }>();
 
     for (const recipe of validation.recipes) {
         recipes.set(recipe.key, { path: recipe.path, manifest: recipe.manifest });
@@ -138,8 +143,8 @@ export function buildChangelog(input: {
         return changelog;
     }
 
-    const baseNamespaces = Object.keys(base.repo.namespaces);
-    const headNamespaces = Object.keys(head.repo.namespaces);
+    const baseNamespaces = Object.keys(base.repo.namespaces ?? {});
+    const headNamespaces = Object.keys(head.repo.namespaces ?? {});
 
     changelog.namespacesAdded = headNamespaces.filter((name) => !baseNamespaces.includes(name)).sort();
     changelog.namespacesRemoved = baseNamespaces.filter((name) => !headNamespaces.includes(name)).sort();

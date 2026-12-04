@@ -1,8 +1,13 @@
 /**
- * The repo manifest: `sous.repo.yaml` (or `.yml`, or `.json`) at the root of a
+ * The repo manifest: `sous.repo.yaml` (or `.yml`, `.json`, `.jsonc`) in a
  * repository. It is HAND-WRITTEN by the repo's maintainers and is the entry
- * point sous reads to learn what a repo publishes: its namespaces, and where
- * each recipe folder lives.
+ * point sous reads to learn what a repo publishes: where its recipe folders
+ * live, and, optionally, what its namespaces are for and where its published
+ * data is. It sits at the repository root, or in `.sous/` (`repo-location.ts`).
+ *
+ * Only `recipes` is required. Sous may also write the file whole
+ * (`stringifyRepoManifest`), adding the `published:` block that embeds the
+ * repository's index; comments are not kept when it does.
  *
  * The manifest is deliberately declarative and executable-free: it is data, so
  * sous can read, validate and browse it before the repository is trusted, in a
@@ -11,8 +16,11 @@
  */
 
 import { z } from "zod";
+import YAML from "yaml";
 import {
   extensibleObject,
+  SUPPORTED_FORMAT_VERSION,
+  sortKeysDeep,
   formatVersionSchema,
   namespaceNameSchema,
   parseFormat,
@@ -21,6 +29,7 @@ import {
   repoNameSchema,
   submissionsSchema,
 } from "./common.js";
+import { publishedIndexSchema, type IndexFile } from "./index-file.js";
 
 /** A namespace declaration. Namespaces group recipes and are not versioned. */
 export const repoNamespaceSchema = extensibleObject({
@@ -50,11 +59,51 @@ export const repoRetirementSchema = extensibleObject({
   replacements: z.array(z.string().trim().min(1, "must not be empty")).optional(),
 });
 
-/** Path to a recipe folder, relative to the repo root. */
-const recipePathSchema = relativePathSchema("a recipe path");
+/**
+ * A recipe folder, or a glob pattern matching recipe folders, relative to the
+ * repo root.
+ */
+const recipePathSchema = relativePathSchema("a recipe path", true);
+
+/** The `recipes` list: one path or pattern, or a list of them, read as a list. */
+const recipesSchema = z.preprocess(
+  (value) => (typeof value === "string" ? [value] : value),
+  z.array(recipePathSchema).superRefine((paths, ctx) => {
+    const seen = new Set<string>();
+    paths.forEach((entry, index) => {
+      if (seen.has(entry)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index],
+          message: `the recipe path '${entry}' is listed more than once`,
+        });
+      }
+      seen.add(entry);
+    });
+  })
+);
+
+/** The `index` value that says the published data is embedded under `published:`. */
+export const INDEX_EMBEDDED = "embedded";
+
+/** The `index` value that says the published data is read from the repository's tags alone. */
+export const INDEX_TAGS = "tags";
 
 /**
- * The repo manifest schema.
+ * Where the repository's published data lives: `embedded`, `tags`, or the
+ * path of a `.json` file relative to the repo root.
+ */
+export const repoIndexSettingSchema = z.union([
+  z.literal(INDEX_EMBEDDED),
+  z.literal(INDEX_TAGS),
+  relativePathSchema("the index path").refine((value) => value.endsWith(".json"), {
+    message:
+      "must be 'embedded', 'tags', or the path of a '.json' file relative to the repository root",
+  }),
+]);
+
+/**
+ * The repo manifest schema. Only `recipes` is required.
  *
  * `name` is only a SUGGESTED short name. The short name a project actually uses
  * is recorded in its own config by `sous repo add`, which defaults to the last
@@ -62,9 +111,9 @@ const recipePathSchema = relativePathSchema("a recipe path");
  * never collide in a project.
  */
 export const repoManifestSchema = extensibleObject({
-  formatVersion: formatVersionSchema,
+  formatVersion: formatVersionSchema.optional(),
   /** Suggested short name for the repo. */
-  name: repoNameSchema,
+  name: repoNameSchema.optional(),
   /** One-paragraph summary of the repo, shown by `sous repo list` and `sous repo search`. */
   description: z.string().optional(),
   /**
@@ -80,31 +129,42 @@ export const repoManifestSchema = extensibleObject({
    * --check` fails a pull request that changes one.
    */
   submissions: submissionsSchema.optional(),
-  /** Every namespace the repo publishes, keyed by namespace name. */
-  namespaces: z.record(namespaceNameSchema, repoNamespaceSchema),
   /**
-   * Every recipe folder in the repo, as a path relative to the repo root. Each
-   * folder must contain a recipe manifest (`sous.recipe.yaml` or a supported
-   * variant); `sous repo release` verifies that and builds the index from it.
+   * Where the published data lives. Only needed for `tags` or a path; see
+   * `publishedDataOf` in `repo-location.ts` for how an absent value is read.
    */
-  recipes: z.array(recipePathSchema).superRefine((paths, ctx) => {
-    const seen = new Set<string>();
-    paths.forEach((entry, index) => {
-      if (seen.has(entry)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [index],
-          message: `the recipe path '${entry}' is listed more than once`,
-        });
-      }
-      seen.add(entry);
-    });
-  }),
+  index: repoIndexSettingSchema.optional(),
+  /** Descriptions of the namespaces the repo publishes, keyed by namespace name. */
+  namespaces: z.record(namespaceNameSchema, repoNamespaceSchema).optional(),
+  /**
+   * The recipe folders the repo publishes, each a path or a glob pattern
+   * relative to the repo root; a single string is read as a list of one. Each
+   * folder holds a recipe manifest (`sous.recipe.yaml` or a supported
+   * variant).
+   */
+  recipes: recipesSchema,
   /**
    * The recipes this repository retired, keyed `namespace/recipe`, each with
    * the replacements subscribers are offered. See `repoRetirementSchema`.
    */
   retired: z.record(recipeKeySchema, repoRetirementSchema).optional(),
+  /**
+   * WRITTEN BY SOUS: the published data, the same as `sous.index.json` holds
+   * apart from `formatVersion` and `name`. Its presence means the index is
+   * embedded here.
+   */
+  published: publishedIndexSchema.optional(),
+}).superRefine((manifest, ctx) => {
+  if (manifest.published === undefined || manifest.index === undefined || manifest.index === INDEX_EMBEDDED) {
+    return;
+  }
+  ctx.addIssue({
+    code: "custom",
+    path: ["published"],
+    message:
+      `holds published data, but 'index' says it lives ${manifest.index === INDEX_TAGS ? "in the repository's tags" : `in '${manifest.index}'`}. ` +
+      `Remove the 'published' block, or remove the 'index' setting to keep the data here`,
+  });
 });
 
 /** A validated repo manifest. */
@@ -125,4 +185,79 @@ export type RepoNamespace = z.infer<typeof repoNamespaceSchema>;
  */
 export function parseRepoManifest(value: unknown, sourceLabel: string): RepoManifest {
   return parseFormat(repoManifestSchema, value, sourceLabel, "repo manifest");
+}
+
+// --- Writing ------------------------------------------------------------------------------------
+
+/** The first line of every repo manifest sous writes. */
+export const REPO_MANIFEST_HEADER = "# Note: Comments are systematically removed from this file.";
+
+/** The line sous writes between the hand-edited fields and the `published:` block. */
+export const REPO_MANIFEST_GENERATED_MARKER =
+  "# Everything below is written by Sous when it publishes recipes. Do not edit it by hand.";
+
+/** The hand-edited fields, in the order sous writes them. */
+export const REPO_MANIFEST_FIELD_ORDER = [
+  "formatVersion",
+  "name",
+  "description",
+  "contribute",
+  "submissions",
+  "index",
+  "namespaces",
+  "recipes",
+  "retired",
+] as const;
+
+/**
+ * Writes a repo manifest whole, as YAML: the header line, the hand-edited
+ * fields in `REPO_MANIFEST_FIELD_ORDER`, then, when there is published data,
+ * the generated marker and the `published:` block with its keys sorted. Any
+ * comment the file held is not kept, which the header says.
+ *
+ *     # Note: Comments are systematically removed from this file.
+ *     name: team-recipes
+ *     recipes:
+ *       - recipes/*
+ *     # Everything below is written by Sous when it publishes recipes. Do not edit it by hand.
+ *     published:
+ *       generatedAt: ...
+ *
+ * @param manifest - The manifest to write.
+ */
+export function stringifyRepoManifest(manifest: RepoManifest): string {
+  const handEdited: Record<string, unknown> = {};
+  for (const field of REPO_MANIFEST_FIELD_ORDER) {
+    if (manifest[field] !== undefined) handEdited[field] = manifest[field];
+  }
+
+  const lines = [REPO_MANIFEST_HEADER, YAML.stringify(handEdited, YAML_OPTIONS).trimEnd()];
+
+  if (manifest.published !== undefined) {
+    lines.push(
+      REPO_MANIFEST_GENERATED_MARKER,
+      YAML.stringify({ published: sortKeysDeep(manifest.published) }, YAML_OPTIONS).trimEnd()
+    );
+  }
+
+  return lines.join("\n") + "\n";
+}
+
+/** Long strings stay on one line, so a rewrite never refolds a description. */
+const YAML_OPTIONS = { lineWidth: 0 } as const;
+
+/**
+ * The embedded index of a repo manifest as a whole index file, or `undefined`
+ * when the manifest holds no `published:` block.
+ *
+ * @param manifest - A validated repo manifest.
+ * @param fallbackName - The name to use when the manifest names none.
+ */
+export function embeddedIndexOf(manifest: RepoManifest, fallbackName: string): IndexFile | undefined {
+  if (manifest.published === undefined) return undefined;
+  return {
+    formatVersion: SUPPORTED_FORMAT_VERSION,
+    name: manifest.name ?? fallbackName,
+    ...manifest.published,
+  } as IndexFile;
 }

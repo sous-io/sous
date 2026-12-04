@@ -357,6 +357,35 @@ describe("createManifests() (formats.manifests)", () => {
     expect(repoYaml).toContain("sous-recipes");
   });
 
+  /**
+   * A repository may keep its manifest in `.sous/` instead of at its root;
+   * `find` and `readRepo` look at the root first, then there.
+   *
+   * createManifests().find("/repo", "repo");  // -> "/repo/.sous/sous.repo.yaml"
+   */
+  it("should find the repo manifest in .sous/ when the root holds none", async () => {
+    const file = write("project/.sous/sous.repo.yaml", "recipes: .sous/recipes/*\n");
+    const root = path.join(tmp.path, "project");
+    const manifests = createManifests();
+
+    expect(manifests.find(root, "repo")).toBe(file);
+    expect((await manifests.readRepo(root))?.manifest.recipes).toEqual([".sous/recipes/*"]);
+    expect(findRepoManifest(root)).toBe(file);
+  });
+
+  /** A namespace manifest is found and read in a directory. */
+  it("should read the namespace manifest in a directory", async () => {
+    const file = write("recipes/tooling/sous.namespace.yaml", "name: tooling\ndescription: Team tools.\n");
+    const manifests = createManifests();
+
+    expect(manifests.find(path.dirname(file), "namespace")).toBe(file);
+    expect(await manifests.readNamespace(path.dirname(file))).toEqual({
+      path: file,
+      manifest: { name: "tooling", description: "Team tools." },
+    });
+    expect(await manifests.readNamespace(tmp.path)).toBeUndefined();
+  });
+
   /** The ref checker given is used on dependencies. */
   it("should check dependency refs with the given checker", async () => {
     const file = write("c/sous.recipe.yaml", recipeYaml);

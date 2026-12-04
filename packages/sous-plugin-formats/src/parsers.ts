@@ -9,7 +9,8 @@ import { indexFileSchema } from "./formats/index-file.js";
 import { linksMapSchema, createEmptyLinksMap } from "./formats/links-map.js";
 import { createEmptyLockfile, lockfileSchema } from "./formats/lockfile.js";
 import { createRecipeManifestSchema, type DependencyRefChecker } from "./formats/recipe-manifest.js";
-import { repoManifestSchema } from "./formats/repo-manifest.js";
+import { embeddedIndexOf, repoManifestSchema, stringifyRepoManifest } from "./formats/repo-manifest.js";
+import { namespaceManifestSchema } from "./formats/namespace-manifest.js";
 import { storeEntrySchema } from "./formats/store-entry.js";
 import { variableDefinitionSchema } from "./formats/variable-definition.js";
 import {
@@ -23,8 +24,10 @@ import type {
   IndexFile,
   LinksMap,
   Lockfile,
+  NamespaceManifest,
   RecipeManifest,
   RepoManifest,
+  RepoManifestFormat,
   StoreEntry,
   VariableDefinition,
   WritableFormatParser,
@@ -89,8 +92,16 @@ export const storeEntryFormat = writable<StoreEntry>("store entry", storeEntrySc
   sizeBytes: 0,
 }));
 
-/** `formats.repo-manifest`. */
-export const repoManifestFormat = readOnly<RepoManifest>("repo manifest", repoManifestSchema);
+/** `formats.repo-manifest`: read as any parser is, written whole as YAML. */
+export const repoManifestFormat: RepoManifestFormat = {
+  ...readOnly<RepoManifest>("repo manifest", repoManifestSchema),
+  stringify: (manifest) => stringifyRepoManifest(manifest as never),
+  embeddedIndex: (manifest, fallbackName) =>
+    embeddedIndexOf(manifest as never, fallbackName) as IndexFile | undefined,
+};
+
+/** `formats.namespace-manifest`. */
+export const namespaceManifestFormat = readOnly<NamespaceManifest>("namespace manifest", namespaceManifestSchema);
 
 /** `formats.variable-definition`. */
 export const variableDefinitionFormat = readOnly<VariableDefinition>(

@@ -12,7 +12,7 @@ import type { RecipeManifest, VariableDefinition } from "@sous-io/sous-plugin-fo
 import { commitAll, git, initRepo, makeTmpDir, writeFile, type TmpDir } from "../../test/support/git-repo.js";
 import { realGit, recipeManifestParser, repoManifestParser, testTools } from "../../test/support/standins.js";
 import { RepoGit } from "../shared/git.js";
-import { validateRepo as validate } from "../shared/repository.js";
+import { validateRepo as validate, type PublishableRecipeManifest } from "../shared/repository.js";
 import {
   BREAKING_VARIABLE_WARNING,
   buildChangelog,
@@ -69,7 +69,7 @@ function snapshot(namespaces: string[], recipes: RecipeManifest[]): ManifestSnap
     recipes: new Map(
       recipes.map((entry) => [
         `${entry.namespace}/${entry.name}`,
-        { path: `recipes/${entry.namespace}/${entry.name}`, manifest: entry },
+        { path: `recipes/${entry.namespace}/${entry.name}`, manifest: entry as PublishableRecipeManifest },
       ])
     ),
   };

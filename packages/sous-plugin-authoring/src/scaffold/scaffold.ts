@@ -240,7 +240,7 @@ async function verifyScaffold(tools: AuthoringTools, directory: string, context:
         const recipeManifestPath = path.join(directory, recipePath, RECIPE_MANIFEST_FILE);
         const recipe = tools.recipeManifest.parse(await tools.manifests.readFile(recipeManifestPath), recipeManifestPath);
 
-        if (!Object.hasOwn(manifest.namespaces, recipe.namespace)) {
+        if (recipe.namespace === undefined || !Object.hasOwn(manifest.namespaces ?? {}, recipe.namespace)) {
             throw new ConfigError(
                 `The scaffold in ${directory} is inconsistent.\n` +
                     `  The recipe at ${recipePath} declares the namespace '${recipe.namespace}', which ${REPO_MANIFEST_FILE} does not declare.\n` +

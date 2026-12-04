@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { commitAll, git, initRepo, makeTmpDir, writeFile, type TmpDir } from "../../test/support/git-repo.js";
 import { realGit } from "../../test/support/standins.js";
 import { RepoGit } from "../shared/git.js";
-import { listRecipeTags, parseRecipeTag, recipeTagKey, tagFor } from "./tags.js";
+import { listRecipeTags } from "./tags.js";
 
 /** Git, bound to the test repository. */
 const rg = () => new RepoGit(realGit(), repo);
@@ -23,53 +23,6 @@ beforeEach(() => {
 
 afterEach(() => {
   tmp.cleanup();
-});
-
-describe("tagFor() and parseRecipeTag()", () => {
-  /**
-   * A release tag joins the recipe key and the exact version with an at sign,
-   * and parses back into the same three parts.
-   *
-   * tagFor("core", "example", "1.2.3");   // -> "core/example@1.2.3"
-   * parseRecipeTag("core/example@1.2.3"); // -> { namespace: "core", name: "example", ... }
-   */
-  it("should round-trip a namespace, a name and a version", () => {
-    const tag = tagFor("core", "example", "1.2.3");
-    expect(tag).toBe("core/example@1.2.3");
-
-    const parsed = parseRecipeTag(tag);
-    expect(parsed).toEqual({
-      tag,
-      namespace: "core",
-      name: "example",
-      version: "1.2.3",
-    });
-    expect(recipeTagKey(parsed!)).toBe("core/example");
-  });
-
-  /**
-   * A prerelease version carries its own hyphen and dots, and the LAST at sign
-   * is the separator, so the version comes back whole.
-   *
-   * parseRecipeTag("core/example@2.0.0-beta.1").version; // -> "2.0.0-beta.1"
-   */
-  it("should keep a prerelease version whole", () => {
-    expect(parseRecipeTag("core/example@2.0.0-beta.1")?.version).toBe("2.0.0-beta.1");
-  });
-
-  /**
-   * A repository's own tags are not recipe release tags, and are left alone
-   * rather than misread.
-   *
-   * parseRecipeTag("v1.2.0");        // -> undefined
-   * parseRecipeTag("Core/Example@1"); // -> undefined (a key is lowercase kebab-case)
-   */
-  it("should return undefined for a tag that is not a recipe release", () => {
-    expect(parseRecipeTag("v1.2.0")).toBeUndefined();
-    expect(parseRecipeTag("core@1.0.0")).toBeUndefined();
-    expect(parseRecipeTag("Core/Example@1.0.0")).toBeUndefined();
-    expect(parseRecipeTag("core/example@")).toBeUndefined();
-  });
 });
 
 describe("listRecipeTags()", () => {

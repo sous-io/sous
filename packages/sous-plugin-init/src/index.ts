@@ -7,6 +7,7 @@
 import { definePlugin, jsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-build/types";
 import type {} from "@sous-io/sous-plugin-config-files/types";
+import type {} from "@sous-io/sous-plugin-formats/types";
 import type {} from "@sous-io/sous-plugin-host/types";
 import { gitHooksCheck } from "./doctor-check.js";
 import type { InitHooksInput, InitInput } from "./types.js";
@@ -57,6 +58,7 @@ export const initPlugin: PluginDefinition = definePlugin({
         "@sous-io/sous-plugin-host": `^${packageJson.version}`,
         "@sous-io/sous-plugin-update": `^${packageJson.version}`,
         "@sous-io/sous-plugin-doctor": `^${packageJson.version}`,
+        "@sous-io/sous-plugin-formats": `^${packageJson.version}`,
     },
 
     register(sous) {
