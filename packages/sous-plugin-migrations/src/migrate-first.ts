@@ -9,8 +9,9 @@
  *    command. The migrations then ask their own questions.
  * 3. Without a terminal, or under `--yes`, a question left unanswered fails the command with
  *    {@link NOT_MIGRATED_MESSAGE}; with none, they run.
- * 4. Under `--skip-failed-migrations`, a migration that fails or cannot be answered is skipped, and
- *    the command runs.
+ * 4. Under `--skip-failed-migrations`, a migration that fails or cannot be answered is skipped for
+ *    this run: the ones before it are recorded as run, it and every one after it stay pending (the
+ *    next command tries them again, by these same rules), and the command runs.
  *
  * It runs only for the intent a chain was started with, once per chain, and never for the
  * intents in {@link INTENTS_WITHOUT_MIGRATIONS}. What the migrations did is reported through the
@@ -120,7 +121,11 @@ export function migrateFirst(): (event: IntentBeforeEvent, ctx: Context) => Prom
         const ran = result.migrations.filter((report) => report.result === "ran");
 
         for (const report of result.migrations.filter((entry) => entry.result === "skipped")) {
-            ctx.reporter.warning(`Skipped the migration "${report.description}" [sous ${report.version}], which will not run again: ${report.error ?? "it could not run"}.`);
+            const after = result.migrations.filter((entry) => entry.result === "not-run").length;
+
+            ctx.reporter.warning(
+                `Skipped the migration "${report.description}" [sous ${report.version}] for this command: ${report.error ?? "it could not run"}. It${after === 0 ? "" : ` and the ${after === 1 ? "migration" : `${after} migrations`} after it`} will be tried again by the next command.`,
+            );
         }
 
         if (ran.length > 0) {

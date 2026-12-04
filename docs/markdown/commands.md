@@ -25,7 +25,8 @@ finds by walking up from the working directory.
   [waiting migrations](#sous-migrate) without asking, taking each question's default. Every command takes it.
   `-f`, `--force` and, on the commands that trust a repository, `--trust` are the same flag.
 - `--skip-failed-migrations` skips a waiting migration that fails, or asks a question nothing answers, and runs
-  the command anyway. A skipped migration never runs again. Every command takes it.
+  the command anyway. The skipped migration is not recorded as run: the next command tries it again. Every
+  command takes it.
 - `--non-interactive` never asks anything. A run that would have asked fails instead, naming the question and
   the flag that would have answered it.
 - `--dry-run` prints what the command would do, and writes, downloads and asks nothing.
@@ -494,9 +495,9 @@ Runs the migrations a newer version of sous brought that this project has not ru
 questions are asked before any of them runs; `--answer <name>=<value>` answers one ahead of time, `--yes` takes
 each question's default, and `--dry-run` lists what would run, with which answers, and changes nothing. Without
 a terminal, a question nothing answers leaves every migration waiting: the command lists each question and the
-`--answer` for it, and does not fail. `--skip-failed-migrations` skips a migration that fails or cannot be
-answered, runs the rest, and records the project as migrated past it, so it never runs again. `sous migrations
-run`, its earlier name, still works.
+`--answer` for it, and does not fail. `--skip-failed-migrations` stops without failing at a migration that fails
+or cannot be answered: the migrations before it are recorded as run, and it and every one after it stay waiting,
+so the next command tries them again. `sous migrations run`, its earlier name, still works.
 
 Every other command runs the waiting migrations first, except `sous doctor` and `sous upgrade` (which run them
 themselves), and `sous help`, `sous --version`, `sous completion`, `sous mcp` and `sous timings show`:
@@ -508,8 +509,8 @@ themselves), and `sous help`, `sous --version`, `sous completion`, `sous mcp` an
   question and its `--answer` under it.
 - With `--yes`, they run without asking, each question taking its default. A question with no default stops the
   command, as above.
-- A migration that fails stops the command; with `--skip-failed-migrations`, it is skipped, with a warning, and
-  the command runs.
+- A migration that fails stops the command. With `--skip-failed-migrations`, it and the migrations after it are
+  left waiting, with a warning, and the command runs; the next command tries them again, by these same rules.
 
 What ran, and what was skipped, goes to standard error, so `--json` output stays clean. A tool call through
 `sous mcp` has no terminal, so it follows the rules for no terminal.

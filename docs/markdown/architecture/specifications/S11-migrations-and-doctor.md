@@ -59,9 +59,11 @@ command reports a project's health, and every command runs the waiting migration
   running version, once the project has a lockfile.
 - A failed migration stops the run. The lockfile records the highest version every one of whose migrations ran,
   so the failed one and every later one stay pending.
-- Under `--skip-failed-migrations`, a migration that fails, or asks a question nothing answers, is skipped
-  instead: the rest run, and the lockfile records the running version as after any run, so a skipped migration
-  never runs again. Each skipped one is reported with its reason.
+- Under `--skip-failed-migrations`, a migration that fails, or asks a question nothing answers, is skipped for
+  that run only: the run stops there without failing, and the lockfile records the highest version every one of
+  whose migrations ran, as after a failure. The skipped migration and every later one stay pending, so the next
+  command tries them again by the same rules. The skip is reported with its reason. No migration after the
+  skipped one runs in that run, so none runs twice when the skipped one is tried again.
 - There is no `down`.
 
 ### Questions, and no terminal
@@ -108,7 +110,8 @@ Law L4 applies: every question a migration asks can be answered without a prompt
      fails the command with "Sous was upgraded without running migrations, please run 'sous migrate' or 'sous
      doctor', first", each question and its `--answer` listed under it. Nothing runs, the command included.
   4. Otherwise they run, taking each default under `--yes`, and the command runs after them. A failed migration
-     fails the command; under `--skip-failed-migrations` it is skipped instead (see "The rule").
+     fails the command; under `--skip-failed-migrations` it is skipped for that command only, and the command
+     runs (see "The rule").
 
   It is a `*.before` listener of the migrations plugin. It runs once, for the command that was run (never for an
   intent another runs), and reports what ran and what was skipped through the chain's reporter, which writes to
@@ -265,7 +268,8 @@ an error naming both.
 
 Luke's ruling (quoted under "When they run") replaces the one-line notice every other command printed: a
 command now runs the pending migrations before itself, asks first with a terminal, and fails without one when a
-question is left. `--yes` and `--skip-failed-migrations` are global arguments, a question's `default` is
+question is left. `--yes` and `--skip-failed-migrations` are global arguments (a migration skipped by the
+latter stays pending: recording it as run could silently drop an important migration), a question's `default` is
 optional, and `sous migrations run` is now `sous migrate`, the old words kept as a hidden alias. Which commands
 run none first is the agent's choice; not yet reviewed by Luke.
 

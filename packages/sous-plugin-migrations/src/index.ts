@@ -42,7 +42,7 @@ const runInput = jsonSchema<MigrationsRunInput>({
         yes: { type: "boolean", default: false, description: "Take every question's default instead of asking." },
         answer: { type: "array", items: { type: "string" }, description: "Answer a migration's question ahead of time, as <name>=<value>." },
         dryRun: { type: "boolean", default: false, description: "List the pending migrations and their answers, and change nothing." },
-        skipFailedMigrations: { type: "boolean", default: false, description: "Skip a migration that fails or asks a question nobody can answer, and run the rest; a skipped migration never runs again." },
+        skipFailedMigrations: { type: "boolean", default: false, description: "Stop without failing at a migration that fails or asks a question nobody can answer; it and every one after it run again next time." },
     },
     additionalProperties: false,
 });
@@ -213,7 +213,7 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
         sous.entities.add("cli-global-argument", {
             id: "skip-failed-migrations",
             schema: jsonSchema<boolean>({ type: "boolean", default: false }),
-            description: "Skip a waiting migration that fails or cannot be answered, for good, and run the command.",
+            description: "Run the command even when a waiting migration fails or cannot be answered; that migration is tried again next time.",
         });
 
         sous.on("*.before", migrateFirst());

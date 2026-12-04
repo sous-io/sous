@@ -16,7 +16,9 @@
  * `--answer` that answers it (spec 19, 7-e: the command neither takes defaults by itself nor fails).
  *
  * Under `--skip-failed-migrations`, a migration with an unanswered question, or one that fails, is
- * skipped instead: the rest run, and the project is recorded as migrated past it.
+ * skipped for this run instead of failing it: the run stops there without an error, and the
+ * project is recorded as migrated only to the version before it, so the skipped migration and
+ * every one after it are pending again for the next command.
  *
  * Nothing here prints or prompts directly: questions go through `ctx.prompter`, the report is the
  * returned outputs.
@@ -182,10 +184,26 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
     const reports: MigrationReport[] = [];
     const ran: MigrationEntity[] = [];
 
-    for (const entry of planned) {
+    // Under --skip-failed-migrations: the first migration skipped. The run stops there, so no
+    // migration after it runs before it, and none runs twice when the skipped one is tried again.
+    const stopAt = async (index: number, error: string): Promise<IntentOutputs<MigrationsRunResult>> => {
+        reports.push(reportOf(planned[index]!, "skipped", { error }));
+        reports.push(...planned.slice(index + 1).map((entry) => reportOf(entry, "not-run")));
+
+        const reached = versionReached(pending, ran);
+
+        if (reached !== undefined) {
+            await lock.setMigratedVersion(reached);
+        }
+
+        ctx.configChanged();
+
+        return runOutputs({ from, to: reached ?? from, migrations: reports, unanswered: [], dryRun: false });
+    };
+
+    for (const [index, entry] of planned.entries()) {
         if (entry.unanswered.length > 0) {
-            reports.push(reportOf(entry, "skipped", { error: `nobody could answer ${entry.unanswered.map((question) => question.question).join(", ")}` }));
-            continue;
+            return stopAt(index, `nobody could answer ${entry.unanswered.map((question) => question.question).join(", ")}`);
         }
 
         try {
@@ -195,8 +213,7 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
             reports.push(reportOf(entry, "ran", outcome === undefined ? {} : { outcome }));
         } catch (error) {
             if (skipFailed) {
-                reports.push(reportOf(entry, "skipped", { error: messageOf(error) }));
-                continue;
+                return stopAt(index, messageOf(error));
             }
 
             reports.push(reportOf(entry, "failed", { error: messageOf(error) }));
@@ -214,7 +231,7 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
                     ...reports.filter((report) => report.result === "ran").map((report) => `Ran: ${report.id} (sous ${report.version})`),
                     reached === undefined ? `The project is still recorded as migrated to ${from ?? "no version"}.` : `The project is recorded as migrated to ${reached}.`,
                     "The failed migration and every one after it stay pending; 'sous migrate' or 'sous doctor' runs them again.",
-                    "To skip the failed migration for good and run the rest, add --skip-failed-migrations.",
+                    "To run the command anyway, leaving the failed migration for the next command, add --skip-failed-migrations.",
                 ],
             });
         }
@@ -254,7 +271,7 @@ export function runOutputs(result: MigrationsRunResult): IntentOutputs<Migration
                     result.unanswered.map((question) => `${question.message} Answer it with ${answerHint(question.question, question.values, question.default)}.`),
                     {
                         title: `No migration ran: sous could not ask ${result.unanswered.length === 1 ? "this question" : "these questions"} without a terminal, and none runs until every question is answered.`,
-                        footer: "Run the same command again with the answers, or with --yes to take every default; --skip-failed-migrations skips a migration nobody can answer.",
+                        footer: "Run the same command again with the answers, or with --yes to take every default.",
                     },
                 ),
                 style: ReportEntryStyle.List,
@@ -263,8 +280,8 @@ export function runOutputs(result: MigrationsRunResult): IntentOutputs<Migration
     } else if (result.dryRun) {
         outputs.push(new IntentOutput({ result: new TextBlock("Nothing was changed (--dry-run)."), style: ReportEntryStyle.DryRun }));
     } else {
-        const skipped = result.migrations.filter((report) => report.result === "skipped").length;
-        const never = skipped === 0 ? "" : ` The skipped ${skipped === 1 ? "migration does" : "migrations do"} not run again.`;
+        const skipped = result.migrations.some((report) => report.result === "skipped");
+        const never = skipped ? " The skipped migration, and every one after it, run again next time." : "";
 
         outputs.push(new IntentOutput({ result: new TextBlock(`The project is now recorded as migrated to sous ${result.to}.${never}`) }));
     }

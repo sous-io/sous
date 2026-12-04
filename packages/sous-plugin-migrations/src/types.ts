@@ -130,8 +130,9 @@ export interface MigrationsRunInput {
     /** List what would run, and with which answers; change nothing. */
     dryRun?: boolean;
     /**
-     * Skip a migration that fails or asks a question nobody can answer, run the rest, and record
-     * the project as migrated past it, so a skipped migration never runs again.
+     * Skip a migration that fails or asks a question nobody can answer, for this run only: the run
+     * stops there without failing, and the project is recorded as migrated only to the version
+     * before it, so it and every migration after it run again next time.
      */
     skipFailedMigrations?: boolean;
 }
@@ -161,7 +162,7 @@ export interface MigrationReport {
     readonly version: string;
     readonly description: string;
     readonly answers: readonly PlannedAnswer[];
-    /** `skipped`: under `skipFailedMigrations`, it failed or could not be answered, and will not run again. */
+    /** `skipped`: under `skipFailedMigrations`, it failed or could not be answered; it stays pending, as does every one after it (`not-run`). */
     readonly result: "ran" | "would-run" | "waiting" | "failed" | "not-run" | "skipped";
     readonly outcome?: MigrationOutcome;
     readonly error?: string;
@@ -174,7 +175,7 @@ export interface MigrationsRunResult {
     /** The version stored now (unchanged when nothing could run). */
     readonly to: string | undefined;
     readonly migrations: readonly MigrationReport[];
-    /** The questions nobody could answer; when there are any, nothing ran (under `skipFailedMigrations`, their migrations are skipped instead and this is empty). */
+    /** The questions nobody could answer; when there are any, nothing ran (under `skipFailedMigrations`, the first such migration is skipped instead and this is empty). */
     readonly unanswered: readonly UnansweredQuestion[];
     readonly dryRun: boolean;
 }

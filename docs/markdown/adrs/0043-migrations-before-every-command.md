@@ -30,18 +30,23 @@ newer sous no longer reads the same way, until someone ran `sous doctor`.
    command with the message above; with none left, they run.
 2. **`--yes` (also `-y`, `--force`, `-f`) and `--skip-failed-migrations` exist on every command.** `--yes` takes
    each default, and a question with no default fails the command. `--skip-failed-migrations` skips a migration
-   that fails or cannot be answered, records the project as migrated past it, and runs the command.
+   that fails or cannot be answered for that command only, and runs the command. The skipped migration is not
+   recorded as run: the project stays recorded at the version before it, so the next command tries it, and every
+   migration after it, again.
 3. **`sous migrate` is the command that runs them on their own**; `sous migrations run`, its hidden earlier
    name, keeps working.
 
 ## Rejected
 
 - The one-line notice of ADR 0030: it left the project on files the running sous may misread.
+- Recording a migration skipped by `--skip-failed-migrations` as run, so it never runs again: a skip could then
+  silently drop an important migration, such as one that rewrites every lockfile.
 
 ## Consequences
 
 - A script that runs sous without a terminal on a project with a waiting question now fails until someone
   runs `sous migrate` (or passes `--yes`); before, it carried on with the notice.
-- A skipped migration never runs again for that project.
+- A skipped migration stays pending: a script that always passes `--skip-failed-migrations` keeps working, and
+  keeps being warned, until the migration runs.
 - Which commands run none first (the ones that run migrations themselves, and the ones that show something
   about sous rather than work on the project) is listed in S11; the agent chose it.

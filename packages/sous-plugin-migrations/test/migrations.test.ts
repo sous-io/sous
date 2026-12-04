@@ -352,23 +352,25 @@ describe("every command runs the pending migrations first", () => {
     });
 
     /**
-     * --skip-failed-migrations skips a migration that fails and one nobody can answer, runs the
-     * rest and the command, warns about each skipped one, and records the project as migrated past
-     * them, so they never run again.
+     * --skip-failed-migrations skips a migration that fails for this command only: the run stops
+     * there, the project is recorded as migrated to the version before it, the command runs, and
+     * the next command tries the skipped one (and the ones after it) again, by the usual rules.
+     *
+     * stored 1.0.0; 1.0.5 runs, 1.1.0 fails, 1.1.5 waits -> recorded 1.0.5; the next command fails on 1.1.0 again
      */
-    it("should skip failed and unanswerable migrations under --skip-failed-migrations", async () => {
+    it("should skip a failing migration for this command only under --skip-failed-migrations", async () => {
         const log: string[] = [];
         const ran: string[] = [];
         const lock: LockState = { lockfile: emptyLock("1.0.0") };
         const { submit, reporter } = await engineWith({
             lock,
             migrations: [
-                recording(log, "1.0.5", {
+                recording(log, "1.0.5"),
+                recording(log, "1.1.0", {
                     up: () => {
                         throw new Error("disk full");
                     },
                 }),
-                recording(log, "1.1.0", { questions: [whereQuestion] }),
                 recording(log, "1.1.5"),
             ],
             extra: workIntent(ran),
@@ -376,13 +378,40 @@ describe("every command runs the pending migrations first", () => {
 
         await submit("work", {}, undefined, { "skip-failed-migrations": true });
 
-        expect(log).toEqual(["1.1.5"]);
+        expect(log).toEqual(["1.0.5"]);
         expect(ran).toEqual(["work"]);
-        expect(lock.lockfile?.migratedVersion).toBe("1.2.0");
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.5");
         expect(reporter.at("warning" as never)).toEqual([
-            'Skipped the migration "Migrate to 1.0.5" [sous 1.0.5], which will not run again: disk full.',
-            'Skipped the migration "Migrate to 1.1.0" [sous 1.1.0], which will not run again: nobody could answer memories.location.',
+            'Skipped the migration "Migrate to 1.1.0" [sous 1.1.0] for this command: disk full. It and the migration after it will be tried again by the next command.',
         ]);
+
+        const again = (await submit("work").catch((caught: unknown) => caught)) as SousError;
+
+        expect(again.message).toContain("failed: disk full");
+        expect(ran).toEqual(["work"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.5");
+    });
+
+    /**
+     * A migration nobody can answer is skipped the same way under --skip-failed-migrations: nothing
+     * is recorded past it, and a later run with a terminal asks it.
+     */
+    it("should leave an unanswerable migration pending under --skip-failed-migrations", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const lock: LockState = { lockfile: emptyLock("1.0.0") };
+        const { submit } = await engineWith({ lock, migrations: [recording(log, "1.1.0", { questions: [whereQuestion] }), recording(log, "1.1.5")], extra: workIntent(ran) });
+
+        await submit("work", {}, undefined, { "skip-failed-migrations": true });
+
+        expect(log).toEqual([]);
+        expect(ran).toEqual(["work"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.0");
+
+        await submit("work", {}, scriptedPrompter([true, "keep"]));
+
+        expect(log).toEqual(['1.1.0 {"memories.location":"keep"}', "1.1.5"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.2.0");
     });
 
     /** Without the flag, a failing migration fails the command, and the error names the flag. */
@@ -402,7 +431,7 @@ describe("every command runs the pending migrations first", () => {
         const error = (await submit("work").catch((caught: unknown) => caught)) as SousError;
 
         expect(error.message).toContain("failed: disk full");
-        expect(error.details).toContain("To skip the failed migration for good and run the rest, add --skip-failed-migrations.");
+        expect(error.details).toContain("To run the command anyway, leaving the failed migration for the next command, add --skip-failed-migrations.");
         expect(ran).toEqual([]);
     });
 

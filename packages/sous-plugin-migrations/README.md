@@ -9,7 +9,7 @@ Sous's own migrations: the steps that bring a project's files in line with a new
   `sous upgrade` run them too.
 - Every other command runs them first (`src/migrate-first.ts`): with a terminal it asks before; without one it
   fails when a question is left. `--yes` and `--skip-failed-migrations`, which this plugin adds to every command
-  as global arguments, take the defaults and skip a migration that fails.
+  as global arguments, take the defaults, and skip a migration that fails for that command only (it stays pending).
 
 ## Adding a migration
 

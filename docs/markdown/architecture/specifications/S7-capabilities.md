@@ -234,7 +234,7 @@ The rules for the list:
 - **C101.** A plugin can register a migration (`sous.migrations.add({ version, order, up })`), and
   the project records the version it last migrated to; every command runs the pending ones first
   (`sous migrate`, `sous doctor` and `sous upgrade` run them on their own), asking any questions, which
-  `--answer` and `--yes` also answer, and `--skip-failed-migrations` skips one that fails (S11).
+  `--answer` and `--yes` also answer, and `--skip-failed-migrations` skips one that fails for that command only (S11).
 - **C102.** A plugin can add a check to `sous doctor`, with an optional fix; `sous doctor` reports,
   asks before each fix, and `--dry-run` changes nothing (S11).
 - **C103.** A user can upgrade sous itself (`sous upgrade`) and update the project's recipes
