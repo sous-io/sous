@@ -211,6 +211,28 @@ describe("release by where the published data lives", () => {
     });
 
     /**
+     * An index file beside a manifest in `.sous/` is the one written: clients read the index
+     * beside the manifest they find, never one at the root.
+     *
+     * .sous/sous.repo.yaml with .sous/sous.index.json beside it // -> .sous/sous.index.json written
+     */
+    it("should write the index file beside a manifest in .sous/", async () => {
+        writeFile(repo, ".sous/sous.repo.yaml", "recipes:\n  - recipes/a\n");
+        writeFile(repo, ".sous/sous.index.json", "{}\n");
+        writeFile(repo, "recipes/a/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: a\nversion: 1.0.0\ncontents: []\n");
+        commitAll(repo, "a recipe");
+
+        const result = await release({ yes: true });
+        const index = JSON.parse(fs.readFileSync(path.join(repo, ".sous/sous.index.json"), "utf8")) as IndexFile;
+
+        expect(result.publishedIn).toBe("file");
+        expect(result.indexPath).toBe(path.join(repo, ".sous", "sous.index.json"));
+        expect(Object.keys(index.recipes)).toEqual(["core/a"]);
+        expect(fs.existsSync(path.join(repo, "sous.index.json"))).toBe(false);
+        expect(git(repo, "status", "--porcelain")).toBe("");
+    });
+
+    /**
      * Embedded, with glob patterns: every recipe a pattern covers is published, a namespace worked
      * out from the git remote gets a namespace file, and a recipe whose namespace came from its
      * folder gets one in that folder too, so the new file does not change its key. A namespace
