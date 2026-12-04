@@ -123,6 +123,22 @@ describe("RecipeFinder", () => {
         });
 
         /**
+         * expand should match a pattern whose static part is the root itself, and never enter a
+         * folder whose name starts with a dot, or node_modules.
+         *
+         * ["*"] over tools/x, .hidden/y, node_modules/z // -> tools/x
+         */
+        it("should match a pattern at the root, without entering dot-folders or node_modules", async () => {
+            recipe("tools/x", "x");
+            recipe(".hidden/y", "y");
+            recipe("node_modules/z", "z");
+
+            const found = await finder().expand(root, ["*"]);
+
+            expect(found.map((one) => [path.relative(root, one.dir), one.base])).toEqual([[path.join("tools", "x"), root]]);
+        });
+
+        /**
          * expand should give nothing for a path that matches nothing.
          *
          * [".sous/recipes/*"] in an empty project // -> []
