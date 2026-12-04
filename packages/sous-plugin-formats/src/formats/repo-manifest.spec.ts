@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import YAML from "yaml";
-import { embeddedIndexOf, parseRepoManifest, repoManifestSchema, stringifyRepoManifest } from "./repo-manifest.js";
+import { embeddedIndexOf, parseRepoManifest, REPO_MANIFEST_HEADER, repoManifestSchema, stringifyRepoManifest } from "./repo-manifest.js";
 import { isConfigError } from "../../test/errors.js";
 
 /**
@@ -400,5 +400,17 @@ describe("stringifyRepoManifest()", () => {
     const text = stringifyRepoManifest(manifest);
     expect(text).not.toContain("Everything below");
     expect(parseRepoManifest(YAML.parse(text), SOURCE)).toEqual(manifest);
+  });
+
+  /**
+   * An extension key (`x-...`) is kept, after the hand-edited fields and
+   * before the published data.
+   *
+   *     stringifyRepoManifest({ recipes: ["a"], "x-team": "docs" })
+   *     // -> "...recipes:\n  - a\nx-team: docs\n"
+   */
+  it("should keep extension keys after the hand-edited fields", () => {
+    const text = stringifyRepoManifest({ recipes: ["recipes/a"], "x-team": "docs" });
+    expect(text).toBe(`${REPO_MANIFEST_HEADER}\nrecipes:\n  - recipes/a\nx-team: docs\n`);
   });
 });

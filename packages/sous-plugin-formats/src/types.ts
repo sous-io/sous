@@ -323,9 +323,10 @@ export interface RepoManifest extends Extensions {
 export interface RepoManifestFormat extends FormatParser<RepoManifest> {
     /**
      * The manifest as YAML: `# Note: Comments are systematically removed from this file.`, the
-     * hand-edited fields in a fixed order, then a marker line and the `published:` block.
+     * hand-edited fields in a fixed order, any extension key (`x-...`) the object carries, then a
+     * marker line and the `published:` block.
      */
-    stringify(manifest: RepoManifest): string;
+    stringify(manifest: RepoManifest & Record<`x-${string}`, unknown>): string;
     /** The embedded index as a whole index file, or `undefined` without a `published:` block. */
     embeddedIndex(manifest: RepoManifest, fallbackName: string): IndexFile | undefined;
 }

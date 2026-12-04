@@ -685,6 +685,11 @@ export interface FoundNamespaceFile {
     /** The folder holding it. */
     readonly dir: string;
     readonly manifest: NamespaceManifest;
+    /**
+     * The namespace it describes: its `name`, else its folder's name, kebab-cased; `undefined` when
+     * neither leaves a name.
+     */
+    readonly namespace?: string;
 }
 
 /** What to search. */

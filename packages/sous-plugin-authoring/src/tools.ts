@@ -11,13 +11,14 @@ import type {
     FormatParser,
     FormatsManifests,
     FormatsRecipeHash,
+    FormatsRepoLocation,
     IndexFile,
     RecipeManifest,
     RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
-import type { RecipesDeclarations, RecipesLinks, RecipesPublished, RepositoryHostContext } from "@sous-io/sous-plugin-recipes/types";
+import type { ProjectActiveRecipe, RecipesDeclarations, RecipesLinks, RecipesPublished, RepositoryHostContext } from "@sous-io/sous-plugin-recipes/types";
 import type { RefsFormat, RefsLocations, RefsPicker, RefsResolver } from "@sous-io/sous-plugin-refs/types";
 import type { VariablesNames } from "@sous-io/sous-plugin-variables/types";
 
@@ -30,6 +31,8 @@ export interface AuthoringTools {
     readonly manifests: FormatsManifests;
     readonly recipeManifest: FormatParser<RecipeManifest>;
     readonly repoManifest: RepoManifestFormat;
+    /** Where a repository's manifest and its published data are. */
+    readonly repoLocation: FormatsRepoLocation;
     readonly indexFile: WritableFormatParser<IndexFile>;
     readonly hash: FormatsRecipeHash;
     readonly refs: RefsResolver;
@@ -64,6 +67,14 @@ export interface AuthoringTools {
     cloneDirectories(): string[];
     /** The ref picker, when sous-plugin-refs is active. */
     picker(): RefsPicker | undefined;
+    /** The project the command runs in, when there is one. */
+    projectRoot(): string | undefined;
+    /** The sous config's `name`, which a namespace may be worked out from; `undefined` when it sets none. */
+    configName(): string | undefined;
+    /** The project's own recipes in force (`active-recipe` entities from `recipes.project`), bytewise by key. */
+    projectRecipes(): ProjectActiveRecipe[];
+    /** The project's recipe paths (`projectRecipes.paths`). */
+    projectRecipePaths(): string[];
 }
 
 /** Gathers the tools from a handler's context. Services are created on first use. */
@@ -87,6 +98,7 @@ export function toolsFrom(ctx: Context): AuthoringTools {
     const manifests = lazy(() => services.get("formats.manifests"));
     const recipeManifest = lazy(() => services.get("formats.recipe-manifest"));
     const repoManifest = lazy(() => services.get("formats.repo-manifest"));
+    const repoLocation = lazy(() => services.get("formats.repo-location"));
     const indexFile = lazy(() => services.get("formats.index-file"));
     const hash = lazy(() => services.get("formats.recipe-hash"));
     const refs = lazy(() => services.get("refs.resolver"));
@@ -108,6 +120,9 @@ export function toolsFrom(ctx: Context): AuthoringTools {
         },
         get repoManifest() {
             return repoManifest();
+        },
+        get repoLocation() {
+            return repoLocation();
         },
         get indexFile() {
             return indexFile();
@@ -151,6 +166,23 @@ export function toolsFrom(ctx: Context): AuthoringTools {
         }),
         links: () => (ctx.project !== undefined && services.has("recipes.links") ? services.get("recipes.links") : undefined),
         picker: () => (services.has("refs.picker") ? services.get("refs.picker") : undefined),
+        projectRoot: () => ctx.project?.root,
+        configName: () => {
+            const name: unknown = ctx.config.get("name");
+
+            return typeof name === "string" && name.trim() !== "" ? name : undefined;
+        },
+        projectRecipes: () => {
+            if (!ctx.entities.kinds().includes("active-recipe")) {
+                return [];
+            }
+
+            return ctx.entities
+                .list("active-recipe")
+                .filter((recipe): recipe is ProjectActiveRecipe => recipe.source === "project")
+                .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+        },
+        projectRecipePaths: () => [...(ctx.config.get("projectRecipes")?.paths ?? [])],
         cloneDirectories: () => {
             const directories: string[] = [];
 

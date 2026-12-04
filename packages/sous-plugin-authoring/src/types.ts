@@ -66,6 +66,13 @@ export interface RepoReleaseInput {
     tag?: boolean;
     /** Pushes the tags and the release commit. */
     push?: boolean;
+    /**
+     * Answers yes to publishing the project's own recipes that a published recipe depends on and
+     * this repository does not publish yet.
+     */
+    publishDependencies?: boolean;
+    /** Answers yes to creating `sous.repo.yaml` when there is none, listing the project's recipe paths. */
+    createManifest?: boolean;
     yes?: boolean;
     dryRun?: boolean;
 }
@@ -76,9 +83,12 @@ export interface RepoReleaseResult {
     readonly repository: string;
     readonly problems: readonly ReleaseProblem[];
     readonly plan: readonly ReleasePlanEntry[];
-    /** The index written (or that would be). */
+    /** The published data written (or that would be); absent when the repository publishes through its tags alone. */
     readonly index?: IndexFile;
+    /** The file holding the published data: the repository manifest when it is embedded, or the index file. */
     readonly indexPath: string;
+    /** Where the published data lives: `embedded` in the repository manifest, an index `file`, or the release `tags` alone. */
+    readonly publishedIn: "embedded" | "file" | "tags";
     readonly indexChanged: boolean;
     readonly tagged: string[];
     readonly pushed: boolean;

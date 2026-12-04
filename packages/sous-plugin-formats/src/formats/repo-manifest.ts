@@ -211,7 +211,8 @@ export const REPO_MANIFEST_FIELD_ORDER = [
 
 /**
  * Writes a repo manifest whole, as YAML: the header line, the hand-edited
- * fields in `REPO_MANIFEST_FIELD_ORDER`, then, when there is published data,
+ * fields in `REPO_MANIFEST_FIELD_ORDER`, then any extension key (`x-...`) in
+ * the order it is given, then, when there is published data,
  * the generated marker and the `published:` block with its keys sorted. Any
  * comment the file held is not kept, which the header says.
  *
@@ -225,10 +226,13 @@ export const REPO_MANIFEST_FIELD_ORDER = [
  *
  * @param manifest - The manifest to write.
  */
-export function stringifyRepoManifest(manifest: RepoManifest): string {
+export function stringifyRepoManifest(manifest: RepoManifest & Record<`x-${string}`, unknown>): string {
   const handEdited: Record<string, unknown> = {};
   for (const field of REPO_MANIFEST_FIELD_ORDER) {
     if (manifest[field] !== undefined) handEdited[field] = manifest[field];
+  }
+  for (const [key, value] of Object.entries(manifest)) {
+    if (key.startsWith("x-") && value !== undefined) handEdited[key] = value;
   }
 
   const lines = [REPO_MANIFEST_HEADER, YAML.stringify(handEdited, YAML_OPTIONS).trimEnd()];

@@ -58,6 +58,26 @@ export function setRecipeVersion(manifestPath: string, version: string): BumpRes
     return rewriteVersion(manifestPath, () => version);
 }
 
+/**
+ * Writes the first version into a recipe manifest that names none, in place; a manifest that
+ * already names one is left byte for byte.
+ */
+export function writeFirstVersion(manifestPath: string, version: string): BumpResult {
+    const text = fs.readFileSync(manifestPath, "utf8");
+    const document = parseDocument(text, formatOf(manifestPath));
+    const value = document.value();
+    const current = typeof value === "object" && value !== null && !Array.isArray(value) ? value.version : undefined;
+
+    if (typeof current === "string") {
+        return { manifestPath, from: current, to: current };
+    }
+
+    document.atPath(["version"]).set(version);
+    fs.writeFileSync(manifestPath, document.toString(), "utf8");
+
+    return { manifestPath, from: "", to: version };
+}
+
 function rewriteVersion(manifestPath: string, nextFrom: (current: string) => string): BumpResult {
     const text = fs.readFileSync(manifestPath, "utf8");
     const document = parseDocument(text, formatOf(manifestPath));

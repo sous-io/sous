@@ -421,7 +421,10 @@ export class RecipeFinder implements RecipesFinder {
 
                     const raw = await this.parseTreeFile(search.reader, file);
 
-                    return { file, dir, manifest: this.deps.namespaceManifest.parse(raw, search.reader.nameOf(relativeIn(search.reader, file))) };
+                    const manifest = this.deps.namespaceManifest.parse(raw, search.reader.nameOf(relativeIn(search.reader, file)));
+                    const namespace = kebabName(manifest.name ?? path.basename(dir));
+
+                    return { file, dir, manifest, ...(namespace === undefined ? {} : { namespace }) };
                 } catch (error) {
                     search.problems.push(`Sous could not read the namespace file in ${search.reader.nameOf(relativeIn(search.reader, dir))}, so it is left out: ${messageOf(error)}`);
 
