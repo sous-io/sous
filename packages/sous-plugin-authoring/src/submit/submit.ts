@@ -14,6 +14,7 @@
  * is written; every step is announced before it runs, and a failure says which steps completed.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, IntentOutput, ReportEntryStyle, VariableSet, type Context, type IntentOutputs, type Reporter, type VariableEntry } from "@sous-io/sous-plugin-api";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
@@ -22,7 +23,8 @@ import type { RepoSubmitInput, RepoSubmitResult } from "../types.js";
 import { listOutput, outputsOf, textOutput, toolsFrom, type AuthoringTools } from "../tools.js";
 import { FORK_REMOTE, RepoGit, submitBranchName, UPSTREAM_REMOTE, type ChangedPath } from "../shared/git.js";
 import { describeCount, describeError, errorsIn, hasErrors, renderProblems } from "../shared/problems.js";
-import { INDEX_FILE, validateRepo, type RepoValidation } from "../shared/repository.js";
+import { relative, validateRepo, type RepoValidation } from "../shared/repository.js";
+import { publishedStoreOf, type PublishedStore } from "../release/published-store.js";
 import { recipesRefusingSubmissions, type RefusingRecipe } from "../release/submissions.js";
 import { buildChangelog, commitMessage, composeProposalBody, readManifestsAt, renderChangelog, changelogOutputs, reportChangelogWarnings, snapshotOf, type Changelog } from "./changelog.js";
 import { findSubmitCheckout } from "./checkout.js";
@@ -292,8 +294,11 @@ export async function submitRepo(
         notice("Everything is already committed, so '--commit' has nothing to commit.");
     }
 
-    if (toCommit.some((entry) => entry.path === INDEX_FILE)) {
-        throw indexEditedError(`git checkout HEAD -- ${INDEX_FILE}`);
+    const published = publishedStoreOf(validation);
+    const publishedFile = published.path === undefined ? undefined : relative(validation.rootDir, published.path);
+
+    if (publishedFile !== undefined && toCommit.some((entry) => entry.path === publishedFile) && (await publishedDataChanged(tools, git, validation, published, "HEAD"))) {
+        throw indexEditedError(published, `git checkout HEAD -- ${publishedFile}`);
     }
 
     if (toCommit.length > 0) {
@@ -313,16 +318,16 @@ export async function submitRepo(
     assertRepoValidates(validation);
     completed.push("Checked that every recipe describes itself correctly");
 
-    const since = await check(`Checking that ${INDEX_FILE} was left alone`, `Checked that ${INDEX_FILE} was left alone`, async () => {
+    const since = await check(`Checking that the published data was left alone`, `Checked that the published data was left alone`, async () => {
         const point = await git.forkPoint(UPSTREAM_REMOTE, baseBranch);
 
         if (point === undefined) {
             notice(
-                `This checkout holds no copy of '${UPSTREAM_REMOTE}/${baseBranch}', so sous could not check whether ${INDEX_FILE} ` +
+                `This checkout holds no copy of '${UPSTREAM_REMOTE}/${baseBranch}', so sous could not check whether the published data ` +
                     `was changed, which recipes the change touches, or what merging it changes.`,
             );
-        } else if (await git.pathChangedSince(point, INDEX_FILE)) {
-            throw indexEditedError(`git checkout ${point.slice(0, 12)} -- ${INDEX_FILE}`);
+        } else if (publishedFile !== undefined && (await publishedDataChanged(tools, git, validation, published, point))) {
+            throw indexEditedError(published, published.form === "embedded" ? `git checkout ${point.slice(0, 12)} -- ${publishedFile}, then make your own edits to it again` : `git checkout ${point.slice(0, 12)} -- ${publishedFile}`);
         }
 
         return point;
@@ -666,11 +671,45 @@ function assertRepoValidates(validation: RepoValidation): void {
     );
 }
 
-function indexEditedError(restore: string): ConfigError {
+function indexEditedError(published: PublishedStore, restore: string): ConfigError {
+    const what = published.form === "embedded" ? `the 'published:' block of ${published.label.replace(/ published$/, "")}` : published.label;
+
     return new ConfigError(
-        `This change edits ${INDEX_FILE}. The index is written by the repository's own release, after a change is merged, ` +
+        `This change edits ${what}. The published data is written by the repository's own release, after a change is merged, ` +
             `so a proposal leaves it as it found it.\n  Restore it with '${restore}', commit that, then run the command again.`,
     );
+}
+
+/**
+ * Whether the published data differs between `ref` and what the proposal carries. An index file
+ * counts as changed when a commit since `ref` changed it (or, for `HEAD`, when it is among the
+ * changes to commit); embedded data is compared by its `published:` block alone, since a proposal
+ * may edit the rest of the repository manifest (to list a new recipe, for example).
+ */
+async function publishedDataChanged(tools: AuthoringTools, git: RepoGit, validation: RepoValidation, published: PublishedStore, ref: string): Promise<boolean> {
+    if (published.path === undefined) {
+        return false;
+    }
+
+    const file = relative(validation.rootDir, published.path);
+
+    if (published.form === "file") {
+        return ref === "HEAD" ? true : git.pathChangedSince(ref, file);
+    }
+
+    const before = await git.readFileAt(ref, file);
+
+    const publishedBlock = (text: string | undefined): string => {
+        const parsed = text === undefined ? undefined : (tools.manifests.parseText(text, file) as { published?: unknown } | undefined);
+
+        return JSON.stringify(parsed?.published ?? null);
+    };
+
+    try {
+        return publishedBlock(before) !== publishedBlock(fs.existsSync(published.path) ? fs.readFileSync(published.path, "utf8") : undefined);
+    } catch {
+        return true;
+    }
 }
 
 /** Asks for the proposal's title or description. Without a terminal, the failure names both flags, since both are needed. */
