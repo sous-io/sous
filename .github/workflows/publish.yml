@@ -409,8 +409,6 @@ jobs:
       # commits nothing, and only cuts the annotated tag (carrying the
       # `Sous-Hash` line) for each version not tagged yet. `--push` sends those
       # tags here. Running it twice is safe: a version already tagged is
-      # reported and skipped. `--skip-failed-migrations` keeps a migration this
-      # checkout has not run (one that needs the network, say) from stopping the
-      # release; the release publishes nothing a migration writes.
+      # reported and skipped.
       - name: Tag the core recipe in this repository
-        run: ./bin/sous repo release --ci --push --yes --skip-failed-migrations
+        run: ./bin/sous repo release --ci --push --yes
