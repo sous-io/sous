@@ -4,7 +4,7 @@ import path from "node:path";
 import { BufferedReporter, nullReporter } from "@sous-io/sous-plugin-api";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RepositoryHostContext, RepositoryHostEntity, RepositoryReadStrategy, RepositoryTokenSource } from "../../types.js";
-import { IndexReadError, readFailureSentence, readThroughChain, StrategyMemoryFile, type ChainRead } from "./read-chain.js";
+import { IndexReadError, readFailureSentence, readThroughChain, saysMissing, StrategyMemoryFile, type ChainRead } from "./read-chain.js";
 
 const repository = { host: "fake.test", owner: "acme", name: "recipes", httpsUrl: "https://fake.test/acme/recipes", sshUrl: "git@fake.test:acme/recipes.git" };
 const ctx = { reporter: nullReporter } as unknown as RepositoryHostContext;
@@ -44,6 +44,35 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("readThroughChain", () => {
+    /**
+     * A read limited to one strategy (one that already reached the repository) tries only that one.
+     *
+     * readThroughChain({ ...read, only: "git" }, memory, ctx); // -> only "git" is tried
+     */
+    it("should try only the strategy a read is limited to", async () => {
+        await readThroughChain({ ...readOf([strategy("http", "ok"), strategy("git", "ok")]), only: "git" }, memory, ctx);
+
+        expect(order).toEqual(["git"]);
+    });
+
+    /**
+     * When every strategy that answered says the file is not there, the error says so and names the
+     * strategies that reached the repository; what worked before is not forgotten for a missing file.
+     */
+    it("should tell a missing file from a failed read, and keep the remembered strategy for a missing one", async () => {
+        await readThroughChain(readOf([strategy("http", "ok")]), memory, ctx);
+
+        const notFound: RepositoryReadStrategy = { id: "http", label: "HTTP", read: async () => ({ ok: false, reason: "404: sous.repo.yaml, or the repository is private", status: 404 }) };
+        const missing = await readThroughChain(readOf([notFound, strategy("git", "path 'sous.repo.yaml' does not exist in 'FETCH_HEAD'")]), memory, ctx).catch((error: IndexReadError) => error);
+
+        expect(missing).toMatchObject({ missing: true, missingIn: ["http", "git"] });
+        expect(memory.read()["fake.test/acme/recipes"]).toMatchObject({ strategy: "http" });
+
+        const refused = await readThroughChain(readOf([notFound, strategy("git", "Permission denied (publickey)")]), memory, ctx).catch((error: IndexReadError) => error);
+
+        expect(refused).toMatchObject({ missing: false });
+    });
+
     it("should try each strategy in order until one works", async () => {
         const outcome = await readThroughChain(readOf([strategy("http", "403"), strategy("git", "ok")]), memory, ctx);
 
@@ -490,5 +519,19 @@ describe("readThroughChain: how long a remembered strategy stays first (#230 ite
 
         memory.rememberDownload("fake.test/acme/recipes", undefined);
         expect(memory.read()["fake.test/acme/recipes"]).toBeUndefined();
+    });
+});
+
+describe("saysMissing()", () => {
+    /**
+     * saysMissing is true for an attempt that reached the repository and found no such file: a 404,
+     * git's "does not exist", or a working tree without it; false for any other failure.
+     */
+    it("should recognize a file the repository does not have", () => {
+        expect(saysMissing({ ok: false, reason: "404: sous.repo.yaml, or the repository is private", status: 404 })).toBe(true);
+        expect(saysMissing({ ok: false, reason: "path 'sous.repo.yaml' does not exist in 'FETCH_HEAD'" })).toBe(true);
+        expect(saysMissing({ ok: false, reason: "the working tree has no sous.repo.yaml" })).toBe(true);
+        expect(saysMissing({ ok: false, reason: "Permission denied (publickey)" })).toBe(false);
+        expect(saysMissing({ ok: true, text: "", ref: "HEAD" })).toBe(false);
     });
 });

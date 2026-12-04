@@ -414,3 +414,132 @@ describe("IndexCacheService", () => {
         expect(service.cached("acme")).toBeUndefined();
     });
 });
+
+describe("IndexCacheCore reading sous.repo.yaml first", () => {
+    /** The `published:` block of an index. */
+    function publishedOf(of: IndexFile): Record<string, unknown> {
+        const { formatVersion: _version, name: _name, ...rest } = of;
+
+        return rest;
+    }
+
+    /**
+     * A core over a host serving `files` by path: "http" answers a missing file with a 404, and "git"
+     * (tried after it) says git found no such file. Every read is recorded as `<strategy> <path>`.
+     */
+    function coreServing(files: Record<string, string>, etags: Record<string, string> = {}) {
+        const seen: string[] = [];
+        const strategy = (id: string, missing: (path: string) => RepositoryReadOutcome) => ({
+            id,
+            label: id,
+            async read(request: { path: string; etag?: string }): Promise<RepositoryReadOutcome> {
+                seen.push(`${id} ${request.path}${request.etag ? ` ${request.etag}` : ""}`);
+
+                if (!Object.hasOwn(files, request.path)) {
+                    return missing(request.path);
+                }
+
+                if (request.etag !== undefined && request.etag === etags[request.path]) {
+                    return { ok: true, notModified: true, etag: request.etag };
+                }
+
+                return { ok: true, text: files[request.path]!, ref: "HEAD", ...(etags[request.path] ? { etag: etags[request.path] } : {}) };
+            },
+        });
+        const reading = new IndexCacheCore({
+            directory: path.join(dir, "manifest-first"),
+            strategiesFile: path.join(dir, "manifest-first-strategies.json"),
+            parser: indexFileFormat,
+            formats: readFormats(),
+            hosts: () => [
+                {
+                    ...host(),
+                    readStrategies: [
+                        strategy("http", (file) => ({ ok: false, reason: `404: ${file}`, status: 404 })),
+                        strategy("git", (file) => ({ ok: false, reason: `path '${file}' does not exist in 'FETCH_HEAD'` })),
+                    ],
+                },
+            ],
+            hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
+            now: () => now,
+        });
+
+        return { reading, seen };
+    }
+
+    /**
+     * An index embedded in the root manifest is read in one request, cached with where it came from,
+     * and checked again by sending the manifest's ETag.
+     *
+     * core.get(target); // sous.repo.yaml holds `published:` -> meta.readFrom "sous.repo.yaml"
+     */
+    it("should read an embedded index in one request, and check it again by its ETag", async () => {
+        const manifest = JSON.stringify({ name: "acme", recipes: ["recipes/workflow/alpha"], published: publishedOf(index("2.0.0")) });
+        const { reading, seen } = coreServing({ "sous.repo.yaml": manifest }, { "sous.repo.yaml": '"m1"' });
+        const first = await reading.get(target);
+
+        expect(Object.keys(first.index.recipes["workflow/alpha"]!.versions)).toEqual(["2.0.0"]);
+        expect(seen).toEqual(["http sous.repo.yaml"]);
+        expect(reading.readMeta(IDENTITY)).toMatchObject({ readFrom: "sous.repo.yaml", etag: '"m1"', strategy: "http" });
+
+        later(400);
+
+        const second = await reading.get(target);
+
+        expect(second.source).toBe("cache");
+        expect(seen.at(-1)).toBe('http sous.repo.yaml "m1"');
+    });
+
+    /**
+     * A manifest in `.sous/` is found after the root's places come up empty; once a strategy has
+     * found a file missing, only that strategy reads the rest, so git is tried once.
+     */
+    it("should find a manifest in .sous/ and read the rest through the strategy that found the root empty", async () => {
+        const { reading, seen } = coreServing({ ".sous/sous.repo.yaml": "name: acme\nrecipes: [recipes/workflow/alpha]\n", ".sous/sous.index.json": JSON.stringify(index("3.0.0")) });
+        const lookup = await reading.get(target);
+
+        expect(Object.keys(lookup.index.recipes["workflow/alpha"]!.versions)).toEqual(["3.0.0"]);
+        expect(seen.filter((one) => one.startsWith("git "))).toEqual(["git sous.repo.yaml"]);
+        expect(seen.at(-1)).toBe("http .sous/sous.index.json");
+        expect(reading.readMeta(IDENTITY)?.readFrom).toBe(".sous/sous.index.json");
+    });
+
+    /**
+     * A repository that publishes through its tags cannot be read by a core given no way to build
+     * from tags; the error says why.
+     */
+    it("should refuse a tags-only repository without a tags builder", async () => {
+        const { reading } = coreServing({ "sous.repo.yaml": "recipes: [a]\nindex: tags\n" });
+
+        await expect(reading.get(target)).rejects.toThrow(/publishes through its tags alone/);
+    });
+
+    /** A repository with no manifest and no index is not a recipe repository. */
+    it("should say so when a repository has neither a manifest nor an index", async () => {
+        const { reading } = coreServing({});
+
+        await expect(reading.get(target)).rejects.toThrow(/has no 'sous.repo.yaml'.*and no 'sous.index.json'/);
+    });
+
+    /**
+     * readCheckout reads a working copy on disk the same way: its manifest first, then the embedded
+     * data or the index file; a tags-only checkout gives `undefined`, to be read upstream.
+     */
+    it("should read a linked checkout's manifest first", () => {
+        const checkout = path.join(dir, "checkout");
+
+        fs.mkdirSync(path.join(checkout, ".sous"), { recursive: true });
+        fs.writeFileSync(path.join(checkout, ".sous", "sous.repo.yaml"), JSON.stringify({ name: "acme", recipes: ["a"], published: publishedOf(index("4.0.0")) }));
+        fs.writeFileSync(path.join(checkout, "sous.index.json"), JSON.stringify(index("0.0.1")));
+
+        expect(Object.keys(core.readCheckout(checkout)!.recipes["workflow/alpha"]!.versions)).toEqual(["4.0.0"]);
+
+        fs.writeFileSync(path.join(checkout, ".sous", "sous.repo.yaml"), "recipes: [a]\nindex: tags\n");
+
+        expect(core.readCheckout(checkout)).toBeUndefined();
+
+        fs.rmSync(path.join(checkout, ".sous"), { recursive: true });
+
+        expect(Object.keys(core.readCheckout(checkout)!.recipes["workflow/alpha"]!.versions)).toEqual(["0.0.1"]);
+    });
+});

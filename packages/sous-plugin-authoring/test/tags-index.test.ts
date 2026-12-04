@@ -19,7 +19,8 @@ import refsPlugin from "@sous-io/sous-plugin-refs";
 import variablesPlugin from "@sous-io/sous-plugin-variables";
 import { gitTagSource } from "@sous-io/sous-lib-repository-hosts";
 import { PublishedData, publishedToolsFrom, TagsIndexBuilder } from "@sous-io/sous-plugin-recipes";
-import type { RepositoryHostContext, RepositoryHostEntity } from "@sous-io/sous-plugin-recipes/types";
+import type { RecipeTreeOptions, RepositoryHostContext, RepositoryHostEntity, TagFetchRequest } from "@sous-io/sous-plugin-recipes/types";
+import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import { authoringPlugin } from "../src/index.js";
 import { buildIndex } from "../src/release/index-builder.js";
 import { RepoGit } from "../src/shared/git.js";
@@ -49,10 +50,24 @@ interface IndexesInput {
     readonly from: "release" | "tags";
     /** Where the client keeps what it read from tags. */
     readonly cache?: string;
+    /** Builds as a read made while the config is built does: without the refs services. */
+    readonly withoutRefs?: boolean;
 }
 
-/** A host reading the repository through its `file://` URL, as the local host plugin does. */
-function fileHost(directory: string): RepositoryHostEntity {
+/** What the test intent gives back. */
+interface IndexesResult {
+    readonly index: IndexFile;
+    readonly elapsedMs: number;
+    /** Whether a tags build described every version. */
+    readonly complete: boolean;
+    /** What a tags build fetched: one entry per fetch, `refs:<n>` or `objects:<n>`. */
+    readonly fetches: string[];
+}
+
+/** A host reading the repository through its `file://` URL, as the local host plugin does; each fetch is recorded. */
+function fileHost(directory: string, fetches: string[] = []): RepositoryHostEntity {
+    const tags = gitTagSource({ urls: (repository) => [repository.sshUrl] });
+
     return {
         id: "test-file",
         features: ["fetch"],
@@ -62,7 +77,14 @@ function fileHost(directory: string): RepositoryHostEntity {
         canonicalize: () => ({ host: "localhost", owner: path.dirname(directory), name: path.basename(directory), httpsUrl: directory, sshUrl: pathToFileURL(directory).href }),
         readStrategies: [],
         fetchRecipeTree: async () => {},
-        tags: gitTagSource({ urls: (repository) => [repository.sshUrl] }),
+        tags: {
+            list: tags.list,
+            fetch: (repository: CanonicalRepository, gitDir: string, request: TagFetchRequest, ctx: RepositoryHostContext, options?: RecipeTreeOptions) => {
+                fetches.push(request.refs === undefined ? `objects:${request.objects?.length ?? 0}` : `refs:${request.refs.length}`);
+
+                return tags.fetch(repository, gitDir, request, ctx, options);
+            },
+        },
     } as unknown as RepositoryHostEntity;
 }
 
@@ -84,12 +106,23 @@ const recipesStandIn = definePlugin({
 
         sous.intents.add({
             intent: "test.indexes",
-            input: jsonSchema<IndexesInput>({ type: "object", properties: { directory: { type: "string" }, from: { type: "string" }, cache: { type: "string" } }, required: ["directory", "from"] }),
+            input: jsonSchema<IndexesInput>({
+                type: "object",
+                properties: { directory: { type: "string" }, from: { type: "string" }, cache: { type: "string" }, withoutRefs: { type: "boolean" } },
+                required: ["directory", "from"],
+            }),
             handle: async (input, ctx) => {
                 const started = performance.now();
-                const index = input.from === "release" ? await releaseIndex(ctx, input.directory) : await tagsIndex(ctx, input.directory, input.cache!);
 
-                return IntentOutputs.of({ index, elapsedMs: performance.now() - started });
+                if (input.from === "release") {
+                    const index = await releaseIndex(ctx, input.directory);
+
+                    return IntentOutputs.of({ index, elapsedMs: performance.now() - started, complete: true, fetches: [] });
+                }
+
+                const built = await tagsIndex(ctx, input);
+
+                return IntentOutputs.of({ ...built, elapsedMs: performance.now() - started });
             },
         });
     },
@@ -108,15 +141,26 @@ async function releaseIndex(ctx: Context, directory: string): Promise<IndexFile>
 }
 
 /** The index a client builds from the repository's tags. */
-async function tagsIndex(ctx: Context, directory: string, cache: string): Promise<IndexFile> {
+async function tagsIndex(ctx: Context, input: IndexesInput): Promise<{ index: IndexFile; complete: boolean; fetches: string[] }> {
     const context = { ...ctx, reporter: ctx.reporter } as unknown as RepositoryHostContext;
-    const host = fileHost(directory);
-    const builder = new TagsIndexBuilder({ directory: cache, tools: () => publishedToolsFrom(ctx, () => context), generator: () => "1.0.0" });
-    const built = await builder.build({ identity: `localhost${directory}`, fallbackName: path.basename(directory), host, repository: host.canonicalize(directory), context });
+    const fetches: string[] = [];
+    const host = fileHost(input.directory, fetches);
+    const tools = () => {
+        const all = publishedToolsFrom(ctx, () => context);
 
-    expect(built.complete).toBe(true);
+        // While the config is built, the refs services do not exist yet.
+        return input.withoutRefs === true
+            ? Object.defineProperty({ ...all, format: all.format }, "refs", {
+                  get() {
+                      throw new Error("The service refs.resolver lives per config build, so it cannot be used while the config is being built.");
+                  },
+              })
+            : all;
+    };
+    const builder = new TagsIndexBuilder({ directory: input.cache!, tools, generator: () => "1.0.0" });
+    const built = await builder.build({ identity: `localhost${input.directory}`, fallbackName: path.basename(input.directory), host, repository: host.canonicalize(input.directory), context });
 
-    return built.index;
+    return { index: built.index, complete: built.complete, fetches };
 }
 
 /** sous-plugin-config-files and sous-plugin-init, stood in: release never reaches them. */
@@ -142,8 +186,8 @@ async function engineFor(): Promise<Engine> {
 }
 
 /** Runs the test intent. */
-async function indexes(engine: Engine, input: IndexesInput): Promise<{ index: IndexFile; elapsedMs: number }> {
-    return (await engine.handle.submit({ intent: "test.indexes", input })).toPlain() as { index: IndexFile; elapsedMs: number };
+async function indexes(engine: Engine, input: IndexesInput): Promise<IndexesResult> {
+    return (await engine.handle.submit({ intent: "test.indexes", input })).toPlain() as unknown as IndexesResult;
 }
 
 /** An index without what only says when and by what it was written. */
@@ -212,6 +256,72 @@ describe("an index built from tags", () => {
         expect(fromRelease.retired?.["tools/x"]?.replacements).toEqual([{ key: "core/user", declared: "core/user" }]);
         expect(fromRelease.recipes["core/user"]!.versions["1.0.0"]!.dependencies).toEqual({ "core/base": { range: "^2", declared: "core/base@^2", kind: "depends" } });
         expect(facts(fromTags)).toEqual(facts(fromRelease));
+    });
+
+    /** A small repository: two recipes, one depending on the other, each tagged once with its hash. */
+    function smallRepository(): void {
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: small\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n");
+        writeFile(repo, "recipes/core/user/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: user\nversion: 1.0.0\ndepends:\n  - core/base\n");
+        writeFile(repo, "recipes/core/user/skills/user.md", "user\n");
+        writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\n");
+        writeFile(repo, "recipes/core/base/skills/base.md", "base\n");
+        commitAll(repo, "two recipes");
+
+        for (const name of ["user", "base"]) {
+            const version = name === "user" ? "1.0.0" : "2.0.0";
+
+            git(repo, "tag", "--annotate", `core/${name}@${version}`, "--message", `Release\n\nSous-Hash: ${hashDirectorySync(path.join(repo, "recipes", "core", name))}`);
+        }
+    }
+
+    /**
+     * Each tag is read once: a second build fetches nothing; a new tag, or a tag moved to another
+     * commit, is fetched and read on the next build.
+     */
+    it("should fetch only the tags it has not read", { timeout: 60_000 }, async () => {
+        smallRepository();
+
+        const engine = await engineFor();
+        const cache = path.join(tmp.path, "tags-cache");
+        const first = await indexes(engine, { directory: repo, from: "tags", cache });
+
+        expect(first.fetches).toEqual(["refs:3", "objects:1", "objects:2"]);
+        expect((await indexes(engine, { directory: repo, from: "tags", cache })).fetches).toEqual([]);
+
+        writeFile(repo, "recipes/core/base/skills/base.md", "base, again\n");
+        writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.1.0\n");
+        commitAll(repo, "base 2.1.0");
+        git(repo, "tag", "--annotate", "core/base@2.1.0", "--message", `Release\n\nSous-Hash: ${hashDirectorySync(path.join(repo, "recipes", "core", "base"))}`);
+
+        const third = await indexes(engine, { directory: repo, from: "tags", cache });
+
+        expect(third.fetches[0]).toBe("refs:2");
+        expect(Object.keys(third.index.recipes["core/base"]!.versions)).toEqual(["2.0.0", "2.1.0"]);
+        expect(third.index.recipes["core/user"]!.versions["1.0.0"]!.dependencies).toEqual({ "core/base": { range: "^2.0.0", declared: "core/base", kind: "depends" } });
+    });
+
+    /**
+     * A build made while the config is built has no refs services: it leaves the dependencies out
+     * and says it is incomplete. The next build fills them in from what it kept, fetching nothing,
+     * and gives the same index as a build from nothing.
+     */
+    it("should leave dependencies out without the refs services, and fill them in later without fetching", { timeout: 60_000 }, async () => {
+        smallRepository();
+
+        const engine = await engineFor();
+        const cache = path.join(tmp.path, "tags-cache");
+        const partial = await indexes(engine, { directory: repo, from: "tags", cache, withoutRefs: true });
+
+        expect(partial.complete).toBe(false);
+        expect(partial.index.recipes["core/user"]!.versions["1.0.0"]!.hash).toMatch(/^sha256-/);
+        expect(partial.index.recipes["core/user"]!.versions["1.0.0"]!.dependencies).toBeUndefined();
+
+        const completed = await indexes(engine, { directory: repo, from: "tags", cache });
+        const fresh = await indexes(engine, { directory: repo, from: "tags", cache: path.join(tmp.path, "fresh-cache") });
+
+        expect(completed.complete).toBe(true);
+        expect(completed.fetches).toEqual([]);
+        expect(facts(completed.index)).toEqual(facts(fresh.index));
     });
 });
 
