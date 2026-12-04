@@ -715,6 +715,7 @@ they share one plugin.
 | Turning argv into an intent: the command tree, groups, aliases, flags, `--help`, completion and "did you mean", generated from every intent's declaration, on Node's `util.parseArgs` (S1, the engine) | `cli.commands` | `sous-plugin-cli` | service, config |
 | Arguments every command accepts, and command groups' help | `cli-global-argument`, `cli-group` | `sous-plugin-cli` | entity kinds |
 | `--debug` and `--log-level <level>` | `cli-global-argument` entities | `sous-plugin-cli` | entities |
+| `--yes` and `--skip-failed-migrations` on every command, and running the waiting migrations before it (S11) | `cli-global-argument` entities and a `*.before` listener | `sous-plugin-migrations` | entities, listener |
 | Whether a prompt is possible in this run | `cli.interactivity` | `sous-plugin-cli` | service, singleton |
 | Terminal output: how each message, payload and result looks (colors, wrapping, tables); results to standard output, everything else to standard error | `TerminalReporter` | `sous-plugin-cli` | a `Reporter` |
 | Terminal prompts | `TerminalPrompter` | `sous-plugin-cli` | a `Prompter` |
@@ -1046,6 +1047,11 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-03: The migrations plugin adds `--yes` and `--skip-failed-migrations`
+
+The row for them is added: the migrations plugin adds both as `cli-global-argument` entities and runs the
+waiting migrations before every command (S11, "When they run"), replacing its one-line notice.
 
 ### 2026-11-18: The built-in plugins are `@sous-io/sous-plugin-*`; their old names still work
 

@@ -74,7 +74,7 @@ manager that installed it, so you never need to remember which one that was or i
   no `node_modules`, counts as installing sous when its `package.json` declares it and a `.pnp.cjs`
   sits beside it or above it; the installed version is read from `yarn.lock`.
 - **After a project upgrade**, the newly installed copy runs the migrations its version brings (see
-  [`sous doctor`](commands.md#sous-doctor)), then builds the project, so
+  [`sous migrate`](commands.md#sous-migrate)), then builds the project, so
   `.sous/sous.lock.json` pins the core recipe at the new version. Under Yarn Plug'n'Play, Yarn
   runs that build (`yarn run --binaries-only sous build`). `--no-build` skips it.
 
@@ -84,6 +84,9 @@ it fails with `EBADF: bad file descriptor`. Unpack it in `package.json`, then ru
 ```json
 "dependenciesMeta": { "@sous-io/sous": { "unplugged": true } }
 ```
+
+A copy upgraded any other way (a pull that changed `package.json`, say) runs its migrations before the first
+command you give it, asking first when it can; see [`sous migrate`](commands.md#sous-migrate).
 
 `upgrade` always runs in the copy you invoked, never handed off to the project's own; a project copy
 may be too old to have the command. A project config this copy cannot load (one written for a newer

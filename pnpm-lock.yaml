@@ -846,6 +846,9 @@ importers:
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-cli':
+        specifier: workspace:*
+        version: link:../sous-plugin-cli
       '@sous-io/sous-plugin-doctor':
         specifier: workspace:*
         version: link:../sous-plugin-doctor

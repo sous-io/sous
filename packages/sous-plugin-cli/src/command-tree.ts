@@ -11,6 +11,8 @@ export interface Command extends CommandArguments {
     readonly path: readonly string[];
     /** Other command words that run it. */
     readonly aliases: ReadonlyArray<readonly string[]>;
+    /** Other command words that run it, which help never lists (an old name kept working). */
+    readonly hiddenAliases: ReadonlyArray<readonly string[]>;
     readonly hidden: boolean;
 }
 
@@ -60,11 +62,12 @@ export class CommandTree {
                 info,
                 path,
                 aliases: cli.aliases ?? [],
+                hiddenAliases: cli.hiddenAliases ?? [],
                 hidden: cli.hidden ?? false,
                 ...argumentsFromSchema(toJsonSchema(definition.input), cli),
             };
 
-            for (const [words, viaAlias] of [[path, false] as const, ...command.aliases.map((alias) => [alias, true] as const)]) {
+            for (const [words, viaAlias] of [[path, false] as const, ...[...command.aliases, ...command.hiddenAliases].map((alias) => [alias, true] as const)]) {
                 const key = words.join(" ");
                 const list = claims.get(key) ?? [];
 

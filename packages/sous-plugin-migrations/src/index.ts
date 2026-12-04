@@ -1,19 +1,20 @@
 /**
  * sous-plugin-migrations: sous's own migrations. A plugin adds one with
  * `sous.migrations.add({ version, order, up })`; the project's lockfile records the version of
- * sous whose migrations it last ran (`migratedVersion`); `migrations.run` runs the pending ones,
- * and `sous upgrade` and `sous doctor` call it; every other command prints one line when some are
- * pending.
+ * sous whose migrations it last ran (`migratedVersion`); `migrations.run` (`sous migrate`) runs the
+ * pending ones, and every other command runs them first (`migrate-first.ts`), with `--yes` and
+ * `--skip-failed-migrations`, the global arguments this plugin adds.
  *
  * The contract other plugins code against is `./types.ts`.
  */
 
 import { definePlugin, jsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import { DOCTOR_CHECK_ORDER, type DoctorCheckEntity } from "@sous-io/sous-plugin-doctor";
+import type {} from "@sous-io/sous-plugin-cli/types";
 import type {} from "@sous-io/sous-plugin-recipes/types";
-import { pendingNotice } from "./notice.js";
+import { migrateFirst } from "./migrate-first.js";
 import { DEFAULT_ORDER, isVersion } from "./pending.js";
-import { valuesOf } from "./run.js";
+import { answerHint, valuesOf } from "./run.js";
 import { createMigrationsService } from "./service.js";
 import type { MigrationDefinition, MigrationEntity, MigrationsRunInput, MigrationsRunResult, MigrationsService } from "./types.js";
 import "./types.js";
@@ -41,6 +42,7 @@ const runInput = jsonSchema<MigrationsRunInput>({
         yes: { type: "boolean", default: false, description: "Take every question's default instead of asking." },
         answer: { type: "array", items: { type: "string" }, description: "Answer a migration's question ahead of time, as <name>=<value>." },
         dryRun: { type: "boolean", default: false, description: "List the pending migrations and their answers, and change nothing." },
+        skipFailedMigrations: { type: "boolean", default: false, description: "Stop without failing at a migration that fails or asks a question nobody can answer; it and every one after it run again next time." },
     },
     additionalProperties: false,
 });
@@ -112,7 +114,7 @@ export const migrationsCheck: DoctorCheckEntity = {
 
                     return questions.length === 0
                         ? `${name}: it asks nothing, and waits because migrations run in order and none runs until every question is answered.`
-                        : { text: `${name} asks:`, details: questions.map((question) => `${question.message} Answer it with --answer ${question.id}=<${valuesOf(question).join("|")}> (--yes takes ${question.default}).`) };
+                        : { text: `${name} asks:`, details: questions.map((question) => `${question.message} Answer it with ${answerHint(question.id, valuesOf(question), question.default)}.`) };
                 }),
                 waiting: { count: pending.length, label: pending.length === 1 ? "1 migration" : `${pending.length} migrations` },
             };
@@ -132,7 +134,7 @@ export const migrationsCheck: DoctorCheckEntity = {
         if (result.unanswered.length > 0) {
             return {
                 summary: `No migration ran: sous could not ask ${result.unanswered.length === 1 ? "this question" : "these questions"} without a terminal, and none runs until every question is answered.`,
-                details: result.unanswered.map((question) => `${question.message} Answer it with --answer ${question.question}=<${question.values.join("|")}> (--yes takes ${question.default}).`),
+                details: result.unanswered.map((question) => `${question.message} Answer it with ${answerHint(question.question, question.values, question.default)}.`),
             };
         }
 
@@ -157,7 +159,7 @@ function answersForMigrations(ctx: Parameters<NonNullable<DoctorCheckEntity["fix
 export const migrationsPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
     version: packageJson.version,
-    description: "Sous's own migrations, the version a project last migrated to, and the notice that some are waiting.",
+    description: "Sous's own migrations, the version a project last migrated to, and running the pending ones before every command.",
     dependsOn: {
         "@sous-io/sous-plugin-doctor": `^${packageJson.version}`,
     },
@@ -190,15 +192,31 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
             // A migration may be what makes the config load again (an option a newer sous removed).
             toleratesConfigErrors: true,
             cli: {
-                command: ["migrations", "run"],
-                // `sous upgrade` runs it in the new copy, and `sous doctor` runs it here; people use `sous doctor`.
-                hidden: true,
+                command: ["migrate"],
+                // The name before `sous migrate`; `sous upgrade` runs it in the new copy, which may be a version without `migrate`.
+                hiddenAliases: [["migrations", "run"]],
                 flags: { yes: { short: "y", aliases: ["force"] } },
+                examples: ["sous migrate", "sous migrate --dry-run", "sous migrate --yes", "sous migrate --answer claude-code.memories=keep", "sous migrate --skip-failed-migrations"],
             },
             load: () => import("./run.js"),
         });
 
-        sous.on("*.before", pendingNotice());
+        // `--yes` and `--skip-failed-migrations` on every command: the CLI hands them to every chain as
+        // `ctx.globals`. A command whose own flag is spelled `--yes` (or `--force`) shares its value.
+        sous.entities.add("cli-global-argument", {
+            id: "yes",
+            schema: jsonSchema<boolean>({ type: "boolean", default: false }),
+            short: "y",
+            aliases: ["force"],
+            description: "Run the migrations waiting in this project without asking, taking each question's default.",
+        });
+        sous.entities.add("cli-global-argument", {
+            id: "skip-failed-migrations",
+            schema: jsonSchema<boolean>({ type: "boolean", default: false }),
+            description: "Run the command even when a waiting migration fails or cannot be answered; that migration is tried again next time.",
+        });
+
+        sous.on("*.before", migrateFirst());
 
         // A project's first lockfile records the running version: nothing an older version wrote is
         // there to migrate (spec 19: "`sous init` stores the running version in a new project").
@@ -217,5 +235,6 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
 export default migrationsPlugin;
 
 export { orderMigrations, pendingMigrations, versionReached, versionToStore, DEFAULT_ORDER } from "./pending.js";
-export { noticeText, QUIET_INTENTS } from "./notice.js";
+export { INTENTS_WITHOUT_MIGRATIONS, migrateFirst, NOT_MIGRATED_MESSAGE } from "./migrate-first.js";
+export { answerHint } from "./run.js";
 export type * from "./types.js";

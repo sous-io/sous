@@ -91,8 +91,9 @@ A file Sous did not write that is already at `memoriesOutputPath` is backed up t
 with a warning, and replaced.
 
 ?> Before version 1.1.0 the recipes' memories went into the root `CLAUDE.md`. A project upgraded
-from then is asked once, by `sous doctor` or `sous upgrade`, whether to move them to the new file
-(the default) or keep them in `CLAUDE.md` (`--answer claude-code.memories=keep`).
+from then is asked once, by the first command it runs (or by `sous migrate`, `sous doctor` or `sous upgrade`),
+whether to move them to the new file (the default) or keep them in `CLAUDE.md`
+(`sous migrate --answer claude-code.memories=keep`).
 
 A JSON config may set `"$schema"` to bind the `sous.config.schema.json` artifact shipped with
 sous for editor autocompletion; sous accepts and ignores the key.
@@ -145,7 +146,7 @@ rebuilds the config when it sees one.
 
 To write an output only under a condition, put a [config expression](#config-expressions) on the output
 itself. The output setting `_if` was removed; a config that still uses it is refused with the `$if` to write
-instead. `sous doctor` (and `sous upgrade`) runs a migration that rewrites it for you in a `.json`, `.jsonc` or
+instead. `sous migrate` (and `sous doctor` and `sous upgrade`) runs a migration that rewrites it for you in a `.json`, `.jsonc` or
 `.yaml` config file, changing only that output; for a config written as JavaScript or TypeScript it lists each
 `_if` with its line and the expression to write. An `_if` on a variable named `env` or `host` is left for you,
 since an expression reads those names as sous's own values:

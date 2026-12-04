@@ -3,8 +3,9 @@ name: about-sous
 description: >
   YOU MUST load this skill when you cannot edit a file in this project, are asked why
   a file keeps reverting, want to change a skill, memory or other file that came from a
-  recipe, need to know where the source of truth for any managed file lives, or need to
-  understand what this project's configuration system is.
+  recipe, need to know where the source of truth for any managed file lives, need to
+  understand what this project's configuration system is, or a sous command fails because
+  migrations have not run.
 user-invocable: false
 ---
 
@@ -124,6 +125,16 @@ own permissions, so it is code from that recipe's repository like any other. A r
 require plugins from npm; `sous subscription add` refuses it while one is missing or outside
 its version range, and offers to install it. Run `sous plugins show` to list every loaded plugin
 and what it added.
+
+## Migrations After an Upgrade
+
+A newer sous may bring migrations: steps that bring the project's files in line with it. Every
+command runs the waiting ones first. Without a terminal (as when an agent runs sous), a
+migration that asks a question stops the command with "Sous was upgraded without running
+migrations, please run 'sous migrate' or 'sous doctor', first", listing each question. Run
+`sous migrate --dry-run` to see what would run, ask the user each listed question, then run
+`sous migrate --answer <name>=<value>` with their answers. `--yes` takes every default without
+asking the user; use it only when the user agrees to the defaults.
 
 ## Sous's Own Documentation
 

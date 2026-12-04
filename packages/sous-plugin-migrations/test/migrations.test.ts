@@ -1,5 +1,6 @@
 import { ConfigError, IntentOutputs, scriptedPrompter, SousError, type Context } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
+import { INTENTS_WITHOUT_MIGRATIONS, NOT_MIGRATED_MESSAGE } from "../src/migrate-first.js";
 import type { MigrationDefinition, MigrationsRunResult } from "../src/types.js";
 import { emptyLock, engineWith, type LockState } from "./helpers.js";
 
@@ -101,6 +102,18 @@ describe("migrations.run", () => {
         await submit("migrations.run", { yes: true });
 
         expect(log).toEqual(['1.1.0 {"memories.location":"move"}']);
+    });
+
+    /** Under --yes, a question without a default is left waiting, as without a terminal. */
+    it("should leave a question without a default waiting under --yes", async () => {
+        const log: string[] = [];
+        const { submit } = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(log, "1.1.0", { questions: [{ ...whereQuestion, default: undefined }] })] });
+        const outputs = await submit("migrations.run", { yes: true });
+        const result = outputs.toPlain() as MigrationsRunResult;
+
+        expect(log).toEqual([]);
+        expect(result.unanswered.map((question) => question.default)).toEqual([undefined]);
+        expect(outputs.toText()).toContain("Answer it with --answer memories.location=<move|keep>.");
     });
 
     /** --answer answers a question ahead of time; a value the question does not take is refused. */
@@ -214,49 +227,229 @@ describe("migrations.run", () => {
     });
 });
 
-describe("the notice other commands print", () => {
-    /**
-     * Any other command prints one line when migrations are pending, once, through the reporter
-     * (which writes to standard error under --json), and carries on with its own result.
-     */
-    it("should print one line for another command and leave its result alone", async () => {
-        const { submit, reporter } = await engineWith({
-            lock: { lockfile: emptyLock("1.0.0") },
-            migrations: [recording([], "1.1.0"), recording([], "1.2.0")],
-            extra: (sous) => {
-                sous.intents.add({
-                    intent: "work",
-                    handle: async (_input: unknown, ctx: Context) => {
-                        await ctx.run("inner" as never);
+/** A plugin's `extra` that adds the intent `work`, which runs `inner` and records that it ran. */
+function workIntent(ran: string[]) {
+    return (sous: Parameters<NonNullable<Parameters<typeof engineWith>[0]["extra"]>>[0]) => {
+        sous.intents.add({
+            intent: "work",
+            handle: async (_input: unknown, ctx: Context) => {
+                await ctx.run("inner" as never);
+                ran.push("work");
 
-                        return IntentOutputs.of({ worked: true });
-                    },
-                });
-                sous.intents.add({ intent: "inner", handle: () => IntentOutputs.of({}) });
+                return IntentOutputs.of({ worked: true });
             },
         });
+        sous.intents.add({ intent: "inner", handle: () => IntentOutputs.of({}) });
+    };
+}
+
+describe("every command runs the pending migrations first", () => {
+    /**
+     * Without a terminal and with no question to ask, the migrations run, once, before the
+     * command, which then runs with its own result; what ran is reported, not returned.
+     *
+     * stored 1.0.0, running 1.2.0; sous work </dev/null  // -> 1.1.0 and 1.2.0 run, then work
+     */
+    it("should run them without a terminal when no question is left, then run the command", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const lock: LockState = { lockfile: emptyLock("1.0.0") };
+        const { submit, reporter } = await engineWith({ lock, migrations: [recording(log, "1.1.0"), recording(log, "1.2.0")], extra: workIntent(ran) });
 
         expect((await submit("work")).toPlain()).toEqual({ worked: true });
-        expect(reporter.at("notice" as never)).toEqual(["2 migrations from a newer version of sous are waiting to run in this project. Run 'sous doctor' to run them."]);
+        expect(log).toEqual(["1.1.0", "1.2.0"]);
+        expect(ran).toEqual(["work"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.2.0");
+        expect(reporter.at("notice" as never).join("\n")).toContain("2 migrations from a newer version of sous ran; the project is now recorded as migrated to sous 1.2.0.");
     });
 
-    /** sous doctor, which runs them, prints no notice; neither does anything once none is pending. */
-    it("should print nothing for sous doctor or when nothing is pending", async () => {
-        const pending = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording([], "1.1.0")] });
+    /**
+     * Without a terminal, a question nobody can answer fails the command with Luke's message,
+     * naming the question; nothing runs, the command included.
+     */
+    it("should fail the command without a terminal when a question is left", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const lock: LockState = { lockfile: emptyLock("1.0.0") };
+        const { submit } = await engineWith({ lock, migrations: [recording(log, "1.1.0"), recording(log, "1.2.0", { questions: [whereQuestion] })], extra: workIntent(ran) });
+        const error = (await submit("work").catch((caught: unknown) => caught)) as SousError;
+
+        expect(error).toBeInstanceOf(SousError);
+        expect(error.message).toBe(NOT_MIGRATED_MESSAGE);
+        expect(NOT_MIGRATED_MESSAGE).toBe("Sous was upgraded without running migrations, please run 'sous migrate' or 'sous doctor', first");
+        expect(error.details).toEqual([`${whereQuestion.message} Answer it with 'sous migrate --answer memories.location=<move|keep> (--yes takes move)'.`]);
+        expect(log).toEqual([]);
+        expect(ran).toEqual([]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.0");
+    });
+
+    /**
+     * With a terminal, it always asks whether to run them, even when they ask nothing; a yes runs
+     * them (their own questions are asked next) and then the command.
+     */
+    it("should ask first with a terminal, then ask the migrations' questions", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const quiet = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(log, "1.1.0")], extra: workIntent(ran) });
+        const yes = scriptedPrompter([true]);
+
+        await quiet.submit("work", {}, yes);
+
+        expect(yes.asked).toEqual(["Run it now, before this command?"]);
+        expect(log).toEqual(["1.1.0"]);
+
+        const asking = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(log, "1.1.0", { questions: [whereQuestion] })], extra: workIntent(ran) });
+        const both = scriptedPrompter([true, "keep"]);
+
+        await asking.submit("work", {}, both);
+
+        expect(both.asked).toEqual(["Run it now, before this command?", whereQuestion.message]);
+        expect(log).toEqual(["1.1.0", '1.1.0 {"memories.location":"keep"}']);
+        expect(ran).toEqual(["work", "work"]);
+    });
+
+    /** A no fails the command; nothing runs. */
+    it("should fail the command when the person says no", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const lock: LockState = { lockfile: emptyLock("1.0.0") };
+        const { submit } = await engineWith({ lock, migrations: [recording(log, "1.1.0")], extra: workIntent(ran) });
+        const error = (await submit("work", {}, scriptedPrompter([false])).catch((caught: unknown) => caught)) as SousError;
+
+        expect(error.message).toBe("The command did not run, because the migrations waiting in this project did not run.");
+        expect(log).toEqual([]);
+        expect(ran).toEqual([]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.0");
+    });
+
+    /** --yes runs them without asking, taking each default, even with a terminal. */
+    it("should run them under --yes without asking, taking the defaults", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const { submit } = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(log, "1.1.0", { questions: [whereQuestion] })], extra: workIntent(ran) });
+        const prompter = scriptedPrompter([]);
+
+        await submit("work", {}, prompter, { yes: true });
+
+        expect(prompter.asked).toEqual([]);
+        expect(log).toEqual(['1.1.0 {"memories.location":"move"}']);
+        expect(ran).toEqual(["work"]);
+    });
+
+    /** Under --yes, a question with no default fails the command; nothing runs. */
+    it("should fail the command under --yes when a question has no default", async () => {
+        const log: string[] = [];
+        const { submit } = await engineWith({
+            lock: { lockfile: emptyLock("1.0.0") },
+            migrations: [recording(log, "1.1.0", { questions: [{ ...whereQuestion, default: undefined }] })],
+            extra: workIntent([]),
+        });
+        const error = (await submit("work", {}, scriptedPrompter([]), { yes: true }).catch((caught: unknown) => caught)) as SousError;
+
+        expect(error.message).toBe(NOT_MIGRATED_MESSAGE);
+        expect(error.details).toEqual([`${whereQuestion.message} Answer it with 'sous migrate --answer memories.location=<move|keep>'.`]);
+        expect(log).toEqual([]);
+    });
+
+    /**
+     * --skip-failed-migrations skips a migration that fails for this command only: the run stops
+     * there, the project is recorded as migrated to the version before it, the command runs, and
+     * the next command tries the skipped one (and the ones after it) again, by the usual rules.
+     *
+     * stored 1.0.0; 1.0.5 runs, 1.1.0 fails, 1.1.5 waits -> recorded 1.0.5; the next command fails on 1.1.0 again
+     */
+    it("should skip a failing migration for this command only under --skip-failed-migrations", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const lock: LockState = { lockfile: emptyLock("1.0.0") };
+        const { submit, reporter } = await engineWith({
+            lock,
+            migrations: [
+                recording(log, "1.0.5"),
+                recording(log, "1.1.0", {
+                    up: () => {
+                        throw new Error("disk full");
+                    },
+                }),
+                recording(log, "1.1.5"),
+            ],
+            extra: workIntent(ran),
+        });
+
+        await submit("work", {}, undefined, { "skip-failed-migrations": true });
+
+        expect(log).toEqual(["1.0.5"]);
+        expect(ran).toEqual(["work"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.5");
+        expect(reporter.at("warning" as never)).toEqual([
+            'Skipped the migration "Migrate to 1.1.0" [sous 1.1.0] for this command: disk full. It and the migration after it will be tried again by the next command.',
+        ]);
+
+        const again = (await submit("work").catch((caught: unknown) => caught)) as SousError;
+
+        expect(again.message).toContain("failed: disk full");
+        expect(ran).toEqual(["work"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.5");
+    });
+
+    /**
+     * A migration nobody can answer is skipped the same way under --skip-failed-migrations: nothing
+     * is recorded past it, and a later run with a terminal asks it.
+     */
+    it("should leave an unanswerable migration pending under --skip-failed-migrations", async () => {
+        const log: string[] = [];
+        const ran: string[] = [];
+        const lock: LockState = { lockfile: emptyLock("1.0.0") };
+        const { submit } = await engineWith({ lock, migrations: [recording(log, "1.1.0", { questions: [whereQuestion] }), recording(log, "1.1.5")], extra: workIntent(ran) });
+
+        await submit("work", {}, undefined, { "skip-failed-migrations": true });
+
+        expect(log).toEqual([]);
+        expect(ran).toEqual(["work"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.0.0");
+
+        await submit("work", {}, scriptedPrompter([true, "keep"]));
+
+        expect(log).toEqual(['1.1.0 {"memories.location":"keep"}', "1.1.5"]);
+        expect(lock.lockfile?.migratedVersion).toBe("1.2.0");
+    });
+
+    /** Without the flag, a failing migration fails the command, and the error names the flag. */
+    it("should fail the command when a migration fails", async () => {
+        const ran: string[] = [];
+        const { submit } = await engineWith({
+            lock: { lockfile: emptyLock("1.0.0") },
+            migrations: [
+                recording([], "1.1.0", {
+                    up: () => {
+                        throw new Error("disk full");
+                    },
+                }),
+            ],
+            extra: workIntent(ran),
+        });
+        const error = (await submit("work").catch((caught: unknown) => caught)) as SousError;
+
+        expect(error.message).toContain("failed: disk full");
+        expect(error.details).toContain("To run the command anyway, leaving the failed migration for the next command, add --skip-failed-migrations.");
+        expect(ran).toEqual([]);
+    });
+
+    /** The commands that deal with migrations themselves, or show something about sous, run none first; nothing pending runs nothing. */
+    it("should run nothing for the excluded commands or when nothing is pending", async () => {
+        const log: string[] = [];
+        const pending = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(log, "1.1.0")] });
 
         await pending.submit("doctor", { dryRun: true });
 
-        expect(pending.reporter.at("notice" as never)).toEqual([]);
+        expect(log).toEqual([]);
+        expect(INTENTS_WITHOUT_MIGRATIONS.has("doctor")).toBe(true);
 
-        const current = await engineWith({
-            lock: { lockfile: emptyLock("1.2.0") },
-            migrations: [recording([], "1.1.0")],
-            extra: (sous) => sous.intents.add({ intent: "work", handle: () => IntentOutputs.of({}) }),
-        });
+        const current = await engineWith({ lock: { lockfile: emptyLock("1.2.0") }, migrations: [recording(log, "1.1.0")], extra: workIntent([]) });
 
-        await current.submit("work");
+        await current.submit("work", {}, scriptedPrompter([]));
 
-        expect(current.reporter.at("notice" as never)).toEqual([]);
+        expect(log).toEqual([]);
     });
 });
 

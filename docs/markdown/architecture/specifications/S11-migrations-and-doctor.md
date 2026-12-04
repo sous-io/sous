@@ -5,7 +5,8 @@ specification is recorded under "Changes".
 
 **Serves:** G2 (a plugin system: a plugin adds a migration or a check the way it adds anything else), G3
 (versatility: every question a migration asks can be answered by a flag), G4 (predictable and observable: one
-command reports a project's health, and every command says when migrations are waiting), G6 (testability).
+command reports a project's health, and every command runs the waiting migrations first, saying what ran), G6
+(testability).
 
 ## What This Specifies
 
@@ -19,13 +20,13 @@ command reports a project's health, and every command says when migrations are w
 
 | Concern | Owner |
 |---|---|
-| Migrations: registering them, deciding what is pending, running them, the notice | `@sous-io/sous-plugin-migrations` |
+| Migrations: registering them, deciding what is pending, running them, running them before every command, the global arguments `--yes` and `--skip-failed-migrations` | `@sous-io/sous-plugin-migrations` |
 | The version a project last migrated to, stored in `sous.lock.json` | `@sous-io/sous-plugin-recipes` (`recipes.lock`), the lockfile's owner; the migrations plugin decides what the value means |
 | `sous doctor`: the `doctor-check` entity kind, running checks, asking before fixes | `@sous-io/sous-plugin-doctor` |
 | Each check | The plugin that owns what it checks; the doctor plugin's own checks read other owners only through their services and intents |
 | Upgrading sous itself (`sous upgrade`) | `@sous-io/sous-plugin-update` |
 | Updating a project's recipes (`sous update`) | `@sous-io/sous-plugin-recipes` |
-| Command words, aliases and help | `@sous-io/sous-plugin-cli` |
+| Command words, aliases, global arguments and help | `@sous-io/sous-plugin-cli` |
 
 ## Migrations
 
@@ -58,6 +59,11 @@ command reports a project's health, and every command says when migrations are w
   running version, once the project has a lockfile.
 - A failed migration stops the run. The lockfile records the highest version every one of whose migrations ran,
   so the failed one and every later one stay pending.
+- Under `--skip-failed-migrations`, a migration that fails, or asks a question nothing answers, is skipped for
+  that run only: the run stops there without failing, and the lockfile records the highest version every one of
+  whose migrations ran, as after a failure. The skipped migration and every later one stay pending, so the next
+  command tries them again by the same rules. The skip is reported with its reason. No migration after the
+  skipped one runs in that run, so none runs twice when the skipped one is tried again.
 - There is no `down`.
 
 ### Questions, and no terminal
@@ -70,31 +76,63 @@ Law L4 applies: every question a migration asks can be answered without a prompt
 >
 >   -- The ruling **Luke Chavers** chose (2026-11-18)
 
-- A migration declares its questions: `{ id, message, choices?, default, answered?(ctx) }`. A question with no
-  choices is yes-or-no.
+- A migration declares its questions: `{ id, message, choices?, default?, answered?(ctx, earlier) }`. A question
+  with no choices is yes-or-no. A question without a `default` is one `--yes` cannot answer.
 - Every answer is worked out before anything runs, in this order: the answer the config already gives
   (`answered`), `--answer <id>=<value>`, the person's answer when there is a terminal, the default under `--yes`.
 - When a question has no answer, NO migration runs, not only the one that asked: running the ones around it would
   record a version past it (so it would never run) or run them out of order. The result lists each question and
-  the `--answer` that answers it, and the command does not fail.
+  the `--answer` that answers it, and `sous migrate` does not fail.
 
 ### When they run
 
 - `sous upgrade`: after the project's install moves to a newer version, the NEW copy runs them (only it has the
   new version's migrations), with `--yes` and every `--answer` passed on, then builds. A downgrade runs none. A new
   copy from before migrations existed has no command for them, which is not a failure.
-- `sous doctor` runs any still pending.
-- Every other command prints one line when migrations are pending and carries on. It speaks once, for the
-  command that was run (never for an intent another runs), through the chain's reporter, which writes messages to
-  standard error under `--json`. `doctor`, `upgrade`, the migrations command itself, `help`, `version`,
-  `completion` and `mcp` print nothing.
+- `sous doctor` and `sous migrate` run any still pending.
+- Every other command runs them first:
+
+  > "ok, every command runs migrations if they're pending. We resolve if it has any questions, first. If it has
+  > questions and there is no terminal, it fails with "Sous was upgraded without running migrations, please run
+  > 'sous migrate' or 'sous doctor', first". If it has no questions, it succeeds. If it has a terminal, it asks if
+  > they want to run migrations; if they refuse, it fails. If they provide --yes, it migrates, accepting
+  > defaults. If something doesnt have a default, it fails. If they add `--force`, it runs migrations, but if
+  > there is a problem, it skips the migration and runs the command."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-03); `--force` renamed `--skip-failed-migrations` by his
+  >   choice
+
+  1. The questions are worked out first, by a dry run of `migrations.run`: what the config answers, and under
+     `--yes` each default, is answered; the rest are left.
+  2. With a terminal and without `--yes`, it lists the waiting migrations and asks whether to run them, even
+     when they ask nothing. A no fails the command. A yes runs them, and they ask their own questions.
+  3. Without a terminal, or under `--yes`, a question left unanswered (under `--yes`, one without a default)
+     fails the command with "Sous was upgraded without running migrations, please run 'sous migrate' or 'sous
+     doctor', first", each question and its `--answer` listed under it. Nothing runs, the command included.
+  4. Otherwise they run, taking each default under `--yes`, and the command runs after them. A failed migration
+     fails the command; under `--skip-failed-migrations` it is skipped for that command only, and the command
+     runs (see "The rule").
+
+  It is a `*.before` listener of the migrations plugin. It runs once, for the command that was run (never for an
+  intent another runs), and reports what ran and what was skipped through the chain's reporter, which writes to
+  standard error. Then the chain rebuilds its config (`ctx.refreshConfig()`), so the command sees what the
+  migrations wrote; a parallel chain, which may not rebuild, marks the config changed for the next chain
+  instead. `doctor`, `upgrade` and `migrations.run` (which run them themselves), and `help`, `version`,
+  `completion`, `completion.words`, `mcp.serve` and `timings.show` (which show something about sous rather than
+  work on the project) run none first (`INTENTS_WITHOUT_MIGRATIONS`). A tool call through `sous mcp` has no
+  terminal, so it follows the no-terminal rules.
+- `--yes` (also `-y`, `--force`, `-f`) and `--skip-failed-migrations` are global arguments, which the migrations
+  plugin adds as `cli-global-argument` entities and every command accepts. A command whose own flag answers to
+  `--yes` (its own `--yes`, or `sous clear`'s `--force`, also spelled `--yes`) keeps that flag's meaning, and the
+  same value reaches the global argument, so one `--yes` answers both.
 
 Rejected by Luke: only the upgrade command runs them; the first build with the new version runs them.
 
 ### The command
 
-`sous migrations run` (`--yes`, `--answer`, `--dry-run`) is the intent `migrations.run`. It is hidden from help:
-people use `sous doctor`, and `sous upgrade` runs it in the new copy.
+`sous migrate` (`--yes`, `--answer`, `--dry-run`, `--skip-failed-migrations`) is the intent `migrations.run`.
+Its earlier name, `sous migrations run`, still runs it and is never listed (`cli.hiddenAliases`); `sous upgrade`
+runs it by that name in the new copy, which may be a version from before `sous migrate`.
 
 ## `sous doctor`
 
@@ -225,6 +263,15 @@ as that plugin's). Plugins type it with declaration merging on `SousExtensions`.
 an error naming both.
 
 ## Changes
+
+### 2026-12-03: Every command runs the waiting migrations first
+
+Luke's ruling (quoted under "When they run") replaces the one-line notice every other command printed: a
+command now runs the pending migrations before itself, asks first with a terminal, and fails without one when a
+question is left. `--yes` and `--skip-failed-migrations` are global arguments (a migration skipped by the
+latter stays pending: recording it as run could silently drop an important migration), a question's `default` is
+optional, and `sous migrations run` is now `sous migrate`, the old words kept as a hidden alias. Which commands
+run none first is the agent's choice; not yet reviewed by Luke.
 
 ### 2026-11-20: The doctor never writes a lockfile it could not work out, and counts what waits
 

@@ -21,6 +21,11 @@ export interface CliGlobalArgumentEntity {
     description: string;
     /** A one-letter short form, without the dash. */
     short?: string;
+    /**
+     * More long names, without the dashes. A boolean argument also spelled `yes` or `force` answers
+     * to `-y` and `-f` too, as a command's own confirmation flag does.
+     */
+    aliases?: readonly string[];
     /** The value's name in help: `--log-level <level>`. Default: `value`. */
     valueName?: string;
     /** Keeps it out of `--help`. */

@@ -1,5 +1,6 @@
 /**
- * An engine with the doctor and migrations plugins, a stand-in for the lockfile's owner
+ * An engine with the CLI, doctor and migrations plugins (the CLI defines the global arguments
+ * `--yes` and `--skip-failed-migrations` belong to), a stand-in for the lockfile's owner
  * (`recipes.lock`) that keeps the lockfile in memory, and a plugin that adds the migrations a
  * test gives it through `sous.migrations.add`.
  */
@@ -7,6 +8,7 @@
 import { BufferedReporter, definePlugin, type Prompter, type Sous } from "@sous-io/sous-plugin-api";
 import { createEngine } from "@sous-io/sous-lib-core";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
+import { createCliPlugin } from "@sous-io/sous-plugin-cli";
 import { doctorPlugin } from "@sous-io/sous-plugin-doctor";
 import { migrationsPlugin } from "../src/index.js";
 import type { MigrationDefinition } from "../src/types.js";
@@ -69,7 +71,7 @@ export async function engineWith(options: {
 }) {
     const reporter = new BufferedReporter();
     const engine = createEngine({
-        builtIns: [doctorPlugin, migrationsPlugin, lockPlugin(options.lock), adderPlugin(options.migrations, options.extra)],
+        builtIns: [createCliPlugin(), doctorPlugin, migrationsPlugin, lockPlugin(options.lock), adderPlugin(options.migrations, options.extra)],
         app: { name: "sous", version: options.version ?? "1.2.0" },
         project: { root: "/project", sousDir: "/project/.sous", configPath: "/project/.sous/sous.config.json", confDir: "/project/.sous/conf.d" },
         reporter,
@@ -84,7 +86,8 @@ export async function engineWith(options: {
     return {
         engine,
         reporter,
-        submit: (intent: string, input: Record<string, unknown> = {}, prompter?: Prompter) =>
-            engine.handle.submit({ intent: intent as never, input }, { reporter, ...(prompter === undefined ? {} : { prompter }) }),
+        /** Submits a chain; `globals` are the CLI's global arguments (`yes`, `skip-failed-migrations`). */
+        submit: (intent: string, input: Record<string, unknown> = {}, prompter?: Prompter, globals?: Record<string, unknown>) =>
+            engine.handle.submit({ intent: intent as never, input }, { reporter, ...(prompter === undefined ? {} : { prompter }), ...(globals === undefined ? {} : { globals }) }),
     };
 }
