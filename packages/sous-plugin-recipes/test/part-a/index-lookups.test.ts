@@ -47,7 +47,7 @@ async function engineFor(): Promise<Engine> {
     const { engine } = await startEngine({
         root,
         home,
-        data: () => ({ repos: { acme: { url: ACME }, other: { url: OTHER }, "sous-recipes": { enabled: false } } }),
+        data: () => ({ repos: { acme: { url: ACME }, other: { url: OTHER }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }),
         hosts: [fakeHost([acme, other], calls)],
     });
 
@@ -148,7 +148,7 @@ describe("recipes.fetched-index", () => {
 
     it("should read the index of a repository written as a location, even one the project does not trust", async () => {
         const stranger: FakeRepo = { url: fakeUrl("someone", "else"), index: publishing("else", ["tools/x"]), trees: {} };
-        const { engine } = await startEngine({ root, home, data: () => ({ repos: { "sous-recipes": { enabled: false } } }), hosts: [fakeHost([stranger], calls)] });
+        const { engine } = await startEngine({ root, home, data: () => ({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }), hosts: [fakeHost([stranger], calls)] });
 
         const keys = await resolve(engine, `${stranger.url}/tools/x`, [FETCHED_INDEX_LOOKUP_ID]);
 
@@ -157,7 +157,7 @@ describe("recipes.fetched-index", () => {
 
     it("should fail, naming the repository, when the index of a written location cannot be read", async () => {
         const broken: FakeRepo = { url: fakeUrl("someone", "broken"), index: undefined, trees: {} };
-        const { engine } = await startEngine({ root, home, data: () => ({ repos: { "sous-recipes": { enabled: false } } }), hosts: [fakeHost([broken], calls)] });
+        const { engine } = await startEngine({ root, home, data: () => ({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }), hosts: [fakeHost([broken], calls)] });
 
         await expect(engine.config.services.get("refs.resolver").resolve({ input: `${broken.url}/tools/x`, lookups: [FETCHED_INDEX_LOOKUP_ID] })).rejects.toThrow(
             /its index could not be read/,

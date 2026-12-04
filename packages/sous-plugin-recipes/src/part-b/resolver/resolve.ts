@@ -824,7 +824,7 @@ export class UnknownRefError extends ConfigError {
  *
  * ```text
  * Error: None of this project's repositories publishes the recipe 'acme/gadget'.
- *   Checked just now: sous-recipes, recipes.
+ *   Checked just now: the-pantry, recipes.
  *   Check the spelling, or run 'sous repo search gadget' to look for it. If a repository this project
  *     has not added publishes it, add that one with 'sous repo add <url>'.
  * ```

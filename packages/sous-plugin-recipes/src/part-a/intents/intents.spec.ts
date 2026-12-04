@@ -1004,6 +1004,19 @@ describe("repo intents", () => {
         ]);
     });
 
+    /**
+     * An entry with no URL (one that only switches off a repository sous no longer provides, such
+     * as `sous-recipes`) names no repository, so the listing leaves it out.
+     *
+     * repos: { r: { url }, "sous-recipes": { enabled: false } } // -> lists only r
+     */
+    it("should leave out an entry with no url", async () => {
+        const { config } = setup({ data: { repos: { r: { url: "https://github.com/acme/r" }, "sous-recipes": { enabled: false } }, subscriptions: {} } });
+        const listings = await listRepos({}, context(config));
+
+        expect(listings.map((listing) => listing.name)).toEqual(["r"]);
+    });
+
     /** Search ranks exact names first, and finds variables. */
     it("should search namespaces, recipes and variables", async () => {
         const { config } = setup({ indexes: { r: index({ "workflow/task-files": ["1.0.0"], "tasks/other": ["1.0.0"] }, { "workflow/task-files@1.0.0": ["taskDir"] }) } });

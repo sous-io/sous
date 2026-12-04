@@ -7,7 +7,7 @@ import { STORE_ENTRY_FILENAME } from "../../part-a/store.js";
 import type { StoreKey } from "../../types.js";
 import { createSeedStamp, fingerprintOf, SEED_STAMP_FILENAME, type SeedStamp } from "./seed-stamp.js";
 
-const KEY: StoreKey = { identity: "github.com/sous-io/sous-recipes", namespace: "core", name: "sous-skills", version: "1.0.0" };
+const KEY: StoreKey = { identity: "github.com/sous-io/sous", namespace: "core", name: "sous-skills", version: "1.0.0" };
 
 let root: string;
 let entryDir: string;

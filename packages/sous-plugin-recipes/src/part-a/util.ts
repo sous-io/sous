@@ -40,7 +40,7 @@ export const REPO_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
  * A short name made from a repository identity, for a repository the project has not named yet.
  *
  * ```ts
- * shortNameFromIdentity("github.com/sous-io/sous-recipes"); // "sous-recipes"
+ * shortNameFromIdentity("github.com/sous-io/the-pantry"); // "the-pantry"
  * ```
  */
 export function shortNameFromIdentity(identity: string): string {

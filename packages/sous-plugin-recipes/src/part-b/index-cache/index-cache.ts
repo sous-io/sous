@@ -211,7 +211,7 @@ export class IndexCacheCore {
         this.overlay = overlay;
     }
 
-    /** Where a repository's cached index is written: `_indexes/github.com/sous-io/sous-recipes.json`. */
+    /** Where a repository's cached index is written: `_indexes/github.com/sous-io/the-pantry.json`. */
     indexPath(identity: string): string {
         return this.fileFor(identity, ".json");
     }
