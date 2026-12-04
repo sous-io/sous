@@ -194,6 +194,11 @@ export interface SousHomePaths {
     readonly store: string;
     /** Cached repository indexes (`<root>/cache/_indexes`). */
     readonly indexCache: string;
+    /**
+     * What sous read from repositories that publish through their tags alone
+     * (`<root>/cache/_tags`): a copy of each one's commits and manifests, and each tag's entry.
+     */
+    readonly tagCache: string;
     /** Machine-wide repository checkouts (`<root>/repos`). */
     readonly repos: string;
     /** The machine-wide links map (`<root>/sous.links.json`). */

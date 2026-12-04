@@ -101,6 +101,7 @@ export function hostStandIn(): PluginDefinition {
                             root,
                             store: path.join(root, "cache"),
                             indexCache: path.join(root, "cache", "_indexes"),
+                            tagCache: path.join(root, "cache", "_tags"),
                             repos: path.join(root, "repos"),
                             links: path.join(root, "sous.links.json"),
                             readStrategies: path.join(root, "cache", "read-strategies.json"),

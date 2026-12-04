@@ -257,6 +257,10 @@ export function createGitRunner(deps: GitRunnerDeps): GitRunner {
             }
         },
 
+        async download(args, options) {
+            return run(args, { ...options, env: await downloadEnvironment(options.env), timeoutMs: options.timeoutMs ?? GIT_DOWNLOAD_TIMEOUT_MS });
+        },
+
         async readRemoteFile(url, filePath, options = {}) {
             if (looksLikeOption(url)) {
                 throw new GitError({ args: ["fetch", url], exitCode: 1, stdout: "", stderr: `${url} is not a repository address.`, durationMs: 0 });

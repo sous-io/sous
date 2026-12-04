@@ -20,6 +20,9 @@ export const STORE_DIR_NAME = "cache";
 /** Directory of cached repository indexes, under the store. */
 export const INDEX_CACHE_DIR_NAME = "_indexes";
 
+/** Directory of what sous read from repositories that publish through their tags alone, under the store. */
+export const TAG_CACHE_DIR_NAME = "_tags";
+
 /** Directory of machine-wide repository checkouts, under the root. */
 export const GLOBAL_REPOS_DIR_NAME = "repos";
 
@@ -58,6 +61,7 @@ export function resolveSousHomePaths(env: Environment): SousHomePaths {
         root,
         store,
         indexCache: path.join(store, INDEX_CACHE_DIR_NAME),
+        tagCache: path.join(store, TAG_CACHE_DIR_NAME),
         repos: path.join(root, GLOBAL_REPOS_DIR_NAME),
         links: path.join(root, GLOBAL_LINKS_FILENAME),
         readStrategies: path.join(store, READ_STRATEGIES_FILENAME),

@@ -91,6 +91,12 @@ export interface GitRunner {
     remoteUrl(cwd: string, remote?: string): Promise<string | undefined>;
     /** Clones a repository into a directory. */
     clone(url: string, directory: string, options?: GitCloneOptions): Promise<void>;
+    /**
+     * Runs a git command that reaches a remote (`ls-remote`, `fetch`) the way every download does:
+     * ssh never asks on the terminal, and the command may take up to the download timeout (120
+     * seconds, `GIT_DOWNLOAD_TIMEOUT_MS`) unless `timeoutMs` says otherwise.
+     */
+    download(args: readonly string[], options: GitRunOptions): Promise<GitResult>;
     /** Reads one file from a remote repository, with the user's own credentials. */
     readRemoteFile(url: string, path: string, options?: GitReadRemoteFileOptions): Promise<string>;
 }

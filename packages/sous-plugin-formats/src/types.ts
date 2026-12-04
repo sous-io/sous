@@ -355,6 +355,12 @@ export interface FormatsRepoLocation {
     /** The directories a manifest may sit in, relative to the root, in the order they are looked in. */
     readonly directories: readonly string[];
     /**
+     * Every path a manifest may have, relative to the root with forward slashes, in the order `find`
+     * looks: `sous.repo.yaml` first, `.sous/sous.repo.jsonc` last. A client that cannot list a
+     * repository's files reads them in this order and takes the first one found.
+     */
+    candidates(): string[];
+    /**
      * The repository manifest of the repository at `root`: at the root, then in `.sous/`. `isFile`
      * says whether a path is a file; the filesystem unless another tree (a git commit) is read.
      */
