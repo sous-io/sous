@@ -10,9 +10,8 @@
  * Every builder returns a complete file, ending in a newline.
  */
 
-import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
+import type { RepoManifest } from "@sous-io/sous-plugin-formats/types";
 
-const INDEX_FILENAME = "sous.index.json";
 const RECIPE_MANIFEST_BASENAME = "sous.recipe";
 const REPO_MANIFEST_BASENAME = "sous.repo";
 
@@ -24,62 +23,52 @@ export type ScaffoldContext = {
   namespace: string;
   /** The example recipe's name. */
   recipe: string;
-  /** The version of sous doing the scaffolding, recorded in the index. */
+  /** The example recipe's folder, relative to the root; default `recipes/<namespace>/<recipe>`. */
+  recipeDir?: string;
+  /** The version of sous doing the scaffolding. */
   sousVersion: string;
-  /** When the scaffold ran, recorded in the index. */
-  generatedAt: string;
   /** The CI workflow file the repository host scaffolds, when one does. */
   workflow?: string;
   /** What the host calls a proposal; default "pull request". */
   proposalNoun?: string;
-  /** The suggested `contribute` address, in the host's shape; GitHub's when no host is known. */
-  contributeUrl?: string;
 };
 
 /** The path, relative to the repository root, of the example recipe's folder. */
 export function exampleRecipePath(context: ScaffoldContext): string {
-  return `recipes/${context.namespace}/${context.recipe}`;
+  return context.recipeDir ?? `recipes/${context.namespace}/${context.recipe}`;
 }
 
 /**
- * The repo manifest at the root: what the repository publishes, and where each
- * recipe folder lives.
+ * The repo manifest of a full recipe repository: its name, a placeholder
+ * description, its one namespace and its one recipe. It is written with the
+ * formats plugin's writer, which puts the hand-edited fields first and adds
+ * nothing about where the published data goes: the first release embeds it.
  *
  * @param context - The repository being scaffolded.
  */
-export function buildRepoManifest(context: ScaffoldContext): string {
-  return `# The repo manifest: what this repository publishes.
-#
-# It is data, never code: sous reads it before anything is downloaded, so a
-# project can browse and validate what this repository publishes, and decide
-# whether to trust it, without executing anything.
+export function buildRepoManifest(context: ScaffoldContext): RepoManifest {
+  return {
+    formatVersion: 1,
+    name: context.name,
+    description: "One paragraph saying what this repository publishes and who it is for.",
+    namespaces: {
+      [context.namespace]: { description: "What the recipes in this namespace have in common." },
+    },
+    recipes: [exampleRecipePath(context)],
+  };
+}
 
-formatVersion: 1
+/** The folders a project's own recipes live in, as a project's `projectRecipes.paths` names them by default. */
+export const PROJECT_RECIPES_PATTERN = ".sous/recipes/*";
 
-# A suggested short name. Each project chooses the name it actually uses when it
-# runs 'sous repo add', so two repositories suggesting the same name never clash.
-name: ${context.name}
-
-description: >-
-  One paragraph saying what this repository publishes and who it is for.
-
-# Where to send a change. Shown to anyone whose provider cannot open a proposal
-# for them, so a contributor is never left without a route. Point it at this
-# repository's CONTRIBUTING.md once the repository has a public URL.
-# contribute: ${context.contributeUrl ?? `https://<host>/<owner>/${context.name}/blob/main/CONTRIBUTING.md`}
-
-# Namespaces group recipes. They are not versioned, and a project may subscribe
-# to a whole namespace, which means every recipe in it, including ones published
-# later.
-namespaces:
-  ${context.namespace}:
-    description: What the recipes in this namespace have in common.
-
-# Every recipe folder in this repository, as a path relative to this file. Each
-# folder holds one '${RECIPE_MANIFEST_BASENAME}.yaml'.
-recipes:
-  - ${exampleRecipePath(context)}
-`;
+/**
+ * The repo manifest of a project that publishes its own recipes: its name, and
+ * the folders its recipes are in.
+ *
+ * @param context - The project.
+ */
+export function buildProjectRepoManifest(context: ScaffoldContext): RepoManifest {
+  return { formatVersion: 1, name: context.name, recipes: [PROJECT_RECIPES_PATTERN] };
 }
 
 /**
@@ -91,8 +80,9 @@ recipes:
 export function buildRecipeManifest(context: ScaffoldContext): string {
   return `# A recipe manifest: one publishable unit, with its own version.
 #
-# Copy this folder to start a new recipe, then add its path to the 'recipes'
-# list in the ${REPO_MANIFEST_BASENAME}.yaml at the root of this repository.
+# Copy this folder to start a new recipe. The 'recipes' list in this
+# repository's ${REPO_MANIFEST_BASENAME}.yaml must name the new folder, or a
+# pattern matching it.
 
 formatVersion: 1
 
@@ -211,29 +201,6 @@ repository. It was compiled from a template, so edit the source, never this outp
 }
 
 /**
- * The empty but valid index. `sous repo release` rewrites it; it exists from the
- * first commit so the repository is readable by sous before anything is
- * published.
- *
- * @param context - The repository being scaffolded.
- */
-export function buildIndex(context: ScaffoldContext): IndexFile {
-  const index: IndexFile = {
-    formatVersion: 1,
-    name: context.name,
-    generatedAt: context.generatedAt,
-    generator: context.sousVersion,
-    namespaces: {
-      [context.namespace]: {
-        description: "What the recipes in this namespace have in common.",
-      },
-    },
-    recipes: {},
-  };
-  return index;
-}
-
-/**
  * The README, explaining the layout in plain language to whoever opens the
  * repository next.
  *
@@ -249,27 +216,25 @@ A sous recipe repository. It publishes **recipes**, grouped into
 ## Layout
 
 \`\`\`
-${REPO_MANIFEST_BASENAME}.yaml                 what this repository publishes
-${INDEX_FILENAME}                 the published catalog, written by sous
+${REPO_MANIFEST_BASENAME}.yaml                 what this repository publishes, and what it has published
 ${recipeDir}/
   ${RECIPE_MANIFEST_BASENAME}.yaml               one recipe: its version, contents and variables
   skills/                        the files that recipe contributes
 \`\`\`
 
-## The three files
+## The two files
 
 **\`${REPO_MANIFEST_BASENAME}.yaml\`** declares the namespaces this repository
-publishes and lists every recipe folder in it. It is hand-written, and it is the
-first thing sous reads.
+publishes and lists every recipe folder in it. Its fields are hand-written, and
+it is the first thing sous reads. Below them, \`sous repo release\` records the
+catalog: every recipe, every published version, and a content hash for each
+one. Do not edit the catalog by hand, and keep comments out of the file: sous
+rewrites it whole.
 
 **\`${RECIPE_MANIFEST_BASENAME}.yaml\`** describes one recipe: which namespace it
 belongs to, what version it is at, what it depends on, which of its files a
 subscriber receives, and which variables it needs answered. It is hand-written
 too, and its \`version\` field is the source of truth for versions.
-
-**\`${INDEX_FILENAME}\`** is the catalog: every recipe, every published version,
-and a content hash for each one. It is written by \`sous repo release\` and
-committed. Do not edit it by hand.
 
 ## Adding a recipe
 
@@ -284,8 +249,8 @@ committed. Do not edit it by hand.
 
 Commit your recipe changes, then run \`sous repo release\`. It shows you what it
 would publish and asks once, then raises the version of every recipe whose files
-changed since the tag that last published it, regenerates \`${INDEX_FILENAME}\`,
-commits both, and cuts an annotated tag for each version. Add \`--push\` to push
+changed since the tag that last published it, updates the catalog, commits
+both, and cuts an annotated tag for each version. Add \`--push\` to push
 the commit and the tags, or push them yourself.
 
 Useful ways to narrow or steer it:
@@ -370,21 +335,49 @@ and compiles the agent instructions from the sources in \`.sous/\`.
 `;
 }
 
-/**
- * The repository's `.gitignore`. A recipe repository holds text, so this stays
- * short: editor and operating system leftovers. `sous init`, which `sous repo
- * init` runs next, adds its own block for the files a build writes, and keeps
- * sous's machine-local files out of git with `.sous/.gitignore`.
- */
-export function buildGitignore(): string {
-  return `# Operating system and editor leftovers
-.DS_Store
-Thumbs.db
-*.swp
+/** The name of the block the scaffold keeps in `.gitignore` and `README.md`, between sous's marker comments. */
+export const SCAFFOLD_BLOCK = "recipe-repository";
 
-# Dependencies, if a recipe ever needs any
-node_modules/
-`;
+/**
+ * The lines of the scaffold's block in the repository's `.gitignore`. A
+ * recipe repository holds text, so this stays short: editor and operating
+ * system leftovers. The block is added to an existing `.gitignore` without
+ * touching its other lines. `sous init`, which `sous repo init` runs next,
+ * adds its own block for the files a build writes, and keeps sous's
+ * machine-local files out of git with `.sous/.gitignore`.
+ */
+export function gitignoreLines(): string[] {
+  return [
+    "# Operating system and editor leftovers",
+    ".DS_Store",
+    "Thumbs.db",
+    "*.swp",
+    "",
+    "# Dependencies, if a recipe ever needs any",
+    "node_modules/",
+  ];
+}
+
+/**
+ * The lines of the section `sous repo init --for-project` adds to a
+ * project's `README.md`: that the project publishes recipes, and how another
+ * project uses them.
+ */
+export function readmeSectionLines(): string[] {
+  return [
+    "## Recipes",
+    "",
+    "This project publishes [sous](https://sous.io) recipes: the folders `" + REPO_MANIFEST_BASENAME + ".yaml` lists under",
+    "`recipes`. `sous repo release` publishes a new version of each recipe that changed.",
+    "",
+    "To use them in another project that has a sous config:",
+    "",
+    "```bash",
+    "sous repo add <the URL of this repository>",
+    "sous subscribe <namespace>/<recipe>",
+    "sous build",
+    "```",
+  ];
 }
 
 /** What a proposal is called in the files a scaffold writes. */

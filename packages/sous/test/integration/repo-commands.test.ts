@@ -5,7 +5,6 @@ import { spawnSync } from "node:child_process";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import YAML from "yaml";
 import { makeTmpDir, type TmpDir } from "../utils/tmp.js";
-import { parseIndexFile } from "../../../sous-plugin-formats/src/formats/index-file.js";
 import { parseRecipeManifest } from "../../../sous-plugin-formats/src/formats/recipe-manifest.js";
 import { parseRepoManifest } from "../../../sous-plugin-formats/src/formats/repo-manifest.js";
 import { parseLinksMap, type LinksMap } from "../../../sous-plugin-formats/src/formats/links-map.js";
@@ -151,7 +150,7 @@ describe("sous repo init / link / unlink", () => {
    * the schemas sous uses to read a published repository.
    *
    * sous repo init ./my-recipes
-   * // -> sous.repo.yaml, sous.index.json, one recipe, a README, a workflow
+   * // -> sous.repo.yaml, one recipe, a README, a workflow
    */
   it(
     "should scaffold a repository whose files all parse",
@@ -171,8 +170,8 @@ describe("sous repo init / link / unlink", () => {
       );
       expect(recipe.name).toBe("example");
 
-      const indexPath = path.join(sourceRepo, "sous.index.json");
-      parseIndexFile(JSON.parse(fs.readFileSync(indexPath, "utf8")), indexPath);
+      // No index: a new manifest embeds the published data, which the first release writes.
+      expect(fs.existsSync(path.join(sourceRepo, "sous.index.json"))).toBe(false);
 
       expect(
         fs.existsSync(path.join(sourceRepo, ".github/workflows/sous-release.yml"))
@@ -190,15 +189,17 @@ describe("sous repo init / link / unlink", () => {
   );
 
   /**
-   * `sous repo init` should refuse to write over an existing repository, and
-   * should say which flag would let it.
+   * `sous repo init` run again over an existing repository should leave every
+   * file as it was, name the ones it skipped, and say which flag replaces them.
    */
   it(
-    "should refuse to re-initialize an existing repository",
+    "should leave an existing repository's files as they were",
     () => {
-      const result = runSous(root, env, "repo", "init", sourceRepo);
-      expect(result.status).not.toBe(0);
-      expect(result.stdout + result.stderr).toContain("--force");
+      const manifest = fs.readFileSync(path.join(sourceRepo, "sous.repo.yaml"), "utf8");
+      const result = runSous(root, env, "repo", "init", sourceRepo, "--no-build");
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout + result.stderr).toContain("--overwrite");
+      expect(fs.readFileSync(path.join(sourceRepo, "sous.repo.yaml"), "utf8")).toBe(manifest);
     },
     CLI_TIMEOUT
   );

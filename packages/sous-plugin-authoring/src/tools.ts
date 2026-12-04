@@ -13,7 +13,7 @@ import type {
     FormatsRecipeHash,
     IndexFile,
     RecipeManifest,
-    RepoManifest,
+    RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
@@ -29,7 +29,7 @@ export interface AuthoringTools {
     readonly git: GitRunner;
     readonly manifests: FormatsManifests;
     readonly recipeManifest: FormatParser<RecipeManifest>;
-    readonly repoManifest: FormatParser<RepoManifest>;
+    readonly repoManifest: RepoManifestFormat;
     readonly indexFile: WritableFormatParser<IndexFile>;
     readonly hash: FormatsRecipeHash;
     readonly refs: RefsResolver;

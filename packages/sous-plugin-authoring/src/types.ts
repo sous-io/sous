@@ -210,12 +210,25 @@ export interface RepoInitInput {
     name?: string;
     /** The first namespace. */
     namespace?: string;
-    /** Writes into a directory that is not empty. */
-    force?: boolean;
+    /** Replace files that already exist, instead of leaving them as they are. */
+    overwrite?: boolean;
+    /**
+     * Write only `sous.repo.yaml`, for a project that publishes its own recipes; then ask about
+     * the CI workflow, an example recipe and a `README.md` section.
+     */
+    forProject?: boolean;
+    /** Write `sous.repo.yaml` into `.sous/` instead of the repository root. */
+    inSousDirectory?: boolean;
+    /** With `forProject`: add the host's CI workflow (`false`: do not). Unset: asked, or not added without a terminal. */
+    workflow?: boolean;
+    /** With `forProject`: add an example recipe (`false`: do not). Unset: asked, or not added without a terminal. */
+    example?: boolean;
+    /** With `forProject`: add a section to `README.md` (`false`: do not). Unset: asked, or not added without a terminal. */
+    readme?: boolean;
     /** The `repository-host` whose CI workflow and files it gets. Default: from the git remote, else none. */
     host?: string;
     dryRun?: boolean;
-    /** Passed to `init`, which runs next: accept every default answer. */
+    /** Accept every default answer: the `forProject` questions' and those of `init`, which runs next. `--force` on the command line. */
     yes?: boolean;
     /** Passed to `init`: move the files the existing instructions include (the default). */
     moveIncludes?: boolean;
@@ -239,8 +252,12 @@ export interface RepoInitResult {
     readonly name: string;
     readonly namespace?: string;
     readonly host?: string;
-    /** Files written, relative to the directory. */
+    /** Files written or edited (or, in a dry run, that would be), relative to the directory. */
     readonly files: readonly string[];
+    /** Files that already existed and were left as they were, relative to the directory. */
+    readonly skipped: readonly string[];
+    /** Where `sous.repo.yaml` is, relative to the directory. */
+    readonly manifest: string;
     readonly dryRun: boolean;
 }
 

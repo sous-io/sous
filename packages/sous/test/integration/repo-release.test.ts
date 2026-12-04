@@ -171,7 +171,8 @@ describe("sous repo release and sous repo submit", () => {
       expect(result.output).toContain("core/example@0.1.0");
       expect(result.output).toContain("Nothing was written");
       expect(git(recipeRepo, "tag", "--list")).toBe("");
-      expect(readIndex().recipes).toEqual({});
+      // `sous repo init` writes no index, and a dry run writes none either.
+      expect(fs.existsSync(path.join(recipeRepo, "sous.index.json"))).toBe(false);
     },
     CLI_TIMEOUT
   );
