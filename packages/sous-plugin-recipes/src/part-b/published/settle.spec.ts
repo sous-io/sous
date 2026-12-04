@@ -258,9 +258,13 @@ describe("settleDependencyLocations()", () => {
 });
 
 describe("readIndexThroughHost()", () => {
-  /** A host whose read strategies serve or refuse the index, recording what they were handed. */
-  function host(outcomes: Array<{ ok: true; text: string } | { ok: false; reason: string }>, usesToken = false) {
+  /**
+   * A host whose read strategies serve or refuse the index, recording what they were handed. A file
+   * named in `files` is served as given; any other path but `sous.index.json` is missing (a 404).
+   */
+  function host(outcomes: Array<{ ok: true; text: string } | { ok: false; reason: string }>, usesToken = false, files: Record<string, string> = {}) {
     const seen: Array<{ strategy: string; token?: string }> = [];
+    const paths: string[] = [];
     const entity = {
       id: "gitlab",
       features: ["fetch"],
@@ -274,13 +278,23 @@ describe("readIndexThroughHost()", () => {
         label: `strategy ${index}`,
         usesToken,
         read: async (request: { path: string; token?: { value: string } }) => {
+          paths.push(request.path);
+
+          if (Object.hasOwn(files, request.path)) {
+            return { ok: true, text: files[request.path] };
+          }
+
+          if (request.path !== "sous.index.json") {
+            return { ok: false, reason: `404: ${request.path}`, status: 404 };
+          }
+
           seen.push({ strategy: `s${index}`, ...(request.token === undefined ? {} : { token: request.token.value }) });
           return outcome;
         },
       })),
       fetchRecipeTree: async () => {},
     } as unknown as RepositoryHostEntity;
-    return { entity, seen };
+    return { entity, seen, paths };
   }
 
   /**
@@ -305,6 +319,56 @@ describe("readIndexThroughHost()", () => {
     await expect(readIndexThroughHost(testTools({ hosts: [entity] }), locationFor("gitlab", "gitlab.com", "a/b"))).rejects.toThrow(
       /strategy 0: 403 Forbidden[\s\S]*strategy 1: no git access/,
     );
+  });
+
+  /**
+   * The repository manifest is read first, and followed: a `published:` block is the index, and no
+   * `sous.index.json` is read.
+   *
+   * readIndexThroughHost(tools, location); // sous.repo.yaml holds `published:`
+   * // -> its recipes; the reads were sous.repo.yaml only
+   */
+  it("should read an index embedded in the repository manifest, and nothing else", async () => {
+    const embedded = indexOf(["d/x"]);
+    const manifest = JSON.stringify({ name: embedded.name, recipes: ["recipes/d/x"], published: { generatedAt: embedded.generatedAt, generator: embedded.generator, namespaces: embedded.namespaces, recipes: embedded.recipes } });
+    const { entity, paths } = host([{ ok: false, reason: "unused" }], false, { "sous.repo.yaml": manifest });
+    const index = await readIndexThroughHost(testTools({ hosts: [entity] }), locationFor("gitlab", "gitlab.com", "a/b"));
+
+    expect(Object.keys(index.recipes)).toEqual(["d/x"]);
+    expect(paths).toEqual(["sous.repo.yaml"]);
+  });
+
+  /**
+   * A manifest in `.sous/` that names an index file is followed to that file.
+   *
+   * // .sous/sous.repo.yaml: { index: "data/published.json" }
+   * readIndexThroughHost(tools, location); // -> the recipes of data/published.json
+   */
+  it("should follow a manifest in .sous/ to the index file it names", async () => {
+    const { entity, paths } = host([{ ok: false, reason: "unused" }], false, {
+      ".sous/sous.repo.yaml": JSON.stringify({ recipes: ["recipes/d/x"], index: "data/published.json" }),
+      "data/published.json": JSON.stringify(indexOf(["d/y"])),
+    });
+    const index = await readIndexThroughHost(testTools({ hosts: [entity] }), locationFor("gitlab", "gitlab.com", "a/b"));
+
+    expect(Object.keys(index.recipes)).toEqual(["d/y"]);
+    expect(paths).toContain(".sous/sous.repo.yaml");
+    expect(paths).not.toContain("sous.index.json");
+    expect(paths.at(-1)).toBe("data/published.json");
+  });
+
+  /**
+   * A repository that publishes through its tags alone is read through `readTagsIndex`.
+   *
+   * // sous.repo.yaml: { index: tags }
+   * readIndexThroughHost({ ...tools, readTagsIndex }, location); // -> what readTagsIndex built
+   */
+  it("should hand a tags-only repository to the tags reader", async () => {
+    const { entity } = host([{ ok: false, reason: "unused" }], false, { "sous.repo.yaml": JSON.stringify({ recipes: ["recipes/d/x"], index: "tags" }) });
+    const built = indexOf(["d/z"]);
+    const index = await readIndexThroughHost({ ...testTools({ hosts: [entity] }), readTagsIndex: async () => built }, locationFor("gitlab", "gitlab.com", "a/b"));
+
+    expect(index).toBe(built);
   });
 
   /** A location no host plugin reads is a readable error. */

@@ -9,6 +9,7 @@ import type { RecipesStore, RepositoryHostContext, StoreKey } from "../../types.
 import { CORE_RECIPE_KEY, OFFICIAL_REPO_IDENTITY } from "../constants.js";
 import { IndexCacheCore } from "../index-cache/index-cache.js";
 import { SEED_INDEX_COMMENT, seedCoreRecipe } from "./seed.js";
+import { readFormats } from "../../../test/part-b/helpers.js";
 
 let dir: string;
 let packaged: string;
@@ -62,6 +63,7 @@ beforeEach(() => {
         directory: path.join(dir, "cache", "_indexes"),
         strategiesFile: path.join(dir, "cache", "read-strategies.json"),
         parser: indexFileFormat,
+        formats: readFormats(),
         hosts: () => [],
         hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
     });

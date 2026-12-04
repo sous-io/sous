@@ -386,7 +386,7 @@ for (const target of config.entities("memory-target")) {
 
 | Concern | Owner | Package | Kind |
 | --- | --- | --- | --- |
-| Running git, one runner for every caller | `git.runner` | `sous-plugin-git` | service, singleton |
+| Running git, one runner for every caller, including every command that reaches a remote as a clone does (`download`) | `git.runner` | `sous-plugin-git` | service, singleton |
 | Parsing a written ref into every reading it could have | `refs.parser` | `sous-plugin-refs` | service; readings come from `ref-splitter` entities |
 | Which readings count in each place a ref is written | `refs.resolver` | `sous-plugin-refs` | service; uses `ref-pruner` and `ref-lookup` entities |
 | Settling which of several matches a run proceeds with | `refs.picker` | `sous-plugin-refs` | service; asks through the chain's `Prompter` |
@@ -394,7 +394,7 @@ for (const target of config.entities("memory-target")) {
 | Repository locations (`github://...`) and canonical identity | `refs.locations` | `sous-plugin-refs` | service; reads `repository-host` entities |
 | One parser per on-disk format: lockfile, recipe manifest, repo manifest (which also writes one whole), namespace manifest, index file, links map, store entry, variable definition | `formats.<name>` | `sous-plugin-formats` | service each, singleton |
 | Reading a manifest file from disk | `formats.manifests` | `sous-plugin-formats` | service, singleton |
-| Where a repository's manifest is (the root, then `.sous/`) and where its published data is (embedded, a file, tags, or nothing yet), on disk or in another tree through a file probe | `formats.repo-location` | `sous-plugin-formats` | service, singleton |
+| Where a repository's manifest is (the root, then `.sous/`), every path a client tries for it in order (`candidates()`), and where its published data is (embedded, a file, tags, or nothing yet), on disk or in another tree through a file probe | `formats.repo-location` | `sous-plugin-formats` | service, singleton |
 | Release tag names (`namespace/recipe@version`) and the `Sous-Hash: sha256-...` line of an annotated tag's message | `formats.tags` | `sous-plugin-formats` | service, singleton |
 | The content hash a release writes and the store checks | `formats.recipe-hash` | `sous-plugin-formats` | service, singleton |
 | `${var}` substitution, the `_vars` loop, the four scope levels, auto-variables | `variables.resolver` | `sous-plugin-variables` | service, config |
@@ -438,7 +438,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 
 | Concern | Owner | Kind |
 | --- | --- | --- |
-| Hosts of recipe repositories, each with its read strategies and token sources (S4, private GitLab and switched-off subscriptions) | `repository-host` | entity kind |
+| Hosts of recipe repositories, each with its read strategies, token sources (S4, private GitLab and switched-off subscriptions) and tags source (`tags`: listing a repository's tags and fetching what a reader asks for at them, shared through `sous-lib-repository-hosts`) | `repository-host` | entity kind |
 | Adding and removing repositories (`conf.d/500`) | `repo.add`, `repo.remove` | intents |
 | Trust: which repositories the project accepts recipes from; nothing inside an untrusted repository runs | `recipes.trust` | service, config; `repo.trust` intent |
 | Subscriptions (`conf.d/510`) | `subscription.add`, `.remove`, `.enable`, `.disable`, `.list` | intents |
@@ -452,13 +452,13 @@ The name is an agent decision, which the user may overrule; the concern is every
 | The project's own recipes, read from its working tree on every build as active recipes of the reserved repository `project`; the project's `sous.repo.yaml` and `sous.namespace.yaml` files added to the config as `recipes.repository` and `recipes.namespaces` (law L8) | `recipes.project` | contributor, before `recipes.fetch` |
 | Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none; used for the project's own recipes and linked checkouts | `recipes.finder` | service, singleton |
 | The machine-wide recipe store | `recipes.store` | service, singleton |
-| Cached repository indexes, when to look upstream, reading an index upstream without caching it, and making sure a pinned recipe version is in the store | `recipes.index-cache` | service, singleton |
+| Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, and making sure a pinned recipe version is in the store | `recipes.index-cache` | service, singleton |
 | The core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
 | Recipe config layers, filtered to the keys a recipe may set | `recipes.config-layers` | contributor |
 | Loading the plugins recipes ship (one bundled file each; types copied to `.sous/types/`) | `recipes.plugins` | contributor |
 | Links: the project and machine-wide links maps; editable checkouts | `repo.link`, `repo.unlink` | intents; `recipes.links` service |
 | How one recipe brings in another (`depends`, `subscribes`) | `recipes.declarations` | service, singleton |
-| The facts a repository publishes about each version (its dependencies with their ranges, its declared lists, its settled recommendations, its variables), the replacements of retired recipes, settling dependencies written several ways, and reading a repository from one tree (a working tree, or a commit in the git object store) | `recipes.published` | service, config; `sous repo release` and every client reading a repository use it |
+| The facts a repository publishes about each version (its dependencies with their ranges, its declared lists, its settled recommendations, its variables), the replacements of retired recipes, settling dependencies written several ways, reading a repository from one tree (a working tree, or a commit in the git object store), and reading what a repository publishes at a location (`readIndex`, manifest first) | `recipes.published` | service, config; `sous repo release` and every client reading a repository use it |
 | Recommendations (`recommends`): reading them from manifests and the index, offering them on `subscription.add` and `recipe.update`, the `--accept-recommendations` and `--decline-recommendations` switches, and recording declines | `subscription.add`, `recipe.update` | intents |
 | The `~` sigil: which directory an include of a pinned recipe means | `compiler.namespace-resolver` | service, config; type declared by `sous-plugin-compiler` |
 | Index and lockfile lookups for refs | `ref-lookup` entities | entities |
@@ -770,7 +770,7 @@ refactor.
 | `sous-plugin-npm` | a `package-manager` entity: detect npm, list installed packages, install |
 | `sous-plugin-pnpm` | a `package-manager` entity: the same for pnpm |
 | `sous-plugin-yarn` | a `package-manager` entity: the same for Yarn, plus Yarn Plug'n'Play's resolver for plugin lookup |
-| `sous-plugin-github` | a `repository-host` entity: reading indexes, the token (`GITHUB_TOKEN`, then `gh`), proposing changes, the CI workflow for a scaffold |
+| `sous-plugin-github` | a `repository-host` entity: reading a repository's files and tags, the token (`GITHUB_TOKEN`, then `gh`), proposing changes, the CI workflow for a scaffold |
 | `sous-plugin-gitlab` | a `repository-host` entity: the same for GitLab, with the fixes S4 (private GitLab and switched-off subscriptions) makes to the index address and the token |
 | `sous-plugin-local` | a `repository-host` entity: a repository on disk |
 | `sous-plugin-claude-code` | a `harness` (`claude`), a `skill-target` (`.claude/skills`) and a `memory-target` (`CLAUDE.md`) |
@@ -1057,6 +1057,13 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-03: Clients read `sous.repo.yaml` first, and a repository's tags
+
+The rows for `recipes.index-cache`, `recipes.published`, `formats.repo-location`, `git.runner` and
+`repository-host` now name what a client reads: the repository manifest first (`candidates()`), then
+the embedded index, an index file or the index built from the release tags, through each host's `tags`
+source and the tag cache.
 
 ### 2026-12-03: The project's own recipes
 

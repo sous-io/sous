@@ -50,7 +50,7 @@ tried when one is found; and a chain of fallbacks does everything possible to ma
 ### Read strategies, tried in order
 
 ```text
-Reading sous.index.json from a repository
+Reading a file a repository publishes (its sous.repo.yaml, then the index it leads to)
   1. HTTP with a token     if a token is found (see "Token sources")
   2. HTTP with no token    public repositories
   3. git                   a shallow, sparse fetch of the one file, using the user's own git
@@ -59,7 +59,15 @@ Reading sous.index.json from a repository
 
 - For GitLab, HTTP requests use the API address, encoding the whole project path so a nested group's
   `/` becomes `%2F`:
-  `https://<host>/api/v4/projects/<owner>%2F<name>/repository/files/sous.index.json/raw?ref=HEAD`.
+  `https://<host>/api/v4/projects/<owner>%2F<name>/repository/files/<path>/raw?ref=HEAD`.
+- One read is several files. The first walks the chain in order; a strategy that reached the
+  repository and found a file missing (a `404`, git's "does not exist") reads the rest of that read's
+  files, and the other manifest locations are read together. A file is missing (an answer, not a
+  failure, which does not drop the remembered strategy) when git or a working tree found no such file,
+  or a strategy answered `404` and none failed to connect or was refused, since a `404` alone may also
+  mean a private repository.
+- A cached copy's ETag belongs to the file it was read from (`readFrom` in its sidecar), and is sent
+  only when that file is read again.
 - ETag caching is kept. The GitLab API address sends no ETag for a file; it sends
   `X-Gitlab-Content-Sha256`, which sous keeps in the ETag's place and checks with one `HEAD` request
   to the file's details address (`.../repository/files/<path>?ref=<ref>`), downloading the file only
@@ -119,7 +127,7 @@ without it.
 - The clone URL a recipe download worked with is remembered the same way, under `download`, and tried
   first for the same time.
 - The remembered choice is per repository, kept in `$SOUS_HOME` (the user's own sous directory), and
-  the read strategy is dropped after a read fails; a download that fails every URL drops `download`.
+  the read strategy is dropped after a read fails (a missing file is not a failure); a download that fails every URL drops `download`.
 
 ### When everything fails
 
@@ -200,3 +208,7 @@ sous skip a recipe by platform on its own.
   first for `store.strategyMemorySeconds` (seven days by default); GitLab reads revalidate through
   `X-Gitlab-Content-Sha256`; self-managed GitLab ports and sub-paths are supported; the token sous
   found is handed to git for HTTPS recipe downloads.
+- **2026-12-03:** for #207 ("The sous repository publishes its own recipes, and any project can
+  easily be a recipe repository"): a read starts with `sous.repo.yaml` and follows it, so one read is
+  several files; a strategy that found a file missing reads the rest, and a missing file no longer
+  drops the remembered strategy.

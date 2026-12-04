@@ -34,6 +34,7 @@ import {
     formatHostedLocator,
     gitCredentialTokenSource,
     gitReadStrategy,
+    gitTagSource,
     hostWithoutPort,
     httpReadStrategy,
     invalidRepoUrl,
@@ -41,7 +42,7 @@ import {
     splitRepoUrl,
     withoutGitSuffix,
 } from "@sous-io/sous-lib-repository-hosts";
-import type { RepositoryReadRequest, RepositoryReadStrategy } from "@sous-io/sous-plugin-recipes/types";
+import type { RepositoryReadRequest, RepositoryReadStrategy, RepositoryTagSource } from "@sous-io/sous-plugin-recipes/types";
 import type { CanonicalRepository, LocationReading, WrittenLocation } from "@sous-io/sous-lib-repository-hosts";
 import { gitlabCiFiles } from "./ci.js";
 import { GLAB } from "./glab.js";
@@ -184,12 +185,25 @@ export function createGitlabHost(options: GitlabPluginOptions = {}): GitlabRepos
             return fetchRecipeTree({ urls: [settled.httpsUrl, settled.sshUrl], tag, recipePath, destination, ...options, tokenUser: "oauth2" }, ctx);
         },
 
+        // Tags are read from the settled project, with the token as a recipe download sends it.
+        tags: settledTagSource(instances),
+
         proposalNoun: "merge request",
         cli: GLAB,
         authStatus: (ctx) => cliAuthStatus(GLAB, ctx),
         ...gitlabProposals(),
         scaffoldFiles: gitlabCiFiles,
         fileUrl: (repositoryUrl, branch, file) => `${repositoryUrl}/-/blob/${branch}/${file}`,
+    };
+}
+
+/** The git tag source, reading the project an instance settles a URL to. */
+function settledTagSource(instances: GitlabInstances): RepositoryTagSource {
+    const source = gitTagSource({ tokenUser: "oauth2" });
+
+    return {
+        list: async (repository, ctx, options) => source.list(await instances.settle(repository, ctx), ctx, options),
+        fetch: async (repository, gitDir, request, ctx, options) => source.fetch(await instances.settle(repository, ctx), gitDir, request, ctx, options),
     };
 }
 

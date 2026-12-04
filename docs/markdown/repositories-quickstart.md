@@ -262,7 +262,7 @@ One repository has to be trusted before this can continue.
   This project now trusts 'my-recipes'. Nothing from it has been installed.
 ```
 
-One file is fetched, the repository's `sous.index.json`, and nothing is installed. The entry lands
+Sous reads the repository's `sous.repo.yaml` and the index it leads to, and nothing is installed. The entry lands
 in `.sous/conf.d/500-repos.jsonc`, which is committed, so a colleague inherits the repository and
 the trust decision together.
 

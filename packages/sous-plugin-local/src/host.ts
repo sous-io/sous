@@ -9,7 +9,8 @@
  *                    git:  git show <ref>:<path>, the committed copy
  * ```
  *
- * A recipe's files come from a sparse clone of the local path at the tag; a directory that is not
+ * A repository that publishes through its tags alone is read through its `file://` URL, the way git
+ * reads any remote. A recipe's files come from a sparse clone of the local path at the tag; a directory that is not
  * a git repository, or has no such tag, has its folder copied from the working tree instead.
  */
 
@@ -19,7 +20,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { RepositoryHostContext, RepositoryReadStrategy } from "@sous-io/sous-plugin-recipes/types";
-import { copyRecipeTree, fetchRecipeTree, formatHostedLocator, gitFailureReason, type CanonicalRepository } from "@sous-io/sous-lib-repository-hosts";
+import { copyRecipeTree, fetchRecipeTree, formatHostedLocator, gitFailureReason, gitTagSource, type CanonicalRepository } from "@sous-io/sous-lib-repository-hosts";
 import { identityOwnerPath, localRepoPath } from "./paths.js";
 import { assertLocalRepoDirectory } from "./repo-directory.js";
 import type { LocalRepositoryHost } from "./types.js";
@@ -128,6 +129,9 @@ export function createLocalHost(): LocalRepositoryHost {
         checkTypedPath: (typed, resolved, ctx) => assertLocalRepoDirectory(typed, resolved, ctx.services.get("formats.manifests")),
 
         fetchRecipeTree: (repository, recipePath, tag, destination, ctx) => fetchLocalRecipeTree(repository, recipePath, tag, destination, ctx),
+
+        // Through a `file://` URL, so git serves the directory as it serves any remote.
+        tags: gitTagSource({ urls: (repository) => [repository.sshUrl] }),
     };
 }
 

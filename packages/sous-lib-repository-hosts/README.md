@@ -16,7 +16,8 @@ const parts = splitRepoUrl("https://github.com/sous-io/sous-recipes");
 
 - `src/urls.ts`: repository addresses.
 - `src/token-sources.ts`: finding a token.
-- `src/http-strategy.ts`, `src/git-strategy.ts`: the two ways to read a repository.
+- `src/http-strategy.ts`, `src/git-strategy.ts`: the two ways to read a repository's files.
+- `src/git-tags.ts`: listing a repository's tags and fetching what a reader asks for at them, for a repository that publishes through its tags alone; each host exposes it as the `tags` member of its `repository-host` entity.
 - `src/cli.ts`: running `gh` and `glab`.
 - `src/testing.ts`: stand-ins for tests.
 

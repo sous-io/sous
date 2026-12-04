@@ -14,7 +14,10 @@ import {
     indexFileFormat,
     locateRepoManifest,
     publishedDataOf,
+    recipeHash,
+    recipeTags,
     REPO_MANIFEST_DIRECTORIES,
+    repoManifestCandidates,
     repoManifestFormat,
 } from "@sous-io/sous-plugin-formats";
 import { createGitRunner } from "@sous-io/sous-plugin-git";
@@ -238,10 +241,13 @@ export function testTools(options: TestToolsOptions = {}): PublishedTools {
         repoLocation: {
             directories: REPO_MANIFEST_DIRECTORIES,
             find: (root, isFile) => locateRepoManifest(root, isFile),
+            candidates: () => repoManifestCandidates(),
             publishedData: (manifest, location, exists) => publishedDataOf(manifest, location, exists),
         },
         repoManifest: repoManifestFormat,
         recipeManifest: createRecipeManifestFormat(),
+        hash: recipeHash,
+        tags: recipeTags,
         git: createGitRunner({ processes: createProcesses({ env: process.env }), env: process.env }),
         entities,
         hostContext: () => ({ reporter }) as never,

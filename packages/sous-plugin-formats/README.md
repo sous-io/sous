@@ -17,7 +17,7 @@ const { manifest } = await manifests.requireRecipe("./my-recipe");
 
 - `src/parsers.ts`: one parser per file format.
 - `src/manifests.ts`: finding and reading manifests.
-- `src/repo-location.ts`: where a repository's manifest is (the root, then `.sous/`) and where its published data is.
+- `src/repo-location.ts`: where a repository's manifest is (the root, then `.sous/`), every path a client tries for it in order (`candidates()`), and where its published data is.
 - `src/tags.ts`: release tag names and the `Sous-Hash` line of a tag message.
 - `src/recipe-hash.ts`: the content hash.
 - `src/formats/`: the format definitions.

@@ -173,6 +173,7 @@ export function fakeGit(overrides: Partial<GitRunner> & { runAnswer?: (args: rea
         remoteUrl: overrides.remoteUrl ?? missing("remoteUrl"),
         clone: overrides.clone ?? missing("clone"),
         readRemoteFile: overrides.readRemoteFile ?? missing("readRemoteFile"),
+        download: overrides.download ?? overrides.run ?? run,
     };
 
     const recorded = Object.fromEntries(
@@ -196,6 +197,7 @@ export function fakeSousHome(root: string): HostSousHome {
             root,
             store: `${root}/cache`,
             indexCache: `${root}/cache/_indexes`,
+            tagCache: `${root}/cache/_tags`,
             repos: `${root}/repos`,
             links: `${root}/sous.links.json`,
             readStrategies: `${root}/cache/read-strategies.json`,

@@ -352,7 +352,7 @@ Fix one of these:
   set up git access to gitlab.com (an SSH key, or a credential helper)
 ```
 
-Sous tried every way it has to read the repository's index, and each line says why that one failed. Any
+Sous tried every way it has to read the repository, and each line says why that one failed. Any
 one fix lets sous read the index and download recipe files: sous hands the token it found to git for an
 HTTPS download, so a token alone is enough to build. `gh` and `glab` are not needed to read.
 
@@ -365,7 +365,27 @@ The order sous tries, and where it finds a token, are under
 The fixes follow from what the attempts said. When every attempt could not connect, the one fix is to
 check that this machine can reach the host, or to set `HTTPS_PROXY` on a network that needs a proxy;
 sous's HTTP reads honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. When git reached the repository and
-said it has no `sous.index.json`, the fix is to check the URL, and no token is offered.
+said the file is not there, the fix is to check the URL, and no token is offered.
+
+## A repository with nothing to read
+
+```text
+Error: https://github.com/acme/recipes has no 'sous.repo.yaml' (at its root or in '.sous/') and no
+  'sous.index.json', so it is not a sous recipe repository, or nothing in it has been released yet.
+```
+
+Sous reached the repository and found neither a manifest nor an index. Check the URL first. If the
+repository is meant to publish recipes, its maintainers commit a `sous.repo.yaml` and release.
+
+```text
+Error: https://github.com/acme/recipes/sous.repo.yaml says its index is at 'published/index.json', and
+  https://github.com/acme/recipes has no file there.
+  The repository's maintainers fix this: release again, or correct 'index' in the manifest.
+```
+
+The manifest's `index` setting names a file the repository does not hold. Only the repository's
+maintainers can fix it. Where sous looks, in order, is under
+[How a project reads a repository](repositories-file-formats.md#how-a-project-reads-a-repository).
 
 ## A recipe that requires a plugin
 

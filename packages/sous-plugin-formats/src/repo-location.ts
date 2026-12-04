@@ -9,7 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { INDEX_FILENAME, REPO_MANIFEST_BASENAME, SOUS_DIRNAME } from "./formats/common.js";
+import { INDEX_FILENAME, MANIFEST_EXTENSIONS, REPO_MANIFEST_BASENAME, SOUS_DIRNAME } from "./formats/common.js";
 import { INDEX_EMBEDDED, INDEX_TAGS } from "./formats/repo-manifest.js";
 import { findManifest, isFileOnDisk, type FileProbe } from "./find-manifest.js";
 import type { PublishedDataLocation, RepoManifest, RepoManifestLocation } from "./types.js";
@@ -20,6 +20,25 @@ import type { PublishedDataLocation, RepoManifest, RepoManifestLocation } from "
  * `.sous/`.
  */
 export const REPO_MANIFEST_DIRECTORIES: readonly string[] = [".", SOUS_DIRNAME];
+
+/**
+ * Every path a repository manifest may have, relative to the repository root,
+ * with forward slashes, in the order `locateRepoManifest` looks: each
+ * directory of `REPO_MANIFEST_DIRECTORIES`, each manifest extension in turn.
+ * A client reading a repository it cannot list (over HTTP) tries them in
+ * this order, and the first one found is the manifest.
+ *
+ * ```ts
+ * repoManifestCandidates();
+ * // -> ["sous.repo.yaml", "sous.repo.yml", "sous.repo.json", "sous.repo.jsonc",
+ * //     ".sous/sous.repo.yaml", ".sous/sous.repo.yml", ".sous/sous.repo.json", ".sous/sous.repo.jsonc"]
+ * ```
+ */
+export function repoManifestCandidates(): string[] {
+  return REPO_MANIFEST_DIRECTORIES.flatMap((directory) =>
+    MANIFEST_EXTENSIONS.map((extension) => path.posix.join(directory, `${REPO_MANIFEST_BASENAME}${extension}`))
+  );
+}
 
 /**
  * Finds the repository manifest of the repository at `root`: the first of

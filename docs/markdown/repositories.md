@@ -187,7 +187,7 @@ Trusting a repository trusts every namespace and recipe in it, including recipes
 and it is the only security boundary sous draws. Trust authorizes those recipes to run code on your
 machine with your own permissions, whether sous runs it during a build or your agent runs it (a
 skill's scripts, a hook), and sous sandboxes neither. Before a repository is trusted nothing from it
-runs, and the question itself reads only its index. Sous cannot tell you whether a repository
+runs, and the question itself reads only its manifest and its index. Sous cannot tell you whether a repository
 deserves that, and says so rather than implying otherwise. Where there is no terminal to ask on, the
 run fails and names the repositories and the exact command that grants the trust:
 

@@ -187,6 +187,51 @@ export interface RepositoryReadStrategy {
     fix?(repository: CanonicalRepository): string | undefined;
 }
 
+/** One tag of a remote repository, as `git ls-remote` lists it. */
+export interface RemoteTag {
+    /** The tag's name, without `refs/tags/`: `review/checklist@1.2.0`. */
+    readonly name: string;
+    /** The object the tag ref points at: the tag object of an annotated tag, else the commit. */
+    readonly object: string;
+    /** The commit the tag names. */
+    readonly commit: string;
+}
+
+/** What listing a remote repository's tags found. */
+export interface RemoteTagListing {
+    /** The URL that answered, so later fetches try it first. */
+    readonly url: string;
+    /** The commit the remote's default branch (`HEAD`) points at, when it has one. */
+    readonly head?: string;
+    readonly tags: readonly RemoteTag[];
+}
+
+/** What to fetch into a local copy of a repository's objects. */
+export interface TagFetchRequest {
+    /**
+     * Tags to fetch, by name, with `HEAD` for the default branch: their commits and trees only (one
+     * commit deep, no file contents). A tag lands at `refs/tags/<name>`, `HEAD` at `refs/sous/head`.
+     */
+    readonly refs?: readonly string[];
+    /** Objects to fetch by id: the file contents (blobs) a reader needs. */
+    readonly objects?: readonly string[];
+}
+
+/**
+ * Reading a repository through git alone, for a repository that publishes through its tags (`index:
+ * tags` in `sous.repo.yaml`): one `git ls-remote` lists its tags, and fetches bring only what a
+ * reader asks for into a local bare repository sous keeps.
+ */
+export interface RepositoryTagSource {
+    /** Lists the remote's tags and its `HEAD` with one `git ls-remote`. */
+    list(repository: CanonicalRepository, ctx: RepositoryHostContext, options?: RecipeTreeOptions): Promise<RemoteTagListing>;
+    /**
+     * Fetches into the bare repository at `gitDir`, creating it first when it does not exist. Returns
+     * the clone URL that worked.
+     */
+    fetch(repository: CanonicalRepository, gitDir: string, request: TagFetchRequest, ctx: RepositoryHostContext, options?: RecipeTreeOptions): Promise<RecipeTreeFetched>;
+}
+
 /** Whether the host's command line tool is signed in. */
 export interface RepositoryAuthStatus {
     readonly ok: boolean;
@@ -309,6 +354,11 @@ export interface RepositoryHostEntity extends RepositoryLocator {
         ctx: RepositoryHostContext,
         options?: RecipeTreeOptions,
     ): Promise<RecipeTreeFetched | void>;
+    /**
+     * Lists and fetches the repository's tags with git, for a repository that publishes through its
+     * tags alone. A host without it cannot read such a repository.
+     */
+    tags?: RepositoryTagSource;
     /** What it calls a proposal: `pull request`, `merge request`. */
     proposalNoun?: string;
     cli?: RepositoryHostCli;
@@ -1088,6 +1138,12 @@ export interface IndexMeta {
     readonly hash: ContentHash;
     /** The read strategy that worked. */
     readonly strategy?: string;
+    /**
+     * Where the cached copy came from, relative to the repository root: the manifest that embeds it
+     * (`sous.repo.yaml`, `.sous/sous.repo.yaml`), an index file (`sous.index.json`), or `tags`.
+     * `etag` belongs to that file, so it is sent only when that file is read again.
+     */
+    readonly readFrom?: string;
 }
 
 /** An index, with where it came from. */

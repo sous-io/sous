@@ -45,6 +45,14 @@ A recipe repository holds three kinds of file that sous reads:
 - `sous.index.json`, the **index**: the catalog projects read, written only by `sous repo release`.
   NEVER edit it by hand.
 
+A project reads `sous.repo.yaml` first (the root's, then `.sous/`'s) and follows its `index` setting:
+a `published` block or `index: embedded` holds the index in the manifest; `index: <path>.json` names
+an index file; `index: tags` has projects build the index from the release tags; with none of these,
+the index is the `sous.index.json` beside the manifest, and without one nothing is published yet. A
+root `sous.index.json` is read only when there is no manifest. `sous repo release` writes the
+root `sous.index.json`. The full rules, and what a tags-only repository costs to read:
+https://sous.io/markdown/#/repositories-file-formats?id=how-a-project-reads-a-repository
+
 Manifests are YAML (`.yaml`, `.yml`) or JSON (`.json`, `.jsonc`, both allowing comments and
 trailing commas), never JavaScript: sous reads them before anyone has trusted the repository, so
 nothing in them may run. A key sous does not know is refused in the repo manifest and skipped with

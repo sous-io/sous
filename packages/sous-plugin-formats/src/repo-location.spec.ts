@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { makeTmpDir, type TmpDir } from "../test/tmp.js";
-import { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES } from "./repo-location.js";
+import { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES, repoManifestCandidates } from "./repo-location.js";
 import type { RepoManifest, RepoManifestLocation } from "./types.js";
 
 let tmp: TmpDir;
@@ -133,5 +133,43 @@ describe("publishedDataOf()", () => {
       path: "/repo/.sous/sous.index.json",
     });
     expect(publishedDataOf({ recipes: [] }, atRoot, beside)).toEqual({ kind: "none" });
+  });
+});
+
+describe("repoManifestCandidates()", () => {
+  /**
+   * repoManifestCandidates lists every path a manifest may have, in the order
+   * locateRepoManifest looks, so a client that cannot list a repository's files
+   * reads them in the same order.
+   *
+   * repoManifestCandidates()[0];  // -> "sous.repo.yaml"
+   * repoManifestCandidates()[4];  // -> ".sous/sous.repo.yaml"
+   */
+  it("should list the root's manifest names before those in .sous/", () => {
+    expect(repoManifestCandidates()).toEqual([
+      "sous.repo.yaml",
+      "sous.repo.yml",
+      "sous.repo.json",
+      "sous.repo.jsonc",
+      ".sous/sous.repo.yaml",
+      ".sous/sous.repo.yml",
+      ".sous/sous.repo.json",
+      ".sous/sous.repo.jsonc",
+    ]);
+  });
+
+  /**
+   * Each candidate, made absolute under a root, is a path locateRepoManifest
+   * accepts: the two lists never drift apart.
+   */
+  it("should name exactly the paths locateRepoManifest looks at", () => {
+    const asked: string[] = [];
+
+    locateRepoManifest("/repo", (file) => {
+      asked.push(path.relative("/repo", file).split(path.sep).join("/"));
+      return false;
+    });
+
+    expect(asked).toEqual(repoManifestCandidates());
   });
 });

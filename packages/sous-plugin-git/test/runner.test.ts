@@ -148,6 +148,24 @@ describe("git.runner over a stand-in for host.processes", () => {
     });
 
     /**
+     * `download` runs any command that reaches a remote the way a clone does: ssh in batch mode,
+     * with the download time limit.
+     *
+     * runner.download(["ls-remote", "--tags", url], { cwd });
+     * // -> git ls-remote ... with GIT_SSH_COMMAND="ssh -o BatchMode=yes" and timeoutMs 120000
+     */
+    it("should run a download command with ssh in batch mode and the download time limit", async () => {
+        const { processes, calls } = fakeProcesses(() => ({ exitCode: 0 }));
+        const runner = await runnerOver(processes);
+
+        await runner.download(["ls-remote", "--tags", "git@example.test:o/r.git"], { cwd: tmpdir() });
+
+        const listed = calls.find((call) => call.args[0] === "ls-remote")!;
+
+        expect(listed.options).toMatchObject({ timeoutMs: GIT_DOWNLOAD_TIMEOUT_MS, env: { GIT_SSH_COMMAND: "ssh -o BatchMode=yes", GIT_TERMINAL_PROMPT: "0" } });
+    });
+
+    /**
      * The user's own ssh command is kept: plain ssh gains batch mode, anything else is left alone.
      *
      * runner.clone(url, dir, { env: { GIT_SSH_COMMAND: "plink -batch" } });

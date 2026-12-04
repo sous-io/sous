@@ -39,6 +39,7 @@ export const hostStandIn: PluginDefinition = definePlugin({
                     root,
                     store: `${root}/cache`,
                     indexCache: `${root}/cache/_indexes`,
+                    tagCache: `${root}/cache/_tags`,
                     repos: `${root}/repos`,
                     links: `${root}/sous.links.json`,
                     readStrategies: `${root}/cache/read-strategies.json`,

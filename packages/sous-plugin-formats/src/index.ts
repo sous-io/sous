@@ -9,7 +9,7 @@
 
 import { definePlugin, SousError, type PluginDefinition, type ServiceContext } from "@sous-io/sous-plugin-api";
 import { createManifests } from "./manifests.js";
-import { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES } from "./repo-location.js";
+import { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES, repoManifestCandidates } from "./repo-location.js";
 import { recipeTags } from "./tags.js";
 import {
   createRecipeManifestFormat,
@@ -71,6 +71,7 @@ export const formatsPlugin: PluginDefinition = definePlugin({
             "formats.repo-location",
             () => ({
                 directories: REPO_MANIFEST_DIRECTORIES,
+                candidates: () => repoManifestCandidates(),
                 find: (root, isFile) => locateRepoManifest(root, isFile),
                 publishedData: (manifest, location, exists) => publishedDataOf(manifest, location, exists),
             }),
@@ -101,7 +102,7 @@ export {
     storeEntryFormat,
     variableDefinitionFormat,
 } from "./parsers.js";
-export { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES } from "./repo-location.js";
+export { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES, repoManifestCandidates } from "./repo-location.js";
 export {
     formatHashTrailer,
     parseHashTrailer,

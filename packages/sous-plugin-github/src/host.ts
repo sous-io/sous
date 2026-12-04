@@ -19,6 +19,7 @@ import {
     formatHostedLocator,
     gitCredentialTokenSource,
     gitReadStrategy,
+    gitTagSource,
     httpReadStrategy,
     invalidRepoUrl,
     readingsAfterRepository,
@@ -138,6 +139,9 @@ export function createGithubHost(options: GithubPluginOptions = {}): GithubRepos
         // A token goes to an HTTPS clone with the user name GitHub expects for it.
         fetchRecipeTree: (repository, recipePath, tag, destination, ctx, options = {}) =>
             fetchRecipeTree({ urls: [repository.httpsUrl, repository.sshUrl], tag, recipePath, destination, ...options, tokenUser: "x-access-token" }, ctx),
+
+        // Tags are listed and fetched with git, the token sent as a recipe download sends it.
+        tags: gitTagSource({ tokenUser: "x-access-token" }),
 
         proposalNoun: "pull request",
         cli: GH,

@@ -100,6 +100,7 @@ export function hostStandIn(calls: ProcessCall[]): PluginDefinition {
                     root: "/home/me/.sous",
                     store: "/home/me/.sous/cache",
                     indexCache: "/home/me/.sous/cache/_indexes",
+                    tagCache: "/home/me/.sous/cache/_tags",
                     repos: "/home/me/.sous/repos",
                     links: "/home/me/.sous/sous.links.json",
                     readStrategies: "/home/me/.sous/cache/read-strategies.json",

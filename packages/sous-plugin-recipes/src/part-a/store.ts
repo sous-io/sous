@@ -27,6 +27,9 @@ export const STORE_ENTRY_FILENAME = ".sous.entry.json";
 /** The index cache's directory, a sibling of the entries inside the store root. */
 export const INDEX_CACHE_DIRNAME = "_indexes";
 
+/** The tag cache's directory (`from-tags.ts`), another sibling of the entries; never walked as entries. */
+export const TAG_CACHE_DIRNAME = "_tags";
+
 /** How old a last-access stamp must be before a read refreshes it. */
 const ACCESS_GRANULARITY_MS = 24 * 60 * 60 * 1000;
 
@@ -494,7 +497,7 @@ export class RecipeStore implements RecipesStore {
         }
 
         for (const child of children) {
-            if (!child.isDirectory() || child.name.startsWith(TEMP_PREFIX) || (depth === 0 && child.name === INDEX_CACHE_DIRNAME)) {
+            if (!child.isDirectory() || child.name.startsWith(TEMP_PREFIX) || (depth === 0 && (child.name === INDEX_CACHE_DIRNAME || child.name === TAG_CACHE_DIRNAME))) {
                 continue;
             }
 
