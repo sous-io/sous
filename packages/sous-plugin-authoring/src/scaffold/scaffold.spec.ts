@@ -71,7 +71,7 @@ describe("scaffoldRepo()", () => {
    *
    * await scaffoldRepo({ directory: "/tmp/my-recipes", sousVersion: "0.1.1" });
    * // -> writes sous.repo.yaml (no index: the first release embeds it), the example recipe, a README,
-   * //    CONTRIBUTING.md, the release workflow and a .gitignore; no CLAUDE.md or
+   * //    CONTRIBUTING.md, the release workflow, a .gitignore and a .gitattributes; no CLAUDE.md or
    * //    AGENTS.md, which sous init compiles from .sous/
    */
   it("should write every file a new repository needs", async () => {
@@ -90,6 +90,7 @@ describe("scaffoldRepo()", () => {
     expect(result.files).not.toContain("CLAUDE.md");
     expect(result.files).not.toContain("AGENTS.md");
     expect(result.files).toContain(".gitignore");
+    expect(result.files).toContain(".gitattributes");
     // No host was named or found, so no CI workflow: that is the host plugin's to write.
     expect(result.files.some((file) => file.startsWith(".github/"))).toBe(false);
     expect(result.files).toContain(
@@ -388,6 +389,32 @@ describe("scaffoldRepo()", () => {
 
     expect(second.files).not.toContain(".gitignore");
     expect(fs.readFileSync(path.join(target, ".gitignore"), "utf8")).toBe(text);
+  });
+
+  /**
+   * The scaffold should keep every checkout at LF line endings, because sous
+   * hashes recipe files byte for byte: an existing .gitattributes keeps its
+   * lines and gains the scaffold's block, and a second run changes nothing.
+   *
+   * // .gitattributes before: "*.png binary\n"
+   * await scaffoldRepo({ directory });
+   * // .gitattributes after: "*.png binary\n\n# >>> sous managed: recipe-repository ...\n* text=auto eol=lf\n# <<< ...\n"
+   */
+  it("should add LF line endings to .gitattributes and keep the other lines", async () => {
+    fs.writeFileSync(path.join(target, ".gitattributes"), "*.png binary\n", "utf8");
+
+    const first = await scaffoldRepo({ directory: target, sousVersion: SOUS_VERSION });
+    const text = fs.readFileSync(path.join(target, ".gitattributes"), "utf8");
+
+    expect(first.files).toContain(".gitattributes");
+    expect(text.startsWith("*.png binary\n\n# >>> sous managed: recipe-repository")).toBe(true);
+    expect(text).toContain("\n* text=auto eol=lf\n");
+    expect(text.endsWith("# <<< sous managed: recipe-repository\n")).toBe(true);
+
+    const second = await scaffoldRepo({ directory: target, sousVersion: SOUS_VERSION });
+
+    expect(second.files).not.toContain(".gitattributes");
+    expect(fs.readFileSync(path.join(target, ".gitattributes"), "utf8")).toBe(text);
   });
 
   /**

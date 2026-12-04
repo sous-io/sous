@@ -21,7 +21,7 @@ function setup() {
     const services = serviceReader({ "confd.managed": managed, "refs.locations": locations });
     const config = builtConfig({
         repos: {
-            "sous-recipes": { url: "https://github.com/sous-io/sous-recipes", addedBy: "sous" },
+            "the-pantry": { url: "https://github.com/sous-io/the-pantry", addedBy: "sous" },
             acme: { url: "https://github.com/Acme/Recipes" },
             off: { url: "https://github.com/x/off", enabled: false },
         },
@@ -35,7 +35,7 @@ const missing: MissingRepo = { name: "extra", url: "https://github.com/x/extra",
 describe("recipes.trust", () => {
     /** Trusted means in the merged `repos` map and not switched off. */
     it("should list trusted repositories", () => {
-        expect(Object.keys(setup().trust.trusted())).toEqual(["sous-recipes", "acme"]);
+        expect(Object.keys(setup().trust.trusted())).toEqual(["the-pantry", "acme"]);
     });
 
     /** A repository is found by short name, URL or identity, ignoring case. */

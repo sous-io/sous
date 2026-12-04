@@ -132,12 +132,12 @@ describe("the browsing flags and the newer-version notice", () => {
     write(
       path.join(sousDir, "sous.config.js"),
       [
-        "// The project these tests browse from. The built-in repository is",
-        "// switched off, so nothing here reaches the network.",
+        "// The project these tests browse from. The official recipe repository",
+        "// and the core subscription are switched off.",
         "export const config = {",
         '  name: "browse",',
         '  _vars: { projectRoot: "${sousDir}/.." },',
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "  compilation: {",
         "    targets: [",
         "      {",
@@ -324,7 +324,9 @@ describe("the browsing flags and the newer-version notice", () => {
         expect(result.status).toBe(0);
         expect(text).toMatch(/workflow\/alpha\s+browse\s+1\.0\.0/);
         expect(text).toContain("could not be reached");
-        expect(text).toMatch(/not checked:\s+browse/);
+        // The sous repository is always trusted and this test machine is offline, so it is
+        // named beside the repository that was moved away.
+        expect(text).toMatch(/not checked:\s+sous, browse\./);
       } finally {
         fs.renameSync(moved, recipeRepo);
       }

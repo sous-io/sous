@@ -1,9 +1,10 @@
 # core/sous-skills
 #
-# SPECIAL: this recipe's source of truth stays inside the sous npm package, where
-# it seeds the machine-wide store on first run so a fresh, offline setup works.
-# The release pipeline pushes a copy here, versioned to match the sous
-# application version. That copy is machine-written distribution output.
+# SPECIAL: this recipe is published from the sous repository itself (tags only),
+# and a copy ships inside the sous npm package, where it seeds the machine-wide
+# store on first run so a fresh, offline setup works. Its version is always the
+# sous application version: `pnpm version:sync` writes it, and the release
+# pipeline tags it.
 #
 # Because it is the offline seed, this recipe declares NO dependencies. Nothing
 # it ships may point at a recipe that has to be fetched.
@@ -11,20 +12,13 @@ formatVersion: 1
 
 namespace: core
 name: sous-skills
-version: 1.2.2
+version: 1.3.0
 
 description: >-
   The skills that teach an agent what sous is and how it works: which files sous
   owns and must never be hand-edited, how a sous configuration is written and
   debugged, the .tpl. template convention and LiquidJS syntax, what an agent
   skill is and how to create one, and how a recipe repository and a recipe work.
-
-# The copy in sous-io/sous-recipes is overwritten by every sous release, so a
-# change proposed there would be lost, and a version it tagged would collide
-# with the one the release publishes.
-submissions:
-  allowed: false
-  instead: Propose changes in sous-io/sous, under recipes/core/sous-skills/.
 
 contents:
   - kind: skills

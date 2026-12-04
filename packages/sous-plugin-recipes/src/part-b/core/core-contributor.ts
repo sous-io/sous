@@ -1,25 +1,29 @@
 /**
- * The `recipes.core` contributor: the repository and subscription every project gets without
- * asking, applied before what the project's files say, and the store seeded with the core recipe
- * the package ships.
+ * The `recipes.core` contributor: the two repositories and the one subscription every project gets
+ * without asking, applied before what the project's files say, and the store seeded with the core
+ * recipe the package ships.
  *
- * It applies before the user's files, and they merge after it field by field, so the shortest opt-out
- * is a complete entry:
+ * - `sous` (https://github.com/sous-io/sous) publishes `core`. It cannot be switched off: the
+ *   `repos` config key refuses `enabled: false` for it (`config-keys.ts`).
+ * - `the-pantry` (https://github.com/sous-io/the-pantry) is the official recipe repository. Nothing
+ *   is subscribed from it automatically.
+ * - `core` is subscribed at exactly the running version.
+ *
+ * It applies before the user's files, and they merge after it field by field, so each opt-out is a
+ * complete entry:
  *
  * ```jsonc
- * { "subscriptions": { "core": { "enabled": false } } }      // keep the repository, drop the skills
- * { "repos": { "sous-recipes": { "enabled": false } } }      // drop the repository entirely
+ * { "subscriptions": { "core": { "enabled": false } } }      // the only way to drop the core recipe
+ * { "repos": { "the-pantry": { "enabled": false } } }        // stop trusting the official recipe repository
  * ```
- *
- * The `core` subscription is added only while the built-in repository is switched on.
  */
 
 import fs from "node:fs";
 import type { ContributorDefinition } from "@sous-io/sous-plugin-api";
-import { CONTRIBUTORS, CORE_NAMESPACE, OFFICIAL_REPO_NAME } from "../constants.js";
+import { CONTRIBUTORS, CORE_NAMESPACE, PANTRY_REPO_NAME, SOUS_REPO_NAME } from "../constants.js";
 import type { PartBRuntime } from "../runtime.js";
 import { messageOf } from "../support.js";
-import { builtInCoreSubscription, builtInRepoEntry, packagedCoreRecipeDir } from "./core-recipe.js";
+import { builtInCoreSubscription, builtInPantryRepoEntry, builtInSousRepoEntry, packagedCoreRecipeDir } from "./core-recipe.js";
 import { seedCoreRecipe, type SeedReport } from "./seed.js";
 import { createSeedStamp } from "./seed-stamp.js";
 
@@ -82,7 +86,7 @@ export class CoreSeeder {
                 stamp: createSeedStamp({ storeRoot: store.root, entryDir: (key) => store.entryDir(key) }),
                 onMismatch: (published, local) =>
                     this.runtime.host.reporter.warning(
-                        `The repository '${OFFICIAL_REPO_NAME}' publishes version ${packaged.version} of the core recipe with different contents from the copy inside this installation, so sous uses the published one. Published: ${published}. Packaged: ${local}. Reinstalling sous brings the two back into line.`,
+                        `The repository '${SOUS_REPO_NAME}' publishes version ${packaged.version} of the core recipe with different contents from the copy inside this installation, so sous uses the published one. Published: ${published}. Packaged: ${local}. Reinstalling sous brings the two back into line.`,
                     ),
             });
         } catch (error) {
@@ -106,11 +110,9 @@ export function coreContributor(runtime: PartBRuntime, seeder: CoreSeeder): Cont
                 return;
             }
 
-            config.atPath(["repos", OFFICIAL_REPO_NAME]).merge(builtInRepoEntry());
-
-            if (config.atPath(["repos", OFFICIAL_REPO_NAME, "enabled"]).get() !== false) {
-                config.atPath(["subscriptions", CORE_NAMESPACE]).merge(builtInCoreSubscription(version));
-            }
+            config.atPath(["repos", SOUS_REPO_NAME]).merge(builtInSousRepoEntry());
+            config.atPath(["repos", PANTRY_REPO_NAME]).merge(builtInPantryRepoEntry());
+            config.atPath(["subscriptions", CORE_NAMESPACE]).merge(builtInCoreSubscription(version));
 
             const report = await seeder.seed();
 

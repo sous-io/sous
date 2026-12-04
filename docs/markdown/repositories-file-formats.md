@@ -24,7 +24,7 @@ ref := [ repo ":" ] namespace [ "/" recipe [ "@" range ] ]
 ```
 
 So `workflow` is a whole namespace, `workflow/task-files@^1.2.0` one recipe constrained to a range (npm's
-rules; namespaces are not versioned), and `sous-recipes:workflow/task-files` that recipe in a named
+rules; namespaces are not versioned), and `the-pantry:workflow/task-files` that recipe in a named
 repository. Only a consuming project writes the `repo:` qualifier; it is that project's own label.
 
 | Thing | Shape |
@@ -140,14 +140,14 @@ name: qa-remote-dep
 version: 0.1.0
 depends:                            # 'subscribes' takes the same two spellings
   - workflow/qa-helper
-  - github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0
+  - github://sous-io/the-pantry/workflow/sub-agent-delegation@^1.0
 recommends:                         # offered to the subscriber, who decides
   - quality/lint-rules
   - ref: quality/test-coverage
     reason: >-
       /review flags untested changes much more precisely when the coverage skill is present. Skip it if
       your project has no test suite.
-  - ref: github://sous-io/sous-recipes/workflow/task-files@^1.2
+  - ref: github://sous-io/the-pantry/workflow/task-files@^1.2
     reason: Lets /review attach its findings to the current task file.
 contents:                           # what a subscriber actually receives
   - kind: skills
@@ -296,7 +296,7 @@ Both manifests accept a `submissions` block. On `sous.repo.yaml` it covers every
 ```yaml
 submissions:
   allowed: false                    # defaults to true
-  instead: Propose changes in sous-io/sous, under recipes/core/sous-skills/.
+  instead: Propose changes in sous-io/sous, under .sous/recipes/core/sous-skills/.
 ```
 
 It exists for a recipe whose files are copied in from somewhere else: an edit merged into the copy is
@@ -328,7 +328,7 @@ older than 1.2.0 refuses a manifest holding it.
 ### Dependencies named by location
 
 `depends`, `subscribes` and `recommends` name their targets by where they live: `workflow/qa-helper` is a sibling in this
-same repository, and `github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0` is a recipe in
+same repository, and `github://sous-io/the-pantry/workflow/sub-agent-delegation@^1.0` is a recipe in
 another one. Every spelling in [Ref forms](#ref-forms) that names a namespace or a recipe is accepted here,
 except a `repo:` qualifier (one project's private name for a repository), a local path or `local://`
 locator (a convenience, not a published location), and a location naming a whole repository with nothing
@@ -356,7 +356,7 @@ which each place allows. A refused form is an error saying what to write there i
 | A bare name | `workflow` | a namespace (on the command line, also a recipe or anything else by that name) |
 | Namespace and recipe | `workflow/alpha` | a recipe |
 | Namespace, spelled out | `workflow/*` | a namespace |
-| Repository-qualified | `sous-recipes:workflow/alpha` | a recipe in the repository this project calls `sous-recipes` |
+| Repository-qualified | `the-pantry:workflow/alpha` | a recipe in the repository this project calls `the-pantry` |
 | With a range | `workflow/alpha@^1.2` | a recipe, within an npm-style range |
 | Provider-scheme locator | `github://owner/repo/workflow`, `.../workflow/*`, `.../workflow/alpha` | a namespace or a recipe in that repository |
 | A host other than the provider's own | `gitlab://gitlab.example.com/group/proj/-/workflow/alpha` | the same, on a self-hosted instance |
@@ -445,10 +445,10 @@ subscribes. The data may also be built from the release tags; see
     "versions": { "0.1.0": {
       "dependencies": {
         "workflow/qa-helper": { "range": "^0.1.0", "declared": "workflow", "kind": "subscribes" },
-        "workflow/sub-agent-delegation": { "range": "^1.0", "repo": "github.com/sous-io/sous-recipes",
-          "declared": "github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0",
+        "workflow/sub-agent-delegation": { "range": "^1.0", "repo": "github.com/sous-io/the-pantry",
+          "declared": "github://sous-io/the-pantry/workflow/sub-agent-delegation@^1.0",
           "kind": "depends" } },
-      "depends": [ "github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0" ],
+      "depends": [ "github://sous-io/the-pantry/workflow/sub-agent-delegation@^1.0" ],
       "subscribes": [ "workflow" ],
       "recommends": [
         { "key": "quality/lint-rules", "range": "^0.3.0", "declared": "quality/lint-rules" },
@@ -536,7 +536,7 @@ define: it reads the index without error and treats a retired recipe as gone, so
 restore there, as before, until the project moves to a newer sous.
 
 **The `seeded` field.** Sous ships the `core` recipe in its own npm package, so a project can build before
-reaching the network. That copy is folded into the official repository's index in memory and resolved like
+reaching the network. That copy is folded into the `sous` repository's published data in memory and resolved like
 any other, marked `seeded: true`; if the repository already publishes it, the published copy wins. Sous
 never writes `seeded` onto a fetched index, and when it writes the placeholder into the index cache it
 stamps a fixed `$comment`, so a later run can tell its own placeholder from a real index and replace it.
@@ -663,7 +663,7 @@ A cached index's `readFrom` names the file the copy was read from (`sous.repo.ya
 The marker makes an entry self-describing, so the store is sweepable without consulting a project:
 
 ```json
-{ "formatVersion": 1, "repo": "github.com/sous-io/sous-recipes", "namespace": "workflow",
+{ "formatVersion": 1, "repo": "github.com/sous-io/the-pantry", "namespace": "workflow",
   "name": "sub-agent-delegation", "version": "1.0.0", "sizeBytes": 3032,
   "hash": "sha256-6841b6f61a9a62d84152bc0fcfe246af35b7f75001527d6addf55e51068f8387",
   "fetchedAt": "2026-09-12T07:06:57.123Z", "lastAccessAt": "2026-09-12T07:06:57.292Z" }
@@ -696,8 +696,8 @@ These live at the top level of the merged config; [The config file](configuratio
 
 ```yaml
 repos:
-  sous-recipes:
-    url: https://github.com/sous-io/sous-recipes
+  the-pantry:
+    url: https://github.com/sous-io/the-pantry
     provider: github       # inferred from the URL when omitted; github, gitlab, local, or a host a plugin adds
     enabled: true          # false opts out of a repository sous provides itself
     alwaysPull: false      # install a newer in-range version rather than holding the lock
@@ -728,7 +728,7 @@ projectRecipes:            # the project's own recipes; both values are the defa
 |-----|----------|-------|
 | `repos` | the short name refs use | Adding a repository IS trusting it, and removing the entry withdraws that trust. The name `project` is reserved for the project's own recipes and is an error here |
 | `subscriptions` | a ref key | A bare namespace (every recipe in it, including ones published later) or `namespace/recipe`. No repo qualifier and no range in the key |
-| `enabled: false` | either of the two above | The opt-out for the entries sous provides itself, the `sous-recipes` repository and the `core` subscription |
+| `enabled: false` | either of the two above | The opt-out for the entries sous provides itself: the `the-pantry` repository and the `core` subscription. The `sous` repository cannot be switched off. An entry that holds only `enabled: false` needs no `url` |
 | `declinedRecommendations` | a list | `string[]`, empty by default. Each entry is a recommended recipe or namespace the project declined, in canonical form (`namespace/recipe` or `namespace`); see [Recommended recipes](repositories-consuming.md#recommended-recipes) |
 | `store` | fixed fields | Plain numbers, all optional; the values sous ships are defaults, not assumptions |
 | `recipes` | content kind | What each kind does; see [recipes: what each content kind does](#recipes-what-each-content-kind-does) |

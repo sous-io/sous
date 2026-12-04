@@ -13,7 +13,7 @@ import fs from "node:fs";
 import semver from "semver";
 import type { IndexFile, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import type { RecipesStore, StoreKey } from "../../types.js";
-import { CORE_NAMESPACE, CORE_RECIPE_KEY, CORE_RECIPE_NAME, CORE_RECIPE_PATH, OFFICIAL_REPO_IDENTITY, OFFICIAL_REPO_NAME } from "../constants.js";
+import { CORE_NAMESPACE, CORE_RECIPE_KEY, CORE_RECIPE_NAME, CORE_RECIPE_PATH, SOUS_REPO_IDENTITY, SOUS_REPO_NAME } from "../constants.js";
 import type { IndexCacheCore } from "../index-cache/index-cache.js";
 import { messageOf } from "../support.js";
 import { CORE_NAMESPACE_DESCRIPTION, coreIndexOverlay } from "./core-recipe.js";
@@ -55,7 +55,7 @@ export interface SeedReport {
 /** Copies the packaged core recipe into the store, teaches the cache its hash, and writes a stand-in index when nothing real is cached. */
 export async function seedCoreRecipe(options: SeedOptions): Promise<SeedReport> {
     const { version } = options;
-    const key: StoreKey = { identity: OFFICIAL_REPO_IDENTITY, namespace: CORE_NAMESPACE, name: CORE_RECIPE_NAME, version };
+    const key: StoreKey = { identity: SOUS_REPO_IDENTITY, namespace: CORE_NAMESPACE, name: CORE_RECIPE_NAME, version };
 
     if (options.packagedDir === undefined) {
         return {
@@ -144,12 +144,12 @@ function lazyDescription(description: SeedOptions["description"]): () => string 
 function writeSeedIndex(cache: IndexCacheCore, version: string, hash: StoreEntry["hash"], now: Date, describe: () => string | undefined): boolean {
     // sous's own stand-in for this version, already in place: nothing to do, and no need to check it
     // in full, which is most of what this costs on a run that changes nothing.
-    if (isSeedIndexFor(cache.indexPath(OFFICIAL_REPO_IDENTITY), version)) {
+    if (isSeedIndexFor(cache.indexPath(SOUS_REPO_IDENTITY), version)) {
         return false;
     }
 
     // Nothing cached (or a copy that no longer parses), or sous's own stand-in for another version: write.
-    const existing = cache.readRaw(OFFICIAL_REPO_IDENTITY);
+    const existing = cache.readRaw(SOUS_REPO_IDENTITY);
 
     if (existing !== undefined && !(existing.$comment === SEED_INDEX_COMMENT && existing.recipes[CORE_RECIPE_KEY]?.versions[version] === undefined)) {
         return false;
@@ -160,7 +160,7 @@ function writeSeedIndex(cache: IndexCacheCore, version: string, hash: StoreEntry
     const index: IndexFile = {
         $comment: SEED_INDEX_COMMENT,
         formatVersion: 1,
-        name: OFFICIAL_REPO_NAME,
+        name: SOUS_REPO_NAME,
         generatedAt: timestamp,
         generator: version,
         namespaces: { [CORE_NAMESPACE]: { description: CORE_NAMESPACE_DESCRIPTION } },
@@ -181,9 +181,9 @@ function writeSeedIndex(cache: IndexCacheCore, version: string, hash: StoreEntry
         },
     };
 
-    cache.writeIndex(OFFICIAL_REPO_IDENTITY, index);
+    cache.writeIndex(SOUS_REPO_IDENTITY, index);
     // No sidecar: this copy was never fetched, so the next run with a network replaces it at once.
-    fs.rmSync(cache.sidecarPath(OFFICIAL_REPO_IDENTITY), { force: true });
+    fs.rmSync(cache.sidecarPath(SOUS_REPO_IDENTITY), { force: true });
 
     return true;
 }

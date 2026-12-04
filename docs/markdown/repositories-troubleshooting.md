@@ -10,7 +10,7 @@ lines under the first sentence of a failure, because that is where the remedy is
 
 ```text
 Error: None of this project's repositories publishes the recipe 'workflow/nope'.
-  Checked just now: qa-recipes, sous-recipes.
+  Checked just now: qa-recipes, the-pantry.
   Check the spelling, or run 'sous repo search nope' to look for it. If a repository this project
     has not added publishes it, add that one with 'sous repo add <url>'.
 ```
@@ -43,8 +43,8 @@ Error: Sous has to ask which 'task-files' you meant, and it is not running where
   'task-files' matched 2 things:
     acme:workflow/task-files  (the recipe 'task-files' in the namespace 'workflow' of the
       repository 'acme')
-    sous-recipes:workflow/task-files  (the recipe 'task-files' in the namespace 'workflow' of
-      the repository 'sous-recipes')
+    the-pantry:workflow/task-files  (the recipe 'task-files' in the namespace 'workflow' of
+      the repository 'the-pantry')
   Answer it ahead of time: write the full reference (for example 'acme:workflow/task-files'), or
     pass '--accept-first' to take the first candidate listed above.
 ```
@@ -217,7 +217,7 @@ fatal: unable to access 'https://github.com/acme/recipes/': Could not resolve ho
 ## A store entry that fails its hash
 
 ```text
-The cached copy of github.com/sous-io/sous-recipes:core/sous-skills@0.2.0 did not match its
+The cached copy of github.com/sous-io/sous:core/sous-skills@0.2.0 did not match its
 recorded content hash, so it was removed from the store and will be fetched again.
 ```
 
@@ -256,10 +256,10 @@ same rule.
 ## Core skills missing after a sous upgrade
 
 Every project is subscribed to the `core` namespace, and the matching recipe ships inside the sous
-package, so a first run with no network still gets it. Right after an upgrade the official
-repository has usually not published the matching version yet, so sous folds the packaged version
-into that repository's index in memory and leaves the cached file untouched; see
-[The official repository](repositories.md#the-official-repository-and-the-built-in-core). Seeding
+package, so a first run with no network still gets it. Right after an upgrade the `sous` repository
+has usually not published the matching version yet, so sous folds the packaged version
+into that repository's published data in memory and leaves the cache untouched; see
+[The built-in repositories](repositories.md#the-built-in-repositories-and-core). Seeding
 never fails a build, and when it genuinely fails it says so and carries on:
 
 ```text

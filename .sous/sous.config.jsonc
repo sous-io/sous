@@ -10,17 +10,16 @@
 // anything else resolves. Drop-in layers under `.sous/conf.d/` merge over this file; the ones sous
 // writes for itself are numbered 500 to 599.
 //
-// WHERE THE SKILLS COME FROM. Sous no longer keeps a library of skill bundles inside its own
-// repository. Everything except the `core` seed is published by the official recipe repository,
-// and this project subscribes to what it wants like any other project would. Three sources feed
-// `.claude/skills/`:
+// WHERE THE SKILLS COME FROM. Three sources feed `.claude/skills/`:
 //
-//   1. `core/sous-skills`, which every project gets without asking. It is not listed below
-//      because sous provides that subscription itself; the copy in `recipes/core/sous-skills/` at
-//      the root of this repository is its source.
-//   2. The subscriptions declared below, fetched from the official repository and pinned in
-//      `.sous/sous.lock.json`, which is committed. The Claude Code plugin writes their skills to
-//      `.claude/skills/` without a target here.
+//   1. `core/sous-skills`, this repository's own recipe at `.sous/recipes/core/sous-skills/`.
+//      Sous uses it live, as one of the project's own recipes (`projectRecipes.paths`, by default
+//      `.sous/recipes/*`), and this repository publishes it (`.sous/sous.repo.yaml`, tags only).
+//      The `core` subscription every project gets is switched off below, so the lockfile pins no
+//      copy from the `sous` repository beside the live one.
+//   2. The subscriptions declared below, fetched from the official recipe repository and pinned
+//      in `.sous/sous.lock.json`, which is committed. The Claude Code plugin writes their skills
+//      to `.claude/skills/` without a target here.
 //   3. This project's own skills, in `.sous/skills/`, compiled by the first target below.
 //
 // WHERE THE INSTRUCTIONS COME FROM. Two files carry instructions for agents, and both are
@@ -44,9 +43,9 @@
 
   "name": "Sous",
 
-  // The recipes this project subscribes to, fetched from the official repository and pinned in
-  // the committed lockfile. `sous-recipes` itself needs no `repos:` entry: sous provides that one,
-  // and the `core` namespace subscription, to every project.
+  // The recipes this project subscribes to, fetched from the official recipe repository and
+  // pinned in the committed lockfile. `the-pantry` itself needs no `repos:` entry: sous provides
+  // that one, the `sous` repository and the `core` subscription to every project.
   //
   // `omakase/house` is the standard set: it has no files of its own, and subscribing to it
   // subscribes this project to every recipe its manifest lists under `subscribes`. The other two
@@ -59,6 +58,8 @@
   // `sous subscription add` writes any further subscriptions into the managed layer
   // .sous/conf.d/510-subscriptions.jsonc.
   "subscriptions": {
+    // The core recipe is this repository's own (see "WHERE THE SKILLS COME FROM" above).
+    "core": { "enabled": false },
     "omakase/house": { "range": "^1" },
     "workflow/github-projects": { "range": "^1" },
     "cli/command-design": { "range": "^1" }

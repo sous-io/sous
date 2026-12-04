@@ -23,17 +23,36 @@ export const PROJECT_HOLDER = "project";
 /** The `addedBy` of an entry sous provides itself. */
 export const BUILT_IN_ADDED_BY = "sous";
 
-/** The short name the official repository is recorded under in every project. */
-export const OFFICIAL_REPO_NAME = "sous-recipes";
+/** The short name the sous repository, which publishes `core`, is recorded under in every project. */
+export const SOUS_REPO_NAME = "sous";
 
-/** Where the official repository lives. */
-export const OFFICIAL_REPO_URL = "https://github.com/sous-io/sous-recipes";
+/** Where the sous repository lives. */
+export const SOUS_REPO_URL = "https://github.com/sous-io/sous";
 
-/** The official repository's identity, which the store and the index cache file it under. */
-export const OFFICIAL_REPO_IDENTITY = "github.com/sous-io/sous-recipes";
+/** The sous repository's identity, which the store and the index cache file it under. */
+export const SOUS_REPO_IDENTITY = "github.com/sous-io/sous";
 
-/** The `repository-host` that reads the official repository. */
-export const OFFICIAL_REPO_PROVIDER = "github";
+/** The short name of the official recipe repository, which every project trusts. */
+export const PANTRY_REPO_NAME = "the-pantry";
+
+/** Where the official recipe repository lives. */
+export const PANTRY_REPO_URL = "https://github.com/sous-io/the-pantry";
+
+/** The official recipe repository's identity. */
+export const PANTRY_REPO_IDENTITY = "github.com/sous-io/the-pantry";
+
+/**
+ * The repository both built-in repositories replaced. It is no longer built in; its name and
+ * identity are kept for the migration that moves a project off it, and for reading a lockfile that
+ * migration has not rewritten yet (`moved.ts`).
+ */
+export const RETIRED_OFFICIAL_REPO_NAME = "sous-recipes";
+
+/** Where the retired official repository lives. */
+export const RETIRED_OFFICIAL_REPO_URL = "https://github.com/sous-io/sous-recipes";
+
+/** The retired official repository's identity. */
+export const RETIRED_OFFICIAL_REPO_IDENTITY = "github.com/sous-io/sous-recipes";
 
 /** The namespace every project is subscribed to unless it opts out. */
 export const CORE_NAMESPACE = "core";
@@ -47,8 +66,11 @@ export const CORE_RECIPE_KEY = `${CORE_NAMESPACE}/${CORE_RECIPE_NAME}`;
 /** The directory inside the package holding every recipe sous ships. */
 export const PACKAGED_RECIPES_DIRNAME = "recipes";
 
-/** The core recipe's folder, relative to the repository root, as the index records it. */
-export const CORE_RECIPE_PATH = `${PACKAGED_RECIPES_DIRNAME}/${CORE_NAMESPACE}/${CORE_RECIPE_NAME}`;
+/** The core recipe's folder inside the package: `recipes/core/sous-skills`. */
+export const PACKAGED_CORE_RECIPE_PATH = `${PACKAGED_RECIPES_DIRNAME}/${CORE_NAMESPACE}/${CORE_RECIPE_NAME}`;
+
+/** The core recipe's folder in the sous repository, as its published data records it: `.sous/recipes/core/sous-skills`. */
+export const CORE_RECIPE_PATH = `.sous/recipes/${CORE_NAMESPACE}/${CORE_RECIPE_NAME}`;
 
 /** The default freshness window of a fetched index, in seconds. */
 export const DEFAULT_FRESHNESS_SECONDS = 300;

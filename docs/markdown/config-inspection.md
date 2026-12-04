@@ -71,7 +71,7 @@ Prints one value by dot-path, with `[n]` for array indices:
 
 ```bash
 sous config get name
-sous config get repos.sous-recipes.url
+sous config get repos.the-pantry.url
 ```
 
 Scalars print raw (no quotes); objects and arrays print as pretty JSON. A missing path exits

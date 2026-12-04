@@ -469,7 +469,7 @@ export const varsIntents: IntentDefinition[] = [
         cli: {
             command: ["vars", "map"],
             positional: ["envName", "target"],
-            examples: ["sous vars map TEAM_API_URL sous-recipes:misc/stuff/apiUrl", "sous vars map TEAM_API_URL --remove"],
+            examples: ["sous vars map TEAM_API_URL the-pantry:misc/stuff/apiUrl", "sous vars map TEAM_API_URL --remove"],
         },
         requiresProject: true,
         handle: handleMap as unknown as IntentDefinition["handle"],

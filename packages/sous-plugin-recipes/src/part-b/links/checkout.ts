@@ -158,7 +158,7 @@ export function repoSlugFromUrl(url: string): { owner: string; name: string } {
 
     if (segments.length < 2) {
         throw new ConfigError(`Could not work out an owner and a repository name from the URL '${url}'.`, {
-            details: ["A repository URL looks like 'https://github.com/sous-io/sous-recipes'. Pass a path to 'sous repo link' to link a checkout already on disk."],
+            details: ["A repository URL looks like 'https://github.com/sous-io/the-pantry'. Pass a path to 'sous repo link' to link a checkout already on disk."],
         });
     }
 

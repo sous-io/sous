@@ -13,7 +13,7 @@ hand.
 Name the repository, or any namespace or recipe it publishes:
 
 ```bash
-sous repo contribute sous-recipes            # the repository itself
+sous repo contribute the-pantry              # the repository itself
 sous repo contribute workflow/task-files     # the repository that publishes this recipe
 ```
 
@@ -53,7 +53,7 @@ Finishing proposes whatever is not proposed yet, so you can go straight to [Fini
 now and keep working, run the submit step on its own:
 
 ```bash
-sous repo submit sous-recipes --title "Clarify the resume steps" --body "The resume steps skipped the task file."
+sous repo submit the-pantry --title "Clarify the resume steps" --body "The resume steps skipped the task file."
 ```
 
 `sous repo submit` validates the repository, pushes the branch (through a fork on your own account when you
@@ -64,15 +64,15 @@ under [Contribute to someone else's repository](repositories-authoring.md#contri
 ## Revise it
 
 Review comments are answered with more commits on the same branch. Commit them, then run
-`sous repo submit sous-recipes` again: it finds the open proposal for the branch and pushes the new commits into
+`sous repo submit the-pantry` again: it finds the open proposal for the branch and pushes the new commits into
 it. A new `--title` or `--body` replaces the proposal's own. With nothing new to send, it reports where the
-proposal stands (review, checks, and whether it can merge). `sous repo submit sous-recipes --status` only
+proposal stands (review, checks, and whether it can merge). `sous repo submit the-pantry --status` only
 reports.
 
 ## Finish
 
 ```bash
-sous repo contribute sous-recipes --finish
+sous repo contribute the-pantry --finish
 ```
 
 Finishing first looks at the branch for work no proposal carries yet: uncommitted changes, commits that were never
@@ -102,7 +102,7 @@ A contribution ships when the repository's maintainers merge it and the reposito
 that happened before you finished, `--finish` already moved your pins to it. If it happens later, move them with
 
 ```bash
-sous update sous-recipes
+sous update the-pantry
 ```
 
 which runs the same update `unlink --update` runs; with `--dry-run` it only shows what it would move. See
@@ -117,7 +117,7 @@ edits it, and says how to put it back. The rest of `sous.repo.yaml` is yours to 
 example.
 
 **Versions depend on how the repository releases.** The release workflow `sous repo init` scaffolds, which
-`sous-recipes` also runs, publishes on every merge to the default branch with `sous repo release --ci`, and that
+`the-pantry` also runs, publishes on every merge to the default branch with `sous repo release --ci`, and that
 raises no versions: the version a merge publishes is the one the merged change declares. A recipe whose files
 changed while its `version` still equals its last release tag stops that release. So, unless the repository's
 contribution guide says its maintainers raise versions themselves, raise the recipe's `version` in its
@@ -126,15 +126,12 @@ or a new optional variable, and a major step for anything that breaks an existin
 renaming a variable, or tightening a variable's validation). The changelog `sous repo submit` generates lists any
 recipe your change touches without a version raise, with a warning that a `--ci` release refuses it, so a missed
 one is visible in the proposal. The repository's
-own guide is named by the `contribute` field of its `sous.repo.yaml`; for `sous-recipes` it is its
+own guide is named by the `contribute` field of its `sous.repo.yaml`; for `the-pantry` it is its
 `CONTRIBUTING.md`, and a repository `sous repo init` created starts with a `CONTRIBUTING.md` of the same kind.
 
-**Core is edited in sous itself.** The `core` recipes in `sous-io/sous-recipes` are machine-written copies. Their
-source is `recipes/core/sous-skills/` in `sous-io/sous`, and each sous release overwrites the copy, so an edit
-merged into the copy would be lost. Their manifest says so with a
-[`submissions`](repositories-file-formats.md#the-submissions-block) block: `sous repo submit` warns before
-proposing a change that touches one and names where to send it instead, and the repository's own pull request
-check refuses such a change. Propose core edits as a pull request to `sous-io/sous`.
+**Core is edited in sous itself.** The `core` recipe is published from `sous-io/sous`, the repository of sous
+itself, and its source is `.sous/recipes/core/sous-skills/` there. Propose core edits as a pull request to
+`sous-io/sous`.
 
 ## The commands this chains
 

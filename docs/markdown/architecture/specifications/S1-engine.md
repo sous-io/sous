@@ -267,7 +267,7 @@ sous.intents.add({
         ],
         hiddenAliases: [],                              // words that run it but help never lists (an old name)
         positional: ["repository"],                     // sous namespace list <repository>
-        examples: ["sous ns list github.com/sous-io/sous-recipes"],
+        examples: ["sous ns list github.com/sous-io/the-pantry"],
         hidden: false,
     },
 

@@ -6,7 +6,7 @@
 
 import { enabledEntries } from "../part-b/support.js";
 
-export { BUILT_IN_ADDED_BY, CORE_NAMESPACE, OFFICIAL_REPO_NAME } from "../part-b/constants.js";
+export { BUILT_IN_ADDED_BY, CORE_NAMESPACE, PANTRY_REPO_NAME, SOUS_REPO_NAME } from "../part-b/constants.js";
 export { isBuiltInEntry } from "../part-b/core/core-recipe.js";
 
 /** The `addedBy` of an entry a person added. */

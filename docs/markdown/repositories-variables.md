@@ -287,8 +287,8 @@ sous vars ask taskFileRoot                      # one variable, by the name its 
 sous vars ask SOUS_VAR_TASK_FILE_ROOT           # the same one, by a name in use that answers it
 sous vars ask workflow/task-files.taskFileRoot  # the same one, spelled out in full
 sous vars ask task-files                        # every question one recipe asks
-sous vars ask sous-recipes                      # every question that repository's recipes ask
-sous vars ask https://github.com/sous-io/sous-recipes/tree/main/recipes/workflow/task-files
+sous vars ask the-pantry                      # every question that repository's recipes ask
+sous vars ask https://github.com/sous-io/the-pantry/tree/main/recipes/workflow/task-files
                                                 # the same recipe, as a URL copied from the browser
 ```
 

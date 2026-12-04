@@ -113,7 +113,7 @@ describe("help in every form, and one confirmation flag", () => {
         '  _vars: { projectRoot: "${sousDir}/.." },',
         // The official repository is switched off, so the whole file runs
         // against the local fixture repository and never reaches the network.
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "  compilation: {",
         "    targets: [",
         "      {",

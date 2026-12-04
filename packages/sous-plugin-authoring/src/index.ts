@@ -73,7 +73,7 @@ export const authoringPlugin: PluginDefinition = definePlugin({
                 flags: { ...yesFlag, directory: { hidden: true } },
                 examples: [
                     'sous repo submit --title "Add a linting recipe" --body "Adds lint rules."',
-                    "sous repo submit sous-recipes",
+                    "sous repo submit the-pantry",
                     "sous repo submit --status",
                     'sous repo submit --commit --yes --title "Fix a typo" --body "Fixes it."',
                     "sous repo submit --dry-run",
@@ -100,12 +100,12 @@ export const authoringPlugin: PluginDefinition = definePlugin({
                 positional: ["ref"],
                 flags: yesFlag,
                 examples: [
-                    "sous repo contribute sous-recipes",
+                    "sous repo contribute the-pantry",
                     "sous repo contribute workflow/task-files",
-                    "sous repo contribute sous-recipes --create-branch fix-a-typo",
-                    'sous repo contribute sous-recipes --finish --title "Fix a typo" --body "Fixes it."',
-                    "sous repo contribute sous-recipes --finish --no-submit --remove",
-                    "sous repo contribute sous-recipes --finish --dry-run",
+                    "sous repo contribute the-pantry --create-branch fix-a-typo",
+                    'sous repo contribute the-pantry --finish --title "Fix a typo" --body "Fixes it."',
+                    "sous repo contribute the-pantry --finish --no-submit --remove",
+                    "sous repo contribute the-pantry --finish --dry-run",
                 ],
             },
             agent: {

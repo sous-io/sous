@@ -109,8 +109,9 @@ function writeSetRepository(directory: string): void {
 }
 
 /**
- * Writes the smallest project sous supports, with the built-in repository
- * switched off so nothing here reaches the network.
+ * Writes the smallest project sous supports, with the official recipe
+ * repository (the-pantry) and the core subscription switched off, so nothing
+ * here needs the network.
  */
 function makeProject(directory: string): void {
   const sousDir = path.join(directory, ".sous");
@@ -137,7 +138,7 @@ function makeProject(directory: string): void {
   writeFixtureFile(path.join(sousDir, "prompts", "CLAUDE.md"), "# sets\n");
   writeFixtureFile(
     path.join(sousDir, "conf.d", "100-offline.json"),
-    JSON.stringify({ repos: { "sous-recipes": { enabled: false } } }, null, 2)
+    JSON.stringify({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }, null, 2)
   );
 }
 

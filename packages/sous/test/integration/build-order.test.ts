@@ -49,7 +49,7 @@ function writeConfig(withEdit: boolean): void {
 
   writeFixtureFile(
     path.join(projectRoot, ".sous", "sous.config.jsonc"),
-    ["{", '  "name": "Build Order",', ...edit, '  "repos": { "sous-recipes": { "enabled": false } }', "}", ""].join("\n")
+    ["{", '  "name": "Build Order",', ...edit, '  "repos": { "the-pantry": { "enabled": false } }, "subscriptions": { "core": { "enabled": false } }', "}", ""].join("\n")
   );
 }
 

@@ -23,10 +23,10 @@
  * All three lists name their targets BY LOCATION:
  *
  *     workflow/sat                                  a sibling in this repository
- *     github://sous-io/sous-recipes/workflow/sat    a recipe in another one
+ *     github://sous-io/the-pantry/workflow/sat      a recipe in another one
  *
  * Every other location form works too (an HTTPS or SSH URL, a browser URL); a
- * short name such as `sous-recipes:` is a consuming project's own label, so it
+ * short name such as `the-pantry:` is a consuming project's own label, so it
  * never appears in a published manifest. See `RefResolverService.parse` with
  * `RefSource.Manifest`.
  */

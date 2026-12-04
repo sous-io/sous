@@ -1,7 +1,8 @@
 // Puts the files the published package carries besides its bundle into this package while it is
-// packed, and takes them out again afterwards. They live at the repository root, where the docs
+// packed, and takes them out again afterwards. They live elsewhere in the repository, where the docs
 // site and the recipe tooling use them:
-//   - recipes/: the packaged core recipe, which seeds a machine's store (an offline first build);
+//   - recipes/core/: the core recipe, copied from .sous/recipes/core/ (where this repository
+//     publishes it from), which seeds a machine's store (an offline first build);
 //   - docs/markdown/*.md: the docs the core skills point agents at (`${sousRootPath}/docs/markdown`);
 //   - sous.config.schema.json: the JSON schema a sous.config.json binds to.
 //
@@ -19,7 +20,7 @@ for (const name of copied) {
 }
 
 if (process.argv[2] === "copy") {
-    cpSync(path.join(repoRoot, "recipes"), path.join(packageDir, "recipes"), { recursive: true });
+    cpSync(path.join(repoRoot, ".sous", "recipes", "core"), path.join(packageDir, "recipes", "core"), { recursive: true });
     cpSync(path.join(repoRoot, "sous.config.schema.json"), path.join(packageDir, "sous.config.schema.json"));
 
     const docs = path.join(packageDir, "docs", "markdown");

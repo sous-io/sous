@@ -138,8 +138,8 @@ export function unlinkStep(repo: string, input: RepoContributeInput): Contributi
  * A step as the command line that runs it, for a dry run and for running the parts by hand.
  *
  * ```ts
- * commandLine(startStep("sous-recipes", { ref: "sous-recipes" }));
- * // "sous repo link sous-recipes --latest --generate-branch"
+ * commandLine(startStep("the-pantry", { ref: "the-pantry" }));
+ * // "sous repo link the-pantry --latest --generate-branch"
  * ```
  */
 export function commandLine(step: ContributionStep): string {

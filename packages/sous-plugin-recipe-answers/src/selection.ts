@@ -11,7 +11,7 @@
  * sous vars ask SOUS_VAR_TASK_FILE_ROOT      the variable that name answers
  * sous vars ask task-files                   every question one recipe asks
  * sous vars ask workflow                     every question one namespace asks
- * sous vars ask sous-recipes                 every question one repository asks
+ * sous vars ask the-pantry                   every question one repository asks
  * ```
  */
 

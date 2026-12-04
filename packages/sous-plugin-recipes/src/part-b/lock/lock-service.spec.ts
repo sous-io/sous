@@ -26,7 +26,7 @@ const listener = definePlugin({
 });
 
 function config(subscriptions: JsonObject = { "workflow/alpha": {} }, repos: JsonObject = { acme: { url: URL } }): () => JsonObject {
-    return () => ({ repos: { ...repos, "sous-recipes": { enabled: false } }, subscriptions });
+    return () => ({ repos: { ...repos, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, ...subscriptions } });
 }
 
 function writeLock(lockfile: unknown): void {

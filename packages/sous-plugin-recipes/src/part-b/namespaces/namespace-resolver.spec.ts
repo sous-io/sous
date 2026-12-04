@@ -13,7 +13,7 @@ const PROJECT_FILE = path.resolve("/project/prompts/AGENTS.md");
 let refs: RefsResolver;
 
 beforeAll(async () => {
-    const { engine } = await startEngine({ root: tempDir(), home: tempDir(), data: () => ({ repos: { "sous-recipes": { enabled: false } } }) });
+    const { engine } = await startEngine({ root: tempDir(), home: tempDir(), data: () => ({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }) });
 
     refs = engine.config.services.get("refs.resolver");
 });

@@ -131,7 +131,7 @@ export function sortRecipes(recipes: Record<string, LockedRecipe>): Record<strin
  * settled (or none, when it shares the version); a holder it did not cover keeps its pin.
  *
  * ```ts
- * applyResolution(lock, resolved, { "sous-recipes": { url: "https://github.com/sous-io/sous-recipes" } });
+ * applyResolution(lock, resolved, { "the-pantry": { url: "https://github.com/sous-io/the-pantry" } });
  * ```
  *
  * @param identityOf - Works out an identity for a repository given none, from its URL.

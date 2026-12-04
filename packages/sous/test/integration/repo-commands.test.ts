@@ -699,13 +699,14 @@ describe("sous repo remove", () => {
     ]);
 
     // The project runs against the fixture repository and nothing else: the
-    // repository sous provides itself is switched off, so no test here needs a
-    // network and no fixture name can collide with a published one.
+    // official recipe repository and the core subscription are switched off, so
+    // no test here needs a network and no fixture name can collide with a
+    // published one.
     fs.mkdirSync(sousDir, { recursive: true });
     fs.writeFileSync(
       path.join(sousDir, "sous.config.json"),
       JSON.stringify(
-        { name: "repo-remove-project", repos: { "sous-recipes": { enabled: false } } },
+        { name: "repo-remove-project", repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } },
         null,
         2
       ),
@@ -858,12 +859,14 @@ describe("sous repo remove", () => {
   );
 
   /**
-   * Removing the repository sous provides itself cannot delete an entry,
+   * Removing a repository sous provides itself cannot delete an entry,
    * because the entry comes back from the installed package on every run. It
    * records the opt-out instead, in the shape a person writes by hand, and says
-   * so.
+   * so. The sous repository, which publishes core, cannot be switched off at
+   * all, so removing it is refused.
    *
-   * sous repo remove sous-recipes --yes --no-build
+   * sous repo remove the-pantry --yes --no-build
+   * sous repo remove sous --yes --no-build   // -> refused, naming 'sous subscription remove core'
    */
   it(
     "should switch the built-in repository off rather than delete it",
@@ -873,14 +876,21 @@ describe("sous repo remove", () => {
         env,
         "repo",
         "remove",
-        "sous-recipes",
+        "the-pantry",
         "--yes",
         "--no-build"
       );
       expect(result.status, result.stdout + result.stderr).toBe(0);
       expect(result.stdout).toContain("enabled: false");
 
-      expect(reposLayer(defaultsSousDir)["sous-recipes"]).toEqual({ enabled: false });
+      expect(reposLayer(defaultsSousDir)["the-pantry"]).toEqual({ enabled: false });
+
+      // The sous repository publishes core and cannot be switched off, so removing it is refused
+      // and nothing is written; the message names the way to drop core instead.
+      const refused = runSous(defaultsProject, env, "repo", "remove", "sous", "--yes", "--no-build");
+      expect(refused.status).not.toBe(0);
+      expect((refused.stdout + refused.stderr).replace(/\s+/g, " ")).toContain("sous subscription remove core");
+      expect(reposLayer(defaultsSousDir)["sous"]).toBeUndefined();
     },
     CLI_TIMEOUT
   );

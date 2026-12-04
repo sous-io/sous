@@ -72,7 +72,7 @@ export const indexDependencySchema = forwardCompatibleObject({
   range: semverRangeSchema.optional(),
   /**
    * The canonical identity of the repository publishing it
-   * (`github.com/sous-io/sous-recipes`). Omitted for a sibling, which lives in
+   * (`github.com/sous-io/the-pantry`). Omitted for a sibling, which lives in
    * this same repository.
    */
   repo: repoIdentitySchema.optional(),

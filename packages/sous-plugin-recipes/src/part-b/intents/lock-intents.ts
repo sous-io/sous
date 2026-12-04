@@ -94,7 +94,8 @@ export async function rebuildLock(input: LockRebuildInput, ctx: Context): Promis
     await lock.write(after);
     ctx.configChanged();
 
-    const subscriptions = Object.keys(ctx.config.get<Record<string, SubscriptionEntry>>("subscriptions") ?? {}).length;
+    // Switched-off subscriptions (such as `core: { enabled: false }`) resolve nothing, so they are not counted.
+    const subscriptions = Object.values(ctx.config.get<Record<string, SubscriptionEntry>>("subscriptions") ?? {}).filter((entry) => entry?.enabled !== false).length;
 
     outputs.push(sentence(`The lockfile was rebuilt from ${plural(subscriptions, "subscription")} and now pins ${plural(Object.keys(after.recipes).length, "recipe")}: ${lock.path()}.`));
 

@@ -144,6 +144,24 @@ await esbuild.build({
 Every published package shares one version, the version of `@sous-io/sous`. A package is republished
 at that version even when it did not change.
 
+## The Core Recipe
+
+The core recipe (`core/sous-skills`) teaches an agent what sous is, and every project subscribes to it at
+exactly the running sous version (S2, "The built-in entries").
+
+- Its source is in this repository, at `.sous/recipes/core/sous-skills/`, and its version is always the
+  version of `@sous-io/sous`. `pnpm version:sync`, which the release runs, writes the version there too.
+- This repository is a recipe repository, the built-in repository `sous`: `.sous/sous.repo.yaml` lists only
+  that recipe and sets `index: tags` (S17). Its own build uses the recipe live, as one of the project's
+  own recipes, and its config switches the `core` subscription off.
+- `@sous-io/sous` carries a copy at `recipes/core/sous-skills/`, copied in when the package is packed. It
+  seeds the machine-wide store, so a fresh install builds with no network.
+- Every release publishes the recipe after `@sous-io/sous` reaches npm: the release workflow's last job
+  checks out the release tag and runs `sous repo release --ci --push`, which pushes one annotated tag,
+  `core/sous-skills@<version>`, with the workflow's own token. No other repository and no deploy key is
+  involved. A version on npm whose tag is missing still resolves: the packaged copy is added to what the
+  `sous` repository publishes, marked as seeded.
+
 ## The Plugin Interface
 
 The plugin interface is its own published package, `@sous-io/sous-plugin-api`. It holds `definePlugin`,
@@ -186,6 +204,14 @@ and plugin authors may write their plugins in either language.
 1. How the published package exposes its entry points.
 
 ## Changes
+
+### 2026-12-03: The core recipe is published from this repository
+
+"The core recipe" is new. Before, the release pushed the core recipe into another repository, `sous-recipes`,
+with a deploy key. Now this repository publishes it itself, tags only, and the recipe moved from `recipes/` to
+`.sous/recipes/`. Decided by Luke: the sous repository serves `core`, with both built-in repositories trusted
+and only `core` subscribed (2026-11-20); this repository publishes it tags only, from the release workflow
+(2026-12-01, his reply "1").
 
 ### 2026-11-19: The library packages are `@sous-io/sous-lib-*`
 

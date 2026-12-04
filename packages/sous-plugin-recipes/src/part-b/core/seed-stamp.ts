@@ -12,7 +12,7 @@
  * // <store>/.sous-core-seed.json
  * {
  *     "formatVersion": 1,
- *     "key": "github.com/sous-io/sous-recipes:core/sous-skills@1.2.0",
+ *     "key": "github.com/sous-io/sous:core/sous-skills@1.2.0",
  *     "hash": "sha256-...",
  *     "fingerprint": "5c0e..."
  * }

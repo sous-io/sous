@@ -91,7 +91,7 @@ describe("a project's own recipes", () => {
 
     writeFixtureFile(
       path.join(projectRoot, ".sous", "sous.config.js"),
-      ["export const config = {", '  name: "Project Recipes Test",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n"),
+      ["export const config = {", '  name: "Project Recipes Test",', '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },', "};", ""].join("\n"),
     );
     sousOk(projectRoot, "repo", "add", repo, "--name", "fixtures", "--trust");
     sousOk(projectRoot, "subscription", "add", "tooling/linting", "--yes", "--no-build");

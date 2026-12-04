@@ -6,7 +6,7 @@
 import { jsonSchema, type ConfigKeyEntity, type JsonSchema, type SousSchema } from "@sous-io/sous-plugin-api";
 import semver from "semver";
 import { compilePatternList } from "@sous-io/sous-plugin-host";
-import { DEFAULT_PROJECT_RECIPE_PATHS, DEFAULT_STRATEGY_MEMORY_SECONDS, PROJECT_NAMESPACES_KEY, PROJECT_RECIPES_REPO, PROJECT_REPOSITORY_KEY } from "../part-b/constants.js";
+import { DEFAULT_PROJECT_RECIPE_PATHS, DEFAULT_STRATEGY_MEMORY_SECONDS, PROJECT_NAMESPACES_KEY, PROJECT_RECIPES_REPO, PROJECT_REPOSITORY_KEY, SOUS_REPO_NAME } from "../part-b/constants.js";
 import { REPO_NAME_PATTERN } from "./util.js";
 
 /** Default size cap of the store: one gibibyte. */
@@ -23,13 +23,12 @@ const repoEntry: JsonSchema = {
     description: "One trusted repository. Adding it trusts it.",
     properties: {
         url: { type: "string", description: "Where the repository lives." },
-        enabled: { type: "boolean", description: "False opts out of a repository sous provides itself." },
+        enabled: { type: "boolean", description: "False switches the repository off. An entry that only switches one off needs no URL." },
         provider: { type: "string", description: "The repository host, when the URL does not give it away." },
         alwaysPull: { type: "boolean", description: "Install a newer in-range version whenever one exists." },
         addedAt: { type: "string" },
         addedBy: { type: "string" },
     },
-    required: ["url"],
     additionalProperties: false,
 };
 
@@ -150,10 +149,24 @@ function repoIssues(repos: Record<string, unknown>): Issue[] {
         }
 
         if (!REPO_NAME_PATTERN.test(name)) {
-            issues.push({ path: [name], message: "invalid key; a repo name must be lowercase kebab-case: a letter, then letters, digits or hyphens (for example 'sous-recipes')" });
+            issues.push({ path: [name], message: "invalid key; a repo name must be lowercase kebab-case: a letter, then letters, digits or hyphens (for example 'the-pantry')" });
+        }
+
+        if (name === SOUS_REPO_NAME && objectOf(entry)?.enabled === false) {
+            issues.push({
+                path: [name, "enabled"],
+                message:
+                    "the repository 'sous' publishes the core recipe and cannot be switched off; to stop using the core recipe, write { \"subscriptions\": { \"core\": { \"enabled\": false } } } instead",
+            });
         }
 
         const url = objectOf(entry)?.url;
+
+        // A switched-off entry needs no URL: `repos: { "sous-recipes": { "enabled": false } }` stays
+        // valid after the repository it named stopped being built in.
+        if (url === undefined && objectOf(entry) !== undefined && objectOf(entry)?.enabled !== false) {
+            issues.push({ path: [name, "url"], message: "is required; a repository is added by its URL (an entry with 'enabled: false' alone needs none)" });
+        }
 
         if (typeof url === "string" && !isRepoUrl(url)) {
             issues.push({ path: [name, "url"], message: "must be a repository URL, or an absolute path to one on this machine" });

@@ -32,6 +32,7 @@ import { projectContributor } from "./project/project-contributor.js";
 import { RecipeFinder } from "./project/finder.js";
 import { projectLookup } from "./project/project-lookup.js";
 import { PartBRuntime } from "./runtime.js";
+import { moveMigration } from "./moved/migration.js";
 import { activeRecipeSchema, lockRebuildInputSchema, lockShowInputSchema, repoGcInputSchema, repoLinkInputSchema, repoUnlinkInputSchema } from "./schemas.js";
 
 export { CONTRIBUTORS, PartBRuntime };
@@ -202,6 +203,10 @@ function registerContributors(sous: Sous, runtime: PartBRuntime, seeder: CoreSee
     sous.config.contribute(fetchContributor(runtime));
     sous.config.contribute(configLayersContributor(runtime));
     sous.config.contribute(pluginsContributor());
+
+    // The move off `sous-recipes`. Added only when the migrations plugin is loaded, which gives every
+    // plugin after it `sous.migrations`.
+    (sous as { migrations?: { add(migration: typeof moveMigration): void } }).migrations?.add(moveMigration);
 }
 
 /** The intents part B adds. */
@@ -250,14 +255,14 @@ function registerIntents(sous: Sous, runtime: PartBRuntime): void {
             positional: ["repo", "path"],
             flags: { yes: { short: "y", aliases: ["force", "trust"] } },
             examples: [
-                "sous repo link ../sous-recipes",
-                "sous repo link sous-recipes",
-                "sous repo link sous-recipes ~/Projects/sous-recipes",
-                "sous repo link https://github.com/sous-io/sous-recipes",
-                "sous repo link sous-recipes --global",
-                "sous repo link sous-recipes --latest",
-                "sous repo link sous-recipes --generate-branch",
-                "sous repo link sous-recipes --branch my-change --latest",
+                "sous repo link ../the-pantry",
+                "sous repo link the-pantry",
+                "sous repo link the-pantry ~/Projects/the-pantry",
+                "sous repo link https://github.com/sous-io/the-pantry",
+                "sous repo link the-pantry --global",
+                "sous repo link the-pantry --latest",
+                "sous repo link the-pantry --generate-branch",
+                "sous repo link the-pantry --branch my-change --latest",
             ],
         },
         agent: { usage: "Use to edit a repository's recipes in a working copy. Pass yes: true to trust a repository the project does not trust yet." },
@@ -273,7 +278,7 @@ function registerIntents(sous: Sous, runtime: PartBRuntime): void {
         cli: {
             positional: ["repo"],
             flags: { yes: { short: "y", aliases: ["force", "trust"] } },
-            examples: ["sous repo unlink sous-recipes", "sous repo unlink sous-recipes --update", "sous repo unlink sous-recipes --remove", "sous repo unlink sous-recipes --global"],
+            examples: ["sous repo unlink the-pantry", "sous repo unlink the-pantry --update", "sous repo unlink the-pantry --remove", "sous repo unlink the-pantry --global"],
         },
         handle: async (input, ctx) => unlinkOutputs(ctx, await unlinkRepo(input, ctx, runtime)),
     });

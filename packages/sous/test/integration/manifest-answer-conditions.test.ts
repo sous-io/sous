@@ -106,7 +106,7 @@ describe("manifest conditions that read a recipe answer", () => {
 
     writeFixtureFile(
       path.join(projectRoot, ".sous", "sous.config.jsonc"),
-      '{\n  "name": "Manifest Answers Test Project",\n  "repos": { "sous-recipes": { "enabled": false } }\n}\n'
+      '{\n  "name": "Manifest Answers Test Project",\n  "repos": { "the-pantry": { "enabled": false } }, "subscriptions": { "core": { "enabled": false } }\n}\n'
     );
     writeFixtureFile(path.join(projectRoot, "settings.json"), '{ "keep": 1 }\n');
     writeFixtureFile(path.join(projectRoot, "handler.json"), "{}\n");

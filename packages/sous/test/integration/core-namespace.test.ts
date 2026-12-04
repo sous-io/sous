@@ -50,16 +50,9 @@ function write(filePath: string, contents: string): string {
   return filePath;
 }
 
-/** Where the cached index for the official repository lives in the test's store. */
+/** Where the cached index for the sous repository, which publishes core, lives in the test's store. */
 function cachedIndexPath(): string {
-  return path.join(
-    sousHome,
-    "cache",
-    "_indexes",
-    "github.com",
-    "sous-io",
-    "sous-recipes.json"
-  );
+  return path.join(sousHome, "cache", "_indexes", "github.com", "sous-io", "sous.json");
 }
 
 /**
@@ -135,7 +128,7 @@ describe("the core namespace with no network", () => {
       // behavior every repository gets, and it is what proves the network really
       // was unreachable rather than quietly succeeding.
       expect(result.stdout + result.stderr).toContain(
-        "could not check the repository 'sous-recipes'"
+        "could not check the repository 'sous'"
       );
     },
     CLI_TIMEOUT
@@ -155,7 +148,7 @@ describe("the core namespace with no network", () => {
         "cache",
         "github.com",
         "sous-io",
-        "sous-recipes",
+        "sous",
         "core",
         "sous-skills",
         SOUS_VERSION
@@ -199,21 +192,9 @@ describe("the core namespace with no network", () => {
    * in the file itself that sous wrote it.
    */
   it(
-    "should write a stand-in index for the official repository",
+    "should write a stand-in index for the sous repository",
     () => {
-      const index = JSON.parse(
-        fs.readFileSync(
-          path.join(
-            sousHome,
-            "cache",
-            "_indexes",
-            "github.com",
-            "sous-io",
-            "sous-recipes.json"
-          ),
-          "utf8"
-        )
-      ) as { $comment?: string; recipes: Record<string, { versions: Record<string, unknown> }> };
+      const index = JSON.parse(fs.readFileSync(cachedIndexPath(), "utf8")) as { $comment?: string; recipes: Record<string, { versions: Record<string, unknown> }> };
 
       expect(index.$comment).toContain("inside the installed package");
       expect(Object.keys(index.recipes)).toEqual(["core/sous-skills"]);
@@ -234,7 +215,7 @@ describe("the core namespace with no network", () => {
       const lock = JSON.parse(
         fs.readFileSync(path.join(sousDir, "sous.lock.json"), "utf8")
       ) as {
-        repos: Record<string, { url: string }>;
+        repos: Record<string, { url: string; identity?: string }>;
         recipes: Record<
           string,
           { repo: string; version: string; kind: string; requestedBy: string[] }
@@ -244,12 +225,35 @@ describe("the core namespace with no network", () => {
       expect(Object.keys(lock.recipes)).toEqual(["core/sous-skills"]);
 
       const locked = lock.recipes["core/sous-skills"]!;
-      expect(locked.repo).toBe("sous-recipes");
+      expect(locked.repo).toBe("sous");
       expect(locked.version).toBe(SOUS_VERSION);
       expect(locked.kind).toBe("subscribes");
       expect(locked.requestedBy).toEqual(["project"]);
 
-      expect(lock.repos["sous-recipes"]!.url).toBe("https://github.com/sous-io/sous-recipes");
+      expect(lock.repos["sous"]!.url).toBe("https://github.com/sous-io/sous");
+      expect(lock.repos["sous"]!.identity).toBe("github.com/sous-io/sous");
+      expect(Object.keys(lock.repos)).toEqual(["sous"]);
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * The two repositories sous builds in are listed: `sous`, which publishes
+   * core, and `the-pantry`, the official recipe repository. The retired
+   * `sous-recipes` is not among them.
+   *
+   * sous repo list
+   */
+  it(
+    "should list the sous repository and the-pantry, and not sous-recipes",
+    () => {
+      const result = sousOffline(projectRoot, "repo", "list");
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/\bsous\b/);
+      expect(result.stdout).toContain("github.com/sous-io/sous");
+      expect(result.stdout).toContain("the-pantry");
+      expect(result.stdout).not.toContain("sous-recipes");
     },
     CLI_TIMEOUT
   );
@@ -304,30 +308,40 @@ describe("the core namespace with no network", () => {
   );
 
   /**
-   * The way out is ordinary config. A project that switches the built-in
-   * repository off gets no core skills and no lockfile entry, and still builds.
+   * The sous repository cannot be switched off: it is where core comes from,
+   * and the one way to drop core is its subscription. A config that switches
+   * the repository off is invalid, and the message names the setting to use
+   * instead.
    *
-   * repos: { "sous-recipes": { enabled: false } }
+   * repos: { sous: { enabled: false } }
+   * // -> invalid config, saying to write { "subscriptions": { "core": { "enabled": false } } }
    */
   it(
-    "should honour the opt-out",
+    "should refuse a config that switches the sous repository off",
     () => {
-      const optedOut = path.join(tmp.path, "opted-out");
+      const optedOut = path.join(tmp.path, "sous-switched-off");
       write(
         path.join(optedOut, ".sous", "sous.config.json"),
         `${JSON.stringify(
           {
-            name: "A Project That Opted Out",
-            repos: { "sous-recipes": { enabled: false } },
+            name: "A Project That Switched The Sous Repository Off",
+            repos: { sous: { enabled: false } },
           },
           null,
           2
         )}\n`
       );
 
-      const result = sousOffline(optedOut, "build");
+      for (const args of [["build"], ["config", "get", "name"]]) {
+        const result = sousOffline(optedOut, ...args);
+        const text = (result.stdout + result.stderr).replace(/\s+/g, " ");
 
-      expect(result.status).toBe(0);
+        expect(result.status, text).not.toBe(0);
+        expect(text).toContain("repos.sous.enabled");
+        expect(text).toContain("cannot be switched off");
+        expect(text).toContain('{ "subscriptions": { "core": { "enabled": false } } }');
+      }
+
       expect(fs.existsSync(path.join(optedOut, ".sous", "sous.lock.json"))).toBe(false);
       expect(fs.existsSync(path.join(optedOut, ".claude", "skills"))).toBe(false);
     },
@@ -335,9 +349,10 @@ describe("the core namespace with no network", () => {
   );
 
   /**
-   * Opting out of the subscription alone leaves the repository in place, which
-   * is what a project wants when it means to subscribe to something else in the
-   * official repository but not to core.
+   * Opting out of the core subscription is the one way to drop core. The
+   * built-in repositories stay in place: `sous`, which cannot be switched
+   * off, and the-pantry, the official recipe repository, which a project can
+   * still subscribe from.
    *
    * subscriptions: { core: { enabled: false } }
    */
@@ -367,7 +382,7 @@ describe("the core namespace with no network", () => {
       // still be subscribed to.
       const listed = sousOffline(noCore, "repo", "list");
       expect(listed.status).toBe(0);
-      expect(listed.stdout).toContain("sous-recipes");
+      expect(listed.stdout).toContain("the-pantry");
       expect(listed.stdout).toContain("built in");
     },
     CLI_TIMEOUT
@@ -458,7 +473,8 @@ describe("the core namespace with no network", () => {
       // The repository sous provides is untouched by any of that.
       const repos = sousOffline(dropped, "repo", "list");
       expect(repos.status).toBe(0);
-      expect(repos.stdout).toContain("sous-recipes");
+      expect(repos.stdout).toContain("the-pantry");
+      expect(repos.stdout).not.toContain("sous-recipes");
       expect(repos.stdout).toContain("built in");
 
       // The listing reports the opt-out rather than hiding it.
@@ -514,13 +530,13 @@ describe("the core namespace with no network", () => {
       const oldVersion = "0.0.1";
       const published = {
         formatVersion: 1,
-        name: "sous-recipes",
+        name: "sous",
         generatedAt: "2026-01-01T00:00:00.000Z",
         generator: oldVersion,
         namespaces: { core: { description: "The skills that teach an agent about sous." } },
         recipes: {
           "core/sous-skills": {
-            path: "recipes/core/sous-skills",
+            path: ".sous/recipes/core/sous-skills",
             description: "What the repository published.",
             versions: {
               [oldVersion]: {
@@ -557,7 +573,7 @@ describe("the core namespace with no network", () => {
             "cache",
             "github.com",
             "sous-io",
-            "sous-recipes",
+            "sous",
             "core",
             "sous-skills",
             SOUS_VERSION,
@@ -614,13 +630,13 @@ describe("the core namespace with no network", () => {
         const oldVersion = "0.0.1";
         const published = {
           formatVersion: 1,
-          name: "sous-recipes",
+          name: "sous",
           generatedAt: "2026-01-01T00:00:00.000Z",
           generator: oldVersion,
           namespaces: { core: { description: "The skills that teach an agent about sous." } },
           recipes: {
             "core/sous-skills": {
-              path: "recipes/core/sous-skills",
+              path: ".sous/recipes/core/sous-skills",
               versions: {
                 [oldVersion]: {
                   hash: `sha256-${"a".repeat(64)}`,

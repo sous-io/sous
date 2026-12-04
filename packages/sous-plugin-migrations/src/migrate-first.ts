@@ -124,7 +124,7 @@ export function migrateFirst(): (event: IntentBeforeEvent, ctx: Context) => Prom
             const after = result.migrations.filter((entry) => entry.result === "not-run").length;
 
             ctx.reporter.warning(
-                `Skipped the migration "${report.description}" [sous ${report.version}] for this command: ${report.error ?? "it could not run"}. It${after === 0 ? "" : ` and the ${after === 1 ? "migration" : `${after} migrations`} after it`} will be tried again by the next command.`,
+                `Skipped the migration "${report.description}" [sous ${report.version}] for this command: ${sentence(report.error ?? "it could not run")} It${after === 0 ? "" : ` and the ${after === 1 ? "migration" : `${after} migrations`} after it`} will be tried again by the next command.`,
             );
         }
 

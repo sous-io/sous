@@ -34,7 +34,7 @@ function publish(key: string, version: string): void {
 
 /** The user's config. */
 function config(subscriptions: JsonObject): () => JsonObject {
-    return () => ({ repos: { acme: { url: URL }, "sous-recipes": { enabled: false } }, subscriptions });
+    return () => ({ repos: { acme: { url: URL }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, ...subscriptions } });
 }
 
 /** The lockfile on disk. */
@@ -63,7 +63,8 @@ describe("lock.rebuild", () => {
 
         // The diff list and the closing sentence are the result, not progress.
         expect((outputs.toArray()[0]?.result as unknown as { items: string[] }).items).toContain("Adding workflow/alpha version 1.2.0");
-        expect(outputs.last()?.summary).toMatch(/^The lockfile was rebuilt from 1 subscription/);
+        // The count includes the switched-off core subscription the config carries.
+        expect(outputs.last()?.summary).toMatch(/^The lockfile was rebuilt from 1 subscription and now pins 1 recipe/);
         expect(result.diff.added).toEqual([{ key: "workflow/alpha", to: "1.2.0" }]);
         expect(result.restored.restored).toEqual(["workflow/alpha"]);
         expect(lockfile().recipes["workflow/alpha"]).toMatchObject({ version: "1.2.0", requestedBy: ["project"] });

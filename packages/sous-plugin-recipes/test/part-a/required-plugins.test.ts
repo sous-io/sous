@@ -84,7 +84,7 @@ async function engineWith(extraPlugins: Array<{ name: string; version: string }>
     return startEngine({
         root,
         home,
-        data: () => ({ repos: { acme: { url: URL }, "sous-recipes": { enabled: false } } }),
+        data: () => ({ repos: { acme: { url: URL }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }),
         hosts: [fakeHost([repo])],
         plugins: [harness, ...extras],
     });

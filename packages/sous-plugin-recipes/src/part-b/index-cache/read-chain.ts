@@ -202,8 +202,8 @@ export function formatReadFailure(failure: IndexReadFailure): string {
  * line to give it.
  *
  * ```ts
- * readFailureSentence({ repo: "github.com/sous-io/sous-recipes", attempts: [{ strategy: "git", reason: "Could not resolve host: github.com" }], fixes: [] });
- * // -> "Sous could not read github.com/sous-io/sous-recipes (git: Could not resolve host: github.com)."
+ * readFailureSentence({ repo: "github.com/sous-io/the-pantry", attempts: [{ strategy: "git", reason: "Could not resolve host: github.com" }], fixes: [] });
+ * // -> "Sous could not read github.com/sous-io/the-pantry (git: Could not resolve host: github.com)."
  * ```
  */
 export function readFailureSentence(failure: IndexReadFailure): string {

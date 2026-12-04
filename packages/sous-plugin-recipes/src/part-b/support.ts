@@ -65,7 +65,7 @@ export function splitStoredKey(key: string): { namespace: string; name: string }
     return slash === -1 ? { namespace: key, name: "" } : { namespace: key.slice(0, slash), name: key.slice(slash + 1) };
 }
 
-/** The segments of a repository identity, as directories: `github.com/sous-io/sous-recipes` gives three. */
+/** The segments of a repository identity, as directories: `github.com/sous-io/the-pantry` gives three. */
 export function identitySegments(identity: string): string[] {
     return identity.split("/").filter((segment) => segment.length > 0 && segment !== "." && segment !== "..");
 }

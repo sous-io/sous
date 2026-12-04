@@ -100,7 +100,7 @@ beforeAll(async () => {
 
   writeFixtureFile(
     path.join(project, ".sous", "sous.config.js"),
-    ["export const config = {", '  name: "Checks First Project",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n")
+    ["export const config = {", '  name: "Checks First Project",', '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },', "};", ""].join("\n")
   );
   const added = sous("repo", "add", repo, "--name", "fixtures", "--trust");
   expect(added.status, added.output).toBe(0);

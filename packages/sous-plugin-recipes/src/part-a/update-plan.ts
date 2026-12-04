@@ -82,8 +82,8 @@ export function isEmptyUpdate(plan: Pick<RecipeUpdatePlan, "diff" | "missingRepo
  * every pin is the newest, since the pins from that repository were not checked (#204 bug 33).
  *
  * ```ts
- * emptyUpdateHeadline({ scope: { kind: "all" }, unreachable: [{ repo: "sous-recipes", ... }], checked: [] });
- * // -> "Sous could not check for updates: it could not read the index of 'sous-recipes'."
+ * emptyUpdateHeadline({ scope: { kind: "all" }, unreachable: [{ repo: "the-pantry", ... }], checked: [] });
+ * // -> "Sous could not check for updates: it could not read the index of 'the-pantry'."
  * ```
  */
 export function emptyUpdateHeadline(plan: Pick<RecipeUpdatePlan, "scope" | "unreachable" | "checked">): string {

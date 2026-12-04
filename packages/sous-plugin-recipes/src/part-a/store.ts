@@ -208,7 +208,7 @@ export class RecipeStore implements RecipesStore {
 
         if (identity.length < 2) {
             throw new ConfigError(`Invalid store key: '${key.identity}' is not a repository identity.`, {
-                details: ["An identity is the repository's host followed by its path, as in 'github.com/sous-io/sous-recipes'."],
+                details: ["An identity is the repository's host followed by its path, as in 'github.com/sous-io/the-pantry'."],
             });
         }
 

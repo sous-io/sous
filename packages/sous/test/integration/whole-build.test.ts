@@ -190,7 +190,7 @@ beforeAll(async () => {
     [
       "export const config = {",
       '  name: "Whole Build Project",',
-      '  repos: { "sous-recipes": { enabled: false } },',
+      '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
       "  _vars: { projectRoot: \"${sousDir}/..\" },",
       "  compilation: {",
       "    targets: [",
@@ -380,7 +380,7 @@ describe("a compile error fails the build", () => {
       path.join(brokenRoot, ".sous", "sous.config.js"),
       [
         "export const config = {",
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "  _vars: { projectRoot: \"${sousDir}/..\" },",
         "  compilation: {",
         "    targets: [",

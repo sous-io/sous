@@ -14,9 +14,9 @@ const HASH = `sha256-${"a".repeat(64)}`;
 function validManifest() {
   return {
     formatVersion: 1,
-    name: "sous-recipes",
+    name: "the-pantry",
     description: "The official sous recipe repository.",
-    contribute: "https://github.com/sous-io/sous-recipes/blob/main/CONTRIBUTING.md",
+    contribute: "https://github.com/sous-io/the-pantry/blob/main/CONTRIBUTING.md",
     namespaces: {
       core: { description: "Skills that teach agents about sous itself." },
       workflow: {},
@@ -93,7 +93,7 @@ describe("parseRepoManifest()", () => {
     const manifest = { ...validManifest(), "x-team": { owner: "platform" } };
     const parsed = parseRepoManifest(manifest, SOURCE);
     expect(parsed).not.toHaveProperty("x-team");
-    expect(parsed.name).toBe("sous-recipes");
+    expect(parsed.name).toBe("the-pantry");
   });
 
   /**

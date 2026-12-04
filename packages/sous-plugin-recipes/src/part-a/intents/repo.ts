@@ -29,6 +29,7 @@ import type {
 } from "../../types.js";
 import { latestVersion, publishedNamespaceRef, publishedRecipeRef, recommendationListings, splitRecipeKey } from "../catalog.js";
 import { identityOf, loadCatalog, readUpstream } from "../catalog-context.js";
+import { SOUS_REPO_NAME } from "../../part-b/constants.js";
 import { isBuiltInEntry, USER_ADDED_BY } from "../defaults.js";
 import { buildFollowUp } from "../followups.js";
 import { keysHeldBySubscription, stayedAfter } from "../lock-holds.js";
@@ -264,6 +265,13 @@ export async function removeRepo(input: RepoRemoveInput, ctx: Context): Promise<
     const managedRepos = await managedEntries(ctx.services.get("confd.managed"), REPOS_LAYER, "repos");
     const builtIn = !Object.hasOwn(managedRepos, name) && isBuiltInEntry(entry);
 
+    // Switching the sous repository off would make the config invalid (`config-keys.ts`); dropping core is the way out.
+    if (builtIn && name === SOUS_REPO_NAME) {
+        throw new SousError(`The repository '${SOUS_REPO_NAME}' publishes the core recipe, so it cannot be removed or switched off.`, {
+            details: ["To stop using the core recipe, run 'sous subscription remove core', which records { \"subscriptions\": { \"core\": { \"enabled\": false } } }."],
+        });
+    }
+
     if (!Object.hasOwn(managedRepos, name) && !builtIn) {
         throw new SousError(`The repository '${name}' is written in one of this project's own config files, not in the file sous manages.`, {
             details: ["Remove its entry from the 'repos' block of that file; sous never deletes what you wrote."],
@@ -409,6 +417,11 @@ export async function listRepos(input: RepoListInput, ctx: Context): Promise<Rep
     const listings: RepoListing[] = [];
 
     for (const [name, entry] of Object.entries(configuredRepos(ctx.config))) {
+        // An entry that only switches off a repository sous no longer provides names no repository.
+        if (typeof entry.url !== "string") {
+            continue;
+        }
+
         const enabled = entry.enabled !== false;
         let problem: string | undefined;
         let cached = cachedOrNothing(cache, name);

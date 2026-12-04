@@ -90,20 +90,26 @@ config (`sous.config.*`, `conf.d/` layers), defining or debugging config variabl
 diagnosing a ConfigError.
 
 YOU MUST load `about-sous-repos` when working inside a recipe repository (one with a
-`sous.repo.yaml` at its root), and `about-sous-recipes` when creating or changing a recipe.
+`sous.repo.yaml` at its root or in `.sous/`), and `about-sous-recipes` when creating or changing a recipe.
 
 ## Sous's Shared Recipes
 
 The `about-sous`, `about-sous-configuration`, `about-agent-skills` and
-`about-liquid-templates` skills you are reading come from the `core/sous-skills` recipe,
-published by the official sous recipe repository (https://github.com/sous-io/sous-recipes).
-A copy of that recipe also ships inside the installed sous package, where it seeds the
-machine-wide store so a fresh, offline install still has these skills.
+`about-liquid-templates` skills you are reading come from the `core/sous-skills` recipe, which
+the sous repository (https://github.com/sous-io/sous) publishes itself, as the built-in
+repository `sous`. Every project trusts it and subscribes to `core`; it cannot be switched off,
+and `subscriptions: { core: { enabled: false } }` is the only way to drop `core`. A copy of the
+recipe also ships inside the installed sous package, where it seeds the machine-wide store so a
+fresh, offline install still has these skills.
 
-Their source is in the sous repository (https://github.com/sous-io/sous), under
-`recipes/core/sous-skills/`; the copy in the recipe repository is written by each sous
-release and takes no proposals. Never edit a compiled copy of them inside a consuming
-project; that copy is build output and is overwritten on the next sous run.
+Their source is in that repository, under `.sous/recipes/core/sous-skills/`. Never edit a
+compiled copy of them inside a consuming project; that copy is build output and is overwritten
+on the next sous run.
+
+Every other shared recipe sous offers comes from the official recipe repository, `the-pantry`
+(https://github.com/sous-io/the-pantry), which every project also trusts; nothing in it is
+subscribed until the project subscribes to it, and `repos: { "the-pantry": { enabled: false } }`
+switches it off.
 
 ## Trust and Activation
 
@@ -164,6 +170,6 @@ far.
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `recipes/core/sous-skills/`.
+change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
 
 - Source Path: {{ sousTemplatePath }}

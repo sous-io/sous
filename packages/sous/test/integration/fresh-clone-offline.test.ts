@@ -48,7 +48,7 @@ beforeAll(async () => {
   ]);
   writeFixtureFile(
     path.join(projectRoot, ".sous", "sous.config.js"),
-    ["export const config = {", '  name: "Fresh Clone Project",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n")
+    ["export const config = {", '  name: "Fresh Clone Project",', '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },', "};", ""].join("\n")
   );
 
   for (const args of [["repo", "add", repo, "--name", "fixtures", "--trust"], ["subscription", "add", "lib/one", "--yes"]]) {

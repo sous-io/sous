@@ -60,7 +60,7 @@ describe("config validation errors name the file that set the value", () => {
     () => {
       write(
         path.join(projectRoot, ".sous", "sous.config.js"),
-        'export const config = { repos: { "sous-recipes": { enabled: false } }, recipes: { skills: { outputs: "skills" } } };\n'
+        'export const config = { repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } }, recipes: { skills: { outputs: "skills" } } };\n'
       );
 
       const result = sous("config", "show");
@@ -81,7 +81,7 @@ describe("config validation errors name the file that set the value", () => {
   it(
     "should name the conf.d file",
     () => {
-      write(path.join(projectRoot, ".sous", "sous.config.js"), 'export const config = { repos: { "sous-recipes": { enabled: false } } };\n');
+      write(path.join(projectRoot, ".sous", "sous.config.js"), 'export const config = { repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } };\n');
       write(path.join(projectRoot, ".sous", "conf.d", "610-mine.json"), '{ "recipes": { "skills": { "outputs": "skills" } } }\n');
 
       const result = sous("config", "show");

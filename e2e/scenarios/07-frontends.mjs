@@ -51,7 +51,7 @@ export default {
 
     await t.step("the MCP tool result carries structured content with the built config", () => {
       assert.ok(mcp?.structured, `no structuredContent; text was: ${mcp?.text}`);
-      assert.ok(JSON.stringify(mcp.structured).includes("sous-recipes"));
+      assert.ok(JSON.stringify(mcp.structured).includes("the-pantry"));
     });
 
     await t.step("an MCP tool that fails reports isError instead of crashing the server", () => {

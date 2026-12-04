@@ -127,7 +127,7 @@ function makeProject(projectRoot: string, repo: string): void {
       '  name: "Update Test Project",',
       // The official repository is switched off, so the whole file runs against
       // the local fixture and nothing else.
-      '  repos: { "sous-recipes": { enabled: false } },',
+      '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
       "};",
       "",
     ].join("\n")
@@ -289,10 +289,12 @@ describe("sous subscription update", () => {
 
   /**
    * With nothing left to move, the run says so and asks nothing, so it
-   * succeeds even with no terminal and no `--yes`.
+   * succeeds even with no terminal and no `--yes`. The sous repository is
+   * always trusted and this test machine is offline, so the run says it could
+   * not read that one.
    *
    * sous subscription update
-   * // -> "Nothing to update"
+   * // -> "No updates found in the repositories sous could read. It could not read the index of 'sous', ..."
    */
   it(
     "should ask nothing when there is nothing to update",
@@ -300,7 +302,7 @@ describe("sous subscription update", () => {
       const result = sous(projectRoot, "subscription", "update");
 
       expect(result.status, result.output).toBe(0);
-      expect(result.output).toContain("Nothing to update");
+      expect(flat(result.output)).toContain("No updates found in the repositories sous could read. It could not read the index of 'sous'");
     },
     CLI_TIMEOUT
   );
@@ -316,7 +318,7 @@ describe("sous subscription update", () => {
       const result = sous(projectRoot, "subscriptions", "update", "workflow");
 
       expect(result.status, result.output).toBe(0);
-      expect(result.output).toContain("Nothing to update");
+      expect(flat(result.output)).toContain("No updates found in the repositories sous could read. It could not read the index of 'sous'");
     },
     CLI_TIMEOUT
   );
@@ -752,7 +754,7 @@ describe("recommended recipes", () => {
 
     writeFixtureFile(
       path.join(projectRoot, ".sous", "sous.config.js"),
-      ['export const config = {', '  name: "Recommendation Test Project",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n")
+      ['export const config = {', '  name: "Recommendation Test Project",', '  repos: { "the-pantry": { enabled: false } },', '  subscriptions: { core: { enabled: false } },', "};", ""].join("\n")
     );
     sousOk(projectRoot, "repo", "add", repo, "--name", "fixtures", "--trust");
     return projectRoot;
@@ -883,3 +885,7 @@ describe("recommended recipes", () => {
     CLI_TIMEOUT
   );
 });
+/** The output with every run of whitespace made one space, so a wrapped line reads whole. */
+function flat(output: string): string {
+  return output.replace(/\s+/g, " ");
+}

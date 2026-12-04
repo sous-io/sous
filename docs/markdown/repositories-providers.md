@@ -46,9 +46,9 @@ When you name a repository, sous tries each provider in turn (`github`, then `gi
 Three spellings of a hosted URL are all understood, because all three are what people paste:
 
 ```text
-https://github.com/sous-io/sous-recipes
-git@github.com:sous-io/sous-recipes.git
-ssh://git@github.com/sous-io/sous-recipes
+https://github.com/sous-io/the-pantry
+git@github.com:sous-io/the-pantry.git
+ssh://git@github.com/sous-io/the-pantry
 ```
 
 A trailing slash and a trailing `.git` are dropped before anything else happens, and the scheme
@@ -76,7 +76,7 @@ A named provider is honored for any host nobody recognizes. It is refused only w
 **different** provider plainly owns the URL, because that is a contradiction rather than a hint:
 
 ```text
-Error: The gitlab provider does not handle https://github.com/sous-io/sous-recipes; that is a
+Error: The gitlab provider does not handle https://github.com/sous-io/the-pantry; that is a
   github URL, which the github provider handles.
   Drop '--provider' and let sous work it out, or name 'github'.
 ```
@@ -94,10 +94,11 @@ Error: Sous does not recognize the host in the repository URL
 `sous repo list` shows which provider each trusted repository resolved to:
 
 ```text
-Repository    Provider  Origin    Linked      Recipes  URL
-------------  --------  --------  ------  -----------  ---------------------------------------
-qa-recipes    local     user      no                0  /home/me/Projects/qa-recipes
-sous-recipes  github    built in  no      not fetched  https://github.com/sous-io/sous-recipes
+Repository  Provider  Origin    Linked      Recipes  URL
+----------  --------  --------  ------  -----------  ---------------------------------------
+qa-recipes  local     user      no                0  /home/me/Projects/qa-recipes
+sous        github    built in  no      not fetched  https://github.com/sous-io/sous
+the-pantry  github    built in  no      not fetched  https://github.com/sous-io/the-pantry
 ```
 
 ## Repository identity
@@ -106,7 +107,7 @@ Canonicalizing a URL produces the repository's **identity**, `<host>/<owner path
 lowercased and with any `.git` suffix gone:
 
 ```text
-github.com/sous-io/sous-recipes
+github.com/sous-io/the-pantry
 gitlab.example.com/group/subgroup/project
 localhost/home/me/projects/my-recipes
 ```
@@ -117,13 +118,13 @@ every machine-wide thing keys by:
 
 | Keyed by identity | Looks like |
 |---|---|
-| the store entry | `~/.sous/cache/github.com/sous-io/sous-recipes/<namespace>/<recipe>/<version>/` |
-| the cached index | `~/.sous/cache/_indexes/github.com/sous-io/sous-recipes.json` |
-| the index sidecar | `~/.sous/cache/_indexes/github.com/sous-io/sous-recipes.meta.json` |
-| the tags of a repository that publishes through them | `~/.sous/cache/_tags/github.com/sous-io/sous-recipes.git` and `.json` |
-| the lockfile's `identity` field | `github.com/sous-io/sous-recipes` |
+| the store entry | `~/.sous/cache/github.com/sous-io/the-pantry/<namespace>/<recipe>/<version>/` |
+| the cached index | `~/.sous/cache/_indexes/github.com/sous-io/the-pantry.json` |
+| the index sidecar | `~/.sous/cache/_indexes/github.com/sous-io/the-pantry.meta.json` |
+| the tags of a repository that publishes through them | `~/.sous/cache/_tags/github.com/sous-io/the-pantry.git` and `.json` |
+| the lockfile's `identity` field | `github.com/sous-io/the-pantry` |
 
-A repository's **short name** (`sous-recipes`) is something your project chose, and it keys
+A repository's **short name** (`the-pantry`) is something your project chose, and it keys
 nothing shared: two projects may call one repository different things, and two may use one name
 for different repositories. Keying by identity is what lets them share one cached copy without
 colliding. See [The store on disk](repositories-file-formats.md#the-store-on-disk).
@@ -135,7 +136,7 @@ the `local` provider the HTTPS slot carries the absolute directory, because that
 when a recipe is fetched.
 
 ?> A published manifest names a dependency in another repository by location, such as a locator
-whose scheme is the provider's identifier: `github://sous-io/sous-recipes/workflow/sat@^1.1`. A
+whose scheme is the provider's identifier: `github://sous-io/the-pantry/workflow/sat@^1.1`. A
 first segment containing a dot is read as the host, so `gitlab://gitlab.example.com/group/project/-/ns/recipe`
 addresses a self-hosted instance; without one, the provider's public host is assumed. Where a
 repository path ends, and what a browser URL's path looks like, is each provider's own rule, so a URL
@@ -301,7 +302,7 @@ anything is written and prints the repository's own contribution route instead:
 ```text
 Error: The 'local' provider cannot propose a change on your behalf.
   This repository asks that changes be sent this way:
-    https://github.com/sous-io/sous-recipes/blob/main/CONTRIBUTING.md
+    https://github.com/sous-io/the-pantry/blob/main/CONTRIBUTING.md
 ```
 
 That second line is the `contribute` field from the repository's `sous.repo.yaml`; sous prints it

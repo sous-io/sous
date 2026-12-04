@@ -253,7 +253,7 @@ describe("the repositories consumer surface", () => {
         // no network, and no chance of a fixture recipe name colliding with a
         // real published one. The offline defaults are covered on their own in
         // core-namespace.test.ts.
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "  compilation: {",
         "    targets: [",
         "      {",

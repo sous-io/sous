@@ -453,7 +453,8 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none, in any tree it is handed (a working tree, or a commit in the git object store); used for the project's own recipes, linked checkouts, and a repository's `recipes` list wherever `recipes.published` reads one | `recipes.finder` | service, singleton |
 | The machine-wide recipe store | `recipes.store` | service, singleton |
 | Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, and making sure a pinned recipe version is in the store | `recipes.index-cache` | service, singleton |
-| The core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
+| The built-in repositories `sous` and `the-pantry` and the `core` subscription (S2, "The built-in entries"), the core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
+| Moving a project off `sous-recipes`, which is no longer built in (S11), and reading a lockfile the move has not rewritten yet as before | `recipes/move-off-sous-recipes` | migration; its table of moved repositories is also read by `recipes.fetch` and `recipes.lock` |
 | Recipe config layers, filtered to the keys a recipe may set | `recipes.config-layers` | contributor |
 | Loading the plugins recipes ship (one bundled file each; types copied to `.sous/types/`) | `recipes.plugins` | contributor |
 | Links: the project and machine-wide links maps; editable checkouts | `repo.link`, `repo.unlink` | intents; `recipes.links` service |
@@ -1073,6 +1074,11 @@ working tree and at a tag alike. `repo.release` writes the published data embedd
 nowhere (`index: tags`), creates the repository manifest and lists private dependencies when asked, and
 writes first versions and namespace files; `repo.submit` checks the published data in the form the
 manifest chose. No owner changes. From gh-207 ("The sous repository publishes its own recipes, and any project can easily be a recipe repository").
+
+### 2026-12-03: Two built-in repositories, and the move off `sous-recipes`
+
+`recipes.core` adds the repositories `sous` and `the-pantry` in place of `sous-recipes`, and a row is added
+for the migration that moves a project off `sous-recipes` (S2, S11, S17). Decided by Luke.
 
 ### 2026-12-03: The project's own recipes
 

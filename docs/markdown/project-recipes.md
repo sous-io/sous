@@ -132,7 +132,7 @@ published recipe into `.sous/recipes/` to change it. The project recipe is used.
 keeps its pin in the lockfile but is not built, and every build says so:
 
 ```text
-Skipped the subscribed sous-recipes:tooling/linting: this project's own recipe project:tooling/linting is used instead.
+Skipped the subscribed the-pantry:tooling/linting: this project's own recipe project:tooling/linting is used instead.
 ```
 
 Delete the project recipe, or leave it out with `projectRecipes.exclude`, and the next build uses
@@ -154,7 +154,7 @@ subscribes:
 ```
 
 ```json
-"workflow/task-files": { "kind": "subscribes", "repo": "sous-recipes", "version": "1.0.2",
+"workflow/task-files": { "kind": "subscribes", "repo": "the-pantry", "version": "1.0.2",
   "requestedBy": ["tooling/review-helpers"], "hash": "sha256-..." }
 ```
 

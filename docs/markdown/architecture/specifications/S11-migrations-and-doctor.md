@@ -264,6 +264,37 @@ an error naming both.
 
 ## Changes
 
+### 2026-12-03: The move off `sous-recipes`
+
+`sous-plugin-recipes` adds `recipes/move-off-sous-recipes` at version `1.3.0`. `sous-recipes` is no longer
+built in: `core/sous-skills` is published by the `sous` repository, and every other recipe by `the-pantry`, a
+new repository holding a copy of each under the same key at one patch above its last `sous-recipes` version
+(1.4.2 becomes 1.4.3), and no older version (S2, "The built-in entries"; S17). The migration:
+
+1. In the lockfile, pins each recipe pinned from `sous-recipes` again from `the-pantry`, under the same key, at
+   the newest version `the-pantry` publishes, with its hash; drops each pin's per-holder `pins`; and drops the
+   `core/sous-skills` entry, which the next build pins from `sous` at the running version.
+2. In every config file written as data (the main `sous.config.*` and the `conf.d` files, patch files left
+   out), edited surgically:
+   - keeps `repos.sous-recipes.enabled: false` and adds `repos.the-pantry.enabled: false` beside it;
+   - removes `repos.sous.enabled: false`, which the `repos` key now refuses;
+   - rewrites a `varMappings` target `sous-recipes:<ns>/<recipe>/<var>` to `the-pantry:` (`sous:` for
+     `core/sous-skills`);
+   - raises a subscription to a moved recipe whose range allows no version `the-pantry` publishes (an exact
+     pin, `1.2.0`) to the new version (`1.2.1`); a range that still allows one (`^1.2.0`) is left alone. A
+     subscription key never carries a repository prefix, so nothing else changes there.
+3. Reads `the-pantry` once, from `repos.the-pantry.url` when the config sets one, else its home; offline it
+   fails, saying it needs the repository once. A project with nothing from `sous-recipes` reads nothing, and
+   running it again changes nothing.
+
+Until it runs, a lockfile still pinned to `sous-recipes` keeps resolving: the old repository stays trusted for
+those pins unless the config names it, and the old `core/sous-skills` pin is not used. Luke's ruling on
+subscriptions:
+
+> "We basically just re-point all `sous-recipes` subscriptions to `the-pantry`"
+>
+>   -- **Luke Chavers** in an agent session (2026-12-03); offered the exact-pin rule, he replied "do it"
+
 ### 2026-12-03: Every command runs the waiting migrations first
 
 Luke's ruling (quoted under "When they run") replaces the one-line notice every other command printed: a

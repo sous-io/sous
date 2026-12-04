@@ -31,8 +31,8 @@ let calls: FakeHostCalls;
 /** The config the user's files would give. */
 function userConfig(extra: JsonObject = {}): () => JsonObject {
     return () => ({
-        repos: { acme: { url: URL }, "sous-recipes": { enabled: false } },
-        subscriptions: { "workflow/alpha": {} },
+        repos: { acme: { url: URL }, "the-pantry": { enabled: false } },
+        subscriptions: { core: { enabled: false }, "workflow/alpha": {} },
         ...extra,
     });
 }
@@ -125,7 +125,7 @@ describe("recipes.fetch", () => {
         );
         repo.offline = "network unreachable";
 
-        const data = userConfig({ subscriptions: Object.fromEntries(keys.map((key) => [key, {}])) });
+        const data = userConfig({ subscriptions: { core: { enabled: false }, ...Object.fromEntries(keys.map((key) => [key, {}])) } });
         const error = await startEngine({ root, home, data, hosts: [fakeHost([repo], calls)] }).then(
             () => expect.unreachable() as never,
             (caught: Error & { details?: string[] }) => caught,
@@ -155,7 +155,7 @@ describe("recipes.fetch", () => {
         const { engine } = await startEngine({
             root,
             home,
-            data: () => ({ repos: { acme: { url: URL }, "sous-recipes": { enabled: false } }, subscriptions: { "workflow/alpha": { enabled: false } } }),
+            data: () => ({ repos: { acme: { url: URL }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, "workflow/alpha": { enabled: false } } }),
             hosts: [fakeHost([repo], calls)],
         });
 
@@ -168,7 +168,7 @@ describe("recipes.fetch", () => {
         const { engine } = await startEngine({
             root,
             home,
-            data: () => ({ repos: { acme: { url: URL, enabled: false }, "sous-recipes": { enabled: false } }, subscriptions: { "workflow/alpha": {} } }),
+            data: () => ({ repos: { acme: { url: URL, enabled: false }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, "workflow/alpha": {} } }),
             hosts: [fakeHost([repo], calls)],
         });
 
@@ -371,7 +371,7 @@ describe("recipes.plugins", () => {
         const { engine } = await startEngine({
             root,
             home,
-            data: () => ({ repos: { acme: { url: URL }, "sous-recipes": { enabled: false } }, subscriptions: { "workflow/alpha": { enabled: false } } }),
+            data: () => ({ repos: { acme: { url: URL }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, "workflow/alpha": { enabled: false } } }),
             hosts: [fakeHost([repo], calls)],
         });
 
@@ -399,7 +399,7 @@ describe("recipes.core", () => {
         const { reporter } = await startEngine({ root, home, data: () => ({ repos: { acme: { url: URL } } }), hosts: [fakeHost([repo], calls)], plugins: [packaged] });
 
         expect(reporter.at("warning").join("\n")).not.toMatch(/core recipe was not seeded|host\.directories/);
-        expect(fs.existsSync(path.join(home, "cache", "github.com", "sous-io", "sous-recipes", "core", "sous-skills", "9.9.9", ".sous.entry.json"))).toBe(true);
+        expect(fs.existsSync(path.join(home, "cache", "github.com", "sous-io", "sous", "core", "sous-skills", "9.9.9", ".sous.entry.json"))).toBe(true);
         expect(fs.existsSync(path.join(home, "cache", "README.md"))).toBe(true);
     });
 });

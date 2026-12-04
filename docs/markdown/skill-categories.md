@@ -34,10 +34,11 @@ vocabulary, on its own, before anything is filed.
 
 ## Categories as namespaces
 
-The official repository, [`sous-io/sous-recipes`](https://github.com/sous-io/sous-recipes), uses
-this list directly: a namespace in that repository is a category from the table above, plus one
-extra namespace, `core`, which holds the recipes that teach an agent about sous itself. `core` is
-not a skill category. It is a distribution concern, and it exists because those recipes are
+The official recipe repository, [`sous-io/the-pantry`](https://github.com/sous-io/the-pantry), uses
+this list directly: a namespace in that repository is a category from the table above. The sous
+repository, [`sous-io/sous`](https://github.com/sous-io/sous), publishes one extra namespace, `core`,
+which holds the recipes that teach an agent about sous itself. `core` is not a skill category. It is
+a distribution concern, and it exists because those recipes are
 auto-subscribed in every project rather than chosen from a catalog.
 
 Your own repository is under no obligation to use these names. Namespaces are just names, and a

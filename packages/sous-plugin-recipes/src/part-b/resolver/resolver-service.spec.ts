@@ -30,7 +30,7 @@ async function resolver(subscriptions: JsonObject) {
     const { engine } = await startEngine({
         root,
         home,
-        data: () => ({ repos: { acme: { url: URL }, "sous-recipes": { enabled: false } }, subscriptions }),
+        data: () => ({ repos: { acme: { url: URL }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, ...subscriptions } }),
         hosts: [fakeHost([repo])],
     });
 
@@ -83,7 +83,7 @@ describe("ResolverService: a ref missing from a cached index (#133)", () => {
         const { engine } = await startEngine({
             root,
             home,
-            data: () => ({ repos: { acme: { url: URL }, "sous-recipes": { enabled: false } }, subscriptions: { "workflow/alpha": {} } }),
+            data: () => ({ repos: { acme: { url: URL }, "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false }, "workflow/alpha": {} } }),
             hosts: [fakeHost([repo], calls)],
         });
         const service = engine.config.services.get("recipes.resolver") as ResolverService;

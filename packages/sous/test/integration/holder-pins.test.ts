@@ -162,7 +162,7 @@ beforeAll(async () => {
 
   writeFixtureFile(
     path.join(projectRoot, ".sous", "sous.config.js"),
-    ["export const config = {", '  name: "Holder Pins Project",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n")
+    ["export const config = {", '  name: "Holder Pins Project",', '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },', "};", ""].join("\n")
   );
   sousOk(projectRoot, "repo", "add", repo, "--name", "fixtures", "--trust");
   sousOk(projectRoot, "subscription", "add", "lib/one", "--yes", "--no-build");

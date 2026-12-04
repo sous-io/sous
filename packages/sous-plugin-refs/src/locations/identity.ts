@@ -2,11 +2,11 @@
  * Canonical repository identity: what the machine-wide store, the index cache and the lockfile key
  * a repository by.
  *
- * A repository's short name (`sous-recipes`) is a consumer's label. Two projects may call the same
+ * A repository's short name (`the-pantry`) is a consumer's label. Two projects may call the same
  * repository different things, so a short name never keys anything shared between projects. The
  * identity can: it comes from where the repository lives, so every project on a machine agrees.
  *
- *     github.com/sous-io/sous-recipes
+ *     github.com/sous-io/the-pantry
  *     gitlab.example.com/group/subgroup/project
  *     localhost/home/me/Projects/my-recipes
  *
@@ -22,8 +22,8 @@ const SHORT_NAME = /^[a-z][a-z0-9-]*$/;
  * The canonical identity of a repository.
  *
  * ```ts
- * repositoryIdentity({ host: "GitHub.com", owner: "sous-io", name: "sous-recipes", ... });
- * // -> "github.com/sous-io/sous-recipes"
+ * repositoryIdentity({ host: "GitHub.com", owner: "sous-io", name: "the-pantry", ... });
+ * // -> "github.com/sous-io/the-pantry"
  * ```
  */
 export function repositoryIdentity(canonical: Pick<CanonicalRepository, "host" | "owner" | "name">): string {
@@ -52,7 +52,7 @@ export function identitySegments(identity: string): string[] {
  * locator, say) before the person has chosen a name for it.
  *
  * ```ts
- * shortNameFromIdentity("github.com/sous-io/sous-recipes"); // -> "sous-recipes"
+ * shortNameFromIdentity("github.com/sous-io/the-pantry"); // -> "the-pantry"
  * ```
  */
 export function shortNameFromIdentity(identity: string): string {

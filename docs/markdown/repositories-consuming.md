@@ -11,15 +11,15 @@ decision covers is [Trust](repositories.md#trust). Only what the repository publ
 ([How a project reads a repository](repositories-file-formats.md#how-a-project-reads-a-repository)):
 
 ```term
-$ sous repo add https://github.com/sous-io/sous-recipes
+$ sous repo add https://github.com/sous-io/the-pantry
 // the trust question, then a small download
 ▶ Adding a repository:
-    Repository: sous-recipes
-    Location  : https://github.com/sous-io/sous-recipes
+    Repository: the-pantry
+    Location  : https://github.com/sous-io/the-pantry
     Provider  : github
     Namespaces: communication, core, tool-usage, workflow
     Recipes   : 6
-  This project now trusts 'sous-recipes'. Nothing from it has been installed.
+  This project now trusts 'the-pantry'. Nothing from it has been installed.
 ```
 
 `--name` sets the short name refs will use (it defaults to the last segment of the URL; `sous repo
@@ -443,8 +443,10 @@ config file rather than the managed layer is named and left alone.
 ## Opt out of `core`
 
 The `core` subscription is an ordinary config entry, explained under
-[the built-in core](repositories.md#the-official-repository-and-the-built-in-core); writing
-`subscriptions: { core: { enabled: false } }` into your config removes it.
+[the built-in core](repositories.md#the-built-in-repositories-and-core); writing
+`subscriptions: { core: { enabled: false } }` into your config removes it. That is the only way to drop
+`core`: the `sous` repository that publishes it cannot be switched off, and
+`repos: { "the-pantry": { enabled: false } }` switches off the official recipe repository instead.
 
 `sous subscription remove core` writes exactly that into the managed subscriptions layer, because
 there is no entry to delete: the one sous provides comes back on the next run, so only a recorded

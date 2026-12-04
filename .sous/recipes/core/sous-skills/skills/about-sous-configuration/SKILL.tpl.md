@@ -78,6 +78,13 @@ prefer the on-disk copies.
   `projectRecipes.exclude` (`string[] = []`) leaves some out by namespace, `namespace/recipe` key,
   glob or `/regex/`. The repository name `project` is reserved for them, so `repos.project` is an
   error. See `{{ sousRootPath }}/docs/markdown/project-recipes.md`.
+- `repos` holds the repositories the project trusts. Two are built in and need no entry: `sous`
+  (https://github.com/sous-io/sous, which publishes `core`) and `the-pantry`
+  (https://github.com/sous-io/the-pantry, the official recipe repository).
+  `repos: { "the-pantry": { enabled: false } }` switches the official one off. The `sous`
+  repository cannot be switched off (`repos.sous.enabled: false` is an error); to stop using
+  `core`, write `subscriptions: { core: { enabled: false } }`. An entry holding only
+  `enabled: false` needs no `url`.
 - A target in `compilation.targets` wins over a plugin's or a recipe's target that would write
   the same file. A project that compiles its own memories file replaces the one the Claude Code
   plugin builds (`.claude/rules/SOUS-MEMORIES.md`, from `.sous/MEMORIES.tpl.md`; the config
@@ -106,6 +113,6 @@ prefer the on-disk copies.
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `recipes/core/sous-skills/`.
+change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
 
 - Source Path: {{ sousTemplatePath }}

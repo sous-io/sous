@@ -39,13 +39,47 @@ describe("the repos, subscriptions and store config keys", () => {
     /**
      * A repo entry needs somewhere to fetch from.
      *
-     * repos: { "sous-recipes": {} } // -> "sous-recipes.url: Required, but missing."
+     * repos: { "sous-recipes": {} } // -> "sous-recipes.url: is required; a repository is added by its URL ..."
      */
     it("should require a url on a repo entry", () => {
-        expect(problems("repos", { "sous-recipes": {} }).join("\n")).toContain("sous-recipes.url");
+        expect(problems("repos", { "sous-recipes": {} }).join("\n")).toContain("sous-recipes.url: is required");
         expect(problems("repos", { "sous-recipes": { url: "sous-io/sous-recipes" } }).join("\n")).toContain("sous-recipes.url: must be a repository URL");
         expect(isRepoUrl("https://gitlab.com/a/b/c")).toBe(true);
         expect(isRepoUrl("C:\\recipes")).toBe(true);
+    });
+
+    /**
+     * An entry that only switches a repository off needs no URL, so a config that switched off a
+     * repository sous no longer provides stays valid.
+     *
+     * repos: { "sous-recipes": { enabled: false } } // -> no problems
+     */
+    it("should accept a url-less entry that only switches a repository off", () => {
+        expect(problems("repos", { "sous-recipes": { enabled: false }, "the-pantry": { enabled: false } })).toEqual([]);
+    });
+
+    /**
+     * An entry that does not switch the repository off still needs a URL: `enabled: true`, or no
+     * `enabled` at all.
+     *
+     * repos: { acme: { enabled: true } } // -> "acme.url: is required; ... (an entry with 'enabled: false' alone needs none)"
+     */
+    it("should refuse a url-less entry that leaves the repository switched on", () => {
+        expect(problems("repos", { acme: { enabled: true } })).toEqual(["acme.url: is required; a repository is added by its URL (an entry with 'enabled: false' alone needs none)"]);
+        expect(problems("repos", { acme: { alwaysPull: true } }).join("\n")).toContain("acme.url: is required");
+    });
+
+    /**
+     * The sous repository publishes the core recipe and cannot be switched off; the error names
+     * the one way to drop core.
+     *
+     * repos: { sous: { enabled: false } } // -> "sous.enabled: the repository 'sous' publishes the core recipe and cannot be switched off; ..."
+     */
+    it("should refuse switching the sous repository off, pointing at subscriptions.core.enabled", () => {
+        expect(problems("repos", { sous: { enabled: false } })).toEqual([
+            'sous.enabled: the repository \'sous\' publishes the core recipe and cannot be switched off; to stop using the core recipe, write { "subscriptions": { "core": { "enabled": false } } } instead',
+        ]);
+        expect(problems("repos", { sous: { url: "https://github.com/acme/sous-mirror" } })).toEqual([]);
     });
 
     /**
