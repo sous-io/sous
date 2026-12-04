@@ -388,8 +388,12 @@ async function releaseNothingNew(tools: AuthoringTools, git: RepoGit, context: N
     let indexChanged = false;
     let committed = false;
 
+    let existing: IndexFile | undefined;
+    let differs = false;
+
     if (store.form !== "tags") {
-        const existing = readExistingPublished(tools, store, validation);
+        existing = readExistingPublished(tools, store, validation);
+
         const rebuilt = await buildIndex(tools, git, {
             validation,
             ...(existing === undefined ? {} : { existing }),
@@ -402,51 +406,52 @@ async function releaseNothingNew(tools: AuthoringTools, git: RepoGit, context: N
         reportProblems(tools, rebuilt.problems);
         stopOnErrors(rebuilt.problems);
         index = rebuilt.index;
-
         // Nothing published yet and nothing to publish: there is nothing to write down.
-        const differs = rebuilt.stale && !(existing === undefined && Object.keys(rebuilt.index.recipes).length === 0 && rebuilt.index.retired === undefined);
-        const createdOnly = context.written.size > 0;
+        differs = rebuilt.stale && !(existing === undefined && Object.keys(rebuilt.index.recipes).length === 0 && rebuilt.index.retired === undefined);
+    }
 
-        if (differs || createdOnly) {
-            const drift = differs ? describeIndexDrift(existing, rebuilt.index, store.label) : [];
+    // What this run wrote before the plan (a created manifest, a listed dependency) is committed too.
+    if (differs || context.written.size > 0) {
+        if (differs && index !== undefined) {
+            tools.results.push(
+                listOutput(describeIndexDrift(existing, index, store.label), { title: `The published data in ${store.label} differs from what this repository publishes, because:` }),
+            );
+        }
 
-            if (differs) {
-                tools.results.push(listOutput(drift, { title: `The published data in ${store.label} differs from what this repository publishes, because:` }));
+        if (input.dryRun === true) {
+            tools.results.push(textOutput(`Nothing was written; this was a dry run. A release rewrites ${store.label} and commits it.`, ReportEntryStyle.DryRun));
+
+            return { ...empty, plan: [], ...(index === undefined ? {} : { index }), indexChanged: false };
+        }
+
+        const question = differs ? `Rewrite ${store.label} and commit it?` : "Commit the changes made to the repository manifest?";
+
+        if (!context.accepted && !(await tools.prompter.confirm({ message: question, answeredBy: "--yes", default: true }))) {
+            tools.reporter.detail(differs ? "Nothing was written." : "Nothing was committed.");
+
+            return { ...empty, plan: [], cancelled: true };
+        }
+
+        await assertPublishedFilesCommitted(git, publishedPaths(validation, store, []), context.written);
+        await assertCommitIdentity(git);
+
+        const paths = [...context.written].map((file) => path.join(rootDir, file));
+
+        if (differs && index !== undefined) {
+            indexChanged = writePublished(tools, store, validation, index);
+
+            if (indexChanged && store.path !== undefined) {
+                tools.reporter.operation("written", store.path);
+                paths.push(store.path);
             }
+        }
 
-            if (input.dryRun === true) {
-                tools.results.push(textOutput(`Nothing was written; this was a dry run. A release rewrites ${store.label} and commits it.`, ReportEntryStyle.DryRun));
+        const message = `Update the published data of ${validation.name}`;
 
-                return { ...empty, plan: [], index: rebuilt.index, indexChanged: false };
-            }
-
-            if (!context.accepted && !(await tools.prompter.confirm({ message: `Rewrite ${store.label} and commit it?`, answeredBy: "--yes", default: true }))) {
-                tools.reporter.detail("Nothing was written.");
-
-                return { ...empty, plan: [], cancelled: true };
-            }
-
-            await assertPublishedFilesCommitted(git, publishedPaths(validation, store, []), context.written);
-            await assertCommitIdentity(git);
-
-            const paths = [...context.written].map((file) => path.join(rootDir, file));
-
-            if (differs) {
-                indexChanged = writePublished(tools, store, validation, rebuilt.index);
-
-                if (indexChanged && store.path !== undefined) {
-                    tools.reporter.operation("written", store.path);
-                    paths.push(store.path);
-                }
-            }
-
-            const message = `Update the published data of ${validation.name}`;
-
-            if (paths.length > 0 && (await git.anythingToCommit(paths))) {
-                await git.commitPaths(paths, message);
-                committed = true;
-                tools.reporter.detail(`Committed: ${message}`);
-            }
+        if (paths.length > 0 && (await git.anythingToCommit(paths))) {
+            await git.commitPaths(paths, message);
+            committed = true;
+            tools.reporter.detail(`Committed: ${message}`);
         }
     }
 
