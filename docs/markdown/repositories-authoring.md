@@ -56,7 +56,7 @@ the scaffold's. `--force` is the same flag as `--yes`; it used to mean overwrite
 `sous repo release` records the catalog of published versions below the fields you edit. `CONTRIBUTING.md` is
 for agents: it says that contribution instructions are written for agents, and that `sous build` after cloning
 installs the sous core skills, which explain how a recipe repository works. The scaffold follows
-[`sous-io/sous-recipes`](https://github.com/sous-io/sous-recipes), a complete repository minus its recipes, and
+[`sous-io/the-pantry`](https://github.com/sous-io/the-pantry), a complete repository minus its recipes, and
 its placeholder skill is named `SKILL.tpl.md` because it ends with a footer that only a render fills in. Nothing else is
 fixed: recipe folders may live anywhere, and what makes a folder a recipe is that `sous.repo.yaml` lists its
 path under `recipes`. Both hand-written manifests are YAML or JSON and never JavaScript, because manifests are
@@ -309,7 +309,7 @@ are asked and its answers reach your templates. Both hold plain strings naming t
 depends:
   - workflow/qa-helper                                       # a sibling: ^ its version at release
   - workflow/qa-helper@1.1.4                                 # a sibling at exactly one version
-  - github://sous-io/sous-recipes/workflow/sat@^1.0          # another repository
+  - github://sous-io/the-pantry/workflow/sat@^1.0          # another repository
   - gitlab://gitlab.example.com/group/subgroup/proj/-/qa/lint  # a self-hosted host, with subgroups
   - https://github.com/acme/recipes/tree/main/recipes/lint     # a URL copied from the browser
 subscribes:
@@ -679,7 +679,7 @@ commands this section and [Edit a repository in place](#edit-a-repository-in-pla
 
 `sous repo submit` proposes a change to a repository's maintainers and follows it through; it never publishes
 and never writes to a repository directly. Run it inside the recipe repository you changed, or from a project
-that links it: `sous repo submit sous-recipes` runs in the linked checkout, and with no argument the project's
+that links it: `sous repo submit the-pantry` runs in the linked checkout, and with no argument the project's
 only linked repository is used (several are a question). A repository you have since unlinked is still
 submitted from the checkout sous cloned for it, with a note saying so; with no checkout at all there is no
 working copy to propose from, and `submit` says so.

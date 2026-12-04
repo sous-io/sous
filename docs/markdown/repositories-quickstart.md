@@ -1,8 +1,8 @@
 # Repositories Quickstart
 
 Twelve steps take you from an empty directory to a project whose agent skills come from the
-official repository and from a repository you wrote yourself, with a lockfile a colleague can
-restore from. Budget about ten minutes.
+official recipe repository (`the-pantry`) and from a repository you wrote yourself, with a lockfile
+a colleague can restore from. Budget about ten minutes.
 
 This page is the guided tour; [Repositories](repositories.md) explains the model behind it, and
 [Consuming recipes](repositories-consuming.md) and
@@ -73,14 +73,15 @@ sous recipe list
 ```text
   Recipe                      Repository    Latest  Pinned  Subscribed  What it is
   --------------------------  ------------  ------  ------  ----------  ------------------------------
-  communication/control-flow  sous-recipes  1.0.0           no          Generic interaction skills
-  core/sous-skills            sous-recipes  0.2.0   0.2.0   yes         What sous is, and how it works
-  workflow/task-files         sous-recipes  1.0.2           no          Per-branch task files
+  communication/control-flow  the-pantry    1.0.0           no          Generic interaction skills
+  core/sous-skills            sous          0.2.0   0.2.0   yes         What sous is, and how it works
+  workflow/task-files         the-pantry    1.0.2           no          Per-branch task files
   ...
 ```
 
 This reads the cached index of every repository the project trusts, so it works offline and
-downloads nothing. The official repository, `sous-recipes`, is trusted out of the box.
+downloads nothing. Both built-in repositories are trusted out of the box: `sous`, which publishes
+`core`, and `the-pantry`, the official recipe repository.
 
 Before subscribing to something, read it:
 
@@ -89,7 +90,7 @@ sous recipe show workflow/task-files
 ```
 
 ```text
-    Repository     : sous-recipes
+    Repository     : the-pantry
     Latest version : 1.0.2
     Subscribed     : no
   ...
@@ -116,8 +117,8 @@ two questions:
 ➔ What was installed:
   Recipe                         Version  Repository    Why
   -----------------------------  -------  ------------  --------------------------
-  workflow/sub-agent-delegation  1.0.0    sous-recipes  needed by workflow/task-files
-  workflow/task-files            1.0.2    sous-recipes  you subscribed to it
+  workflow/sub-agent-delegation  1.0.0    the-pantry    needed by workflow/task-files
+  workflow/task-files            1.0.2    the-pantry    you subscribed to it
 
 ➔ Answers stored:
       taskFileRoot       : .sous/tasks TASK_FILE_ROOT in .env
@@ -289,9 +290,9 @@ sous subscription add workflow/example
   workflow/example  0.1.0    my-recipes  you subscribed to it
 ```
 
-Your skill is now in `.claude/skills/` beside the ones from the official repository. Nothing about
-a recipe's files is special once they are on disk, and nothing distinguishes yours from anyone
-else's.
+Your skill is now in `.claude/skills/` beside the ones from the official recipe repository
+(`the-pantry`). Nothing about a recipe's files is special once they are on disk, and nothing
+distinguishes yours from anyone else's.
 
 ## 11. Commit the lockfile
 

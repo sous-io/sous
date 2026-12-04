@@ -1,8 +1,8 @@
 # Layers and Merging
 
 Sous builds one config for a project from many sources: the primary `sous.config.*` file, each
-file in `conf.d/`, the config files recipes ship, the entries sous adds itself (the official
-repository and the `core` subscription), and any plugin that changes the config. Sous combines
+file in `conf.d/`, the config files recipes ship, the entries sous adds itself (the repositories
+`sous` and `the-pantry`, and the `core` subscription), and any plugin that changes the config. Sous combines
 them all before any command does its work, and again after a command that changed the config.
 
 ## Which files are read

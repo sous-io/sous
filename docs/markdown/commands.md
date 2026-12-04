@@ -285,7 +285,7 @@ one has the same key as a subscribed recipe, the subscribed one is not built, an
 (unless the subscribed one is `core`):
 
 ```text
-Skipped the subscribed sous-recipes:tooling/linting: this project's own recipe project:tooling/linting is used instead.
+Skipped the subscribed the-pantry:tooling/linting: this project's own recipe project:tooling/linting is used instead.
 ```
 
 A build compiles only the recipes whose subscriptions are switched on on this machine. Each one it skips gets a
@@ -589,7 +589,7 @@ Inspects the built configuration; see [Inspecting and validating](config-inspect
 
 ```bash
 sous config show | jq .compilation
-sous config get repos.sous-recipes.url --layers
+sous config get repos.the-pantry.url --layers
 ```
 
 ## repo
@@ -606,7 +606,7 @@ Manages the recipe repositories the project trusts; see [Repositories](repositor
 - `repo list` lists the trusted repositories; `--verbose` adds the namespaces each publishes.
 
 ```bash
-sous repo add https://github.com/sous-io/sous-recipes --name recipes
+sous repo add https://github.com/sous-io/the-pantry --name recipes
 sous repo remove recipes --dry-run
 ```
 
@@ -631,9 +631,9 @@ checkout. `--global` links it for every project on this machine, and `--branch`,
 newest versions their ranges allow, and `--remove` deletes a checkout sous cloned.
 
 ```bash
-sous repo link sous-recipes ~/Projects/sous-recipes
-sous repo link sous-recipes --generate-branch --latest
-sous repo unlink sous-recipes --update
+sous repo link the-pantry ~/Projects/the-pantry
+sous repo link the-pantry --generate-branch --latest
+sous repo unlink the-pantry --update
 ```
 
 ### `sous repo contribute REF`
@@ -754,7 +754,7 @@ explaining the repository `project`.
   asks and where its files go, even before anything installs it.
 
 ```bash
-sous namespace show sous-recipes:core
+sous namespace show sous:core
 sous recipe show omakase/house
 ```
 
@@ -802,9 +802,9 @@ $ sous subscription add workflow --non-interactive
   Error: Sous has to ask which 'workflow' you meant, and it is not running where it can ask.
     Why: the '--non-interactive' flag was passed.
     'workflow' matched 2 things:
-      sous-recipes:workflow (the whole namespace 'workflow' in the repository 'sous-recipes')
+      the-pantry:workflow (the whole namespace 'workflow' in the repository 'the-pantry')
       qa:workflow (the whole namespace 'workflow' in the repository 'qa')
-    Answer it ahead of time: write the full reference (for example 'sous-recipes:workflow'), or
+    Answer it ahead of time: write the full reference (for example 'the-pantry:workflow'), or
       pass '--accept-first' to take the first candidate listed above.
 ```
 

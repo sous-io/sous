@@ -193,9 +193,9 @@ discovered config, and `${sousTemplatePath}` for the template being rendered.
 Sources come in three tiers, each able to build on the one above it:
 
 1. **Published recipes**, fetched from a recipe repository and pinned in your project's
-   lockfile. The official repository publishes the `core` namespace, which teaches an agent
-   about sous itself and which every project gets without asking, plus recipes for skill
-   authoring, task tracking and more.
+   lockfile. The `sous` repository publishes the `core` namespace, which teaches an agent
+   about sous itself and which every project gets without asking; the official recipe
+   repository, `the-pantry`, adds recipes for skill authoring, task tracking and more.
 2. **Team-shared**, a recipe repository your team owns, holding the recipes everyone should
    get.
 3. **Per-project**, the project's own `.sous/` directory, for anything specific to it.

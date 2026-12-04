@@ -5,7 +5,7 @@ an ordinary git repository holding a few manifest files and some markdown, and s
 way a package manager reads a registry: an index says what exists, a project says what it wants,
 and a lockfile records exactly what it got.
 
-This page is the map: the vocabulary the system is built from, the official repository every
+This page is the map: the vocabulary the system is built from, the two repositories every
 project starts with, how a single build fits them together, and where every file lands on disk.
 The task-oriented guides are listed at the bottom.
 
@@ -66,7 +66,7 @@ contents:
 
 A recipe is named by a **ref**: `workflow` for a whole namespace, `workflow/task-files` for one
 recipe, `workflow/task-files@^1.2.0` to constrain the version, and
-`sous-recipes:workflow/task-files` when two trusted repositories publish the same ref and sous
+`the-pantry:workflow/task-files` when two trusted repositories publish the same ref and sous
 needs to be told which one you meant. A one-word ref is a guess at a name, and sous works it out:
 a namespace first, a recipe second, across every repository the project trusts. The full grammar
 is in [Refs: how anything is named](repositories-file-formats.md#refs-how-anything-is-named).
@@ -99,7 +99,7 @@ questions the target publishes are asked (see [Recipe variables](repositories-va
 ```yaml
 depends:
   - workflow/qa-helper                                       # a sibling in this repository
-  - github://sous-io/sous-recipes/workflow/task-files@^1.0   # one in another repository
+  - github://sous-io/the-pantry/workflow/task-files@^1.0     # one in another repository
 subscribes:
   - quality/code-review
 ```
@@ -161,8 +161,8 @@ every entry is re-fetchable from the pins in some project's lockfile, so deletin
 download and nothing else.
 
 ```text
-~/.sous/cache/github.com/sous-io/sous-recipes/core/sous-skills/0.2.0/
-~/.sous/cache/_indexes/github.com/sous-io/sous-recipes.json
+~/.sous/cache/github.com/sous-io/the-pantry/workflow/task-files/1.0.3/
+~/.sous/cache/_indexes/github.com/sous-io/the-pantry.json
 ```
 
 `sous repo gc` collects the store back to a size cap, least recently used first, never evicting
@@ -230,17 +230,22 @@ variables are not asked, and its pins stay in the committed lockfile. `sous subs
 and `sous subscription enable <ref>` switch one off and on for everyone, because they edit the
 committed `conf.d/510-subscriptions.jsonc`.
 
-## The official repository, and the built-in core
+## The built-in repositories, and core
 
-Sous publishes one official repository, [`sous-io/sous-recipes`](https://github.com/sous-io/sous-recipes).
-Its namespaces are drawn from the canonical [skill categories](skill-categories.md), plus one
-extra namespace called `core`.
+Every project trusts two repositories without `sous repo add`:
+
+- **`sous`** ([`sous-io/sous`](https://github.com/sous-io/sous)), the sous repository itself. It
+  publishes one namespace, `core`, and its one recipe, `core/sous-skills`. It cannot be switched
+  off.
+- **`the-pantry`** ([`sous-io/the-pantry`](https://github.com/sous-io/the-pantry)), the official
+  recipe repository. Its namespaces are drawn from the canonical [skill categories](skill-categories.md).
+  Nothing in it is subscribed until you subscribe to it.
 
 `core` is the exception. It holds the skills that teach an agent what sous is, why generated files
 must not be hand-edited and where the source of a managed file lives; without them an agent will
-cheerfully edit a compiled `CLAUDE.md`. So the official repository is added and `core` is
-subscribed in every project, pinned to the sous CLI version you are running, and its source ships
-inside the package and seeds the store on first run, so a fresh install needs no network at all.
+cheerfully edit a compiled `CLAUDE.md`. So `core` is subscribed in every project, pinned to the
+sous CLI version you are running, and a copy ships inside the package and seeds the store on first
+run, so a fresh install needs no network at all.
 
 ```term
 $ sous subscription list
@@ -252,13 +257,26 @@ $ sous subscription list
   workflow/qa-helper  any version  workflow/qa-helper 0.1.0  user      yes
 ```
 
-Both wirings are ordinary config entries a person could have written by hand, and either can be
-switched off: `sous subscription remove core` writes `subscriptions.core.enabled: false` for you,
-keeping core's pin in the lockfile, and `sous subscription add core` clears it again. See
-[Opt out of `core`](repositories-consuming.md#opt-out-of-core) for what you give up.
+These are ordinary config entries a person could have written by hand:
+
+- `subscriptions: { core: { enabled: false } }` is the only way to drop `core`.
+  `sous subscription remove core` writes it for you, keeping core's pin in the lockfile, and
+  `sous subscription add core` clears it again. See
+  [Opt out of `core`](repositories-consuming.md#opt-out-of-core) for what you give up.
+- `repos: { "the-pantry": { enabled: false } }` switches the official recipe repository off.
+- `repos: { sous: { enabled: false } }` is a config error that names the `core` setting above.
+
+**Upgrading from `sous-recipes`.** [`sous-recipes`](https://github.com/sous-io/sous-recipes) is no
+longer built in; each of its recipes is retired and names its new home. The first command a project
+runs with sous 1.2.0 or later runs a migration that moves each pin to the same recipe in
+`the-pantry`, at the newest version it publishes (one patch above the last `sous-recipes` version:
+1.4.2 becomes 1.4.3), drops the `core` pin so the next build pins `core` from `sous`, raises an
+exact version in a subscription to the new one (a range that still matches is left alone), and
+adds `repos.the-pantry.enabled: false` beside any `repos.sous-recipes.enabled: false`. It reads
+`the-pantry` once, so it needs the network; see [`sous migrate`](commands.md#sous-migrate).
 
 ?> Subscribe to a whole namespace when it is one coherent set your team owns end to end. In the
-official repository, prefer subscribing to recipes one at a time, so a recipe published later
+official recipe repository, prefer subscribing to recipes one at a time, so a recipe published later
 does not arrive in your project unasked. `core` is the deliberate exception.
 
 ## One build, end to end
@@ -407,4 +425,4 @@ listed it), the error names it:
 - [Repository file formats](repositories-file-formats.md): every manifest, index and schema
 - [Command reference](commands.md): every command and flag
 - [Troubleshooting](repositories-troubleshooting.md): what the errors mean and how to clear them
-- [Skill categories](skill-categories.md): the category list the official repository uses
+- [Skill categories](skill-categories.md): the category list the official recipe repository uses

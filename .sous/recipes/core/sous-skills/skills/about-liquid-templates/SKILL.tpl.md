@@ -322,6 +322,6 @@ The following variables are in scope at compile time in this project (secrets sh
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `recipes/core/sous-skills/`.
+change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
 
 - Source Path: {{ sousTemplatePath }}

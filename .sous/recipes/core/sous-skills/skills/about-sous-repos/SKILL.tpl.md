@@ -26,7 +26,7 @@ work on the repository itself (`sous repo release`, `sous repo submit`) run from
 and find its root by walking up to the first directory holding a repo manifest, not through that
 config.
 
-Everything here holds for every recipe repository, the official `sous-io/sous-recipes` included.
+Everything here holds for every recipe repository, the official `sous-io/the-pantry` included.
 For one recipe (its manifest, version, variables, contents and dependencies), YOU MUST load
 `about-sous-recipes`.
 
@@ -247,7 +247,7 @@ example recipe with its manifest and a placeholder skill, a README, `CONTRIBUTIN
 the release workflow and a block in `.gitignore`. It NEVER replaces a file that exists: an existing
 file is left as it is and named in a note, and `.gitignore` gains a block between sous's marker
 comments. `--overwrite` replaces existing files; `--force` is `--yes`, not overwrite.
-`sous-io/sous-recipes` is the model a scaffold follows: a new repository is as complete as it, minus
+`sous-io/the-pantry` is the model a scaffold follows: a new repository is as complete as it, minus
 its recipes. It does not run git: run `git init`, commit, and add a remote before the first release,
 because `sous repo release` reads and writes tags. Every new recipe folder is then covered by
 `recipes` in `sous.repo.yaml`, by its own path or by a glob pattern.
@@ -271,6 +271,6 @@ says so. `--in-sous-directory` writes the manifest into `.sous/`, where sous als
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `recipes/core/sous-skills/`.
+change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
 
 - Source Path: {{ sousTemplatePath }}
