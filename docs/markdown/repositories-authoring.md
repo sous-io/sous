@@ -47,8 +47,11 @@ directory that already holds a sous config keeps it, and init is skipped with a 
 The command never replaces a file that exists, so it is safe to run in a directory that already holds a README
 or a `.gitignore`. A file that exists (`README.md`, `CONTRIBUTING.md`, `sous.repo.yaml`, the workflow, the example
 recipe's files) is left as it is and named in a note; when it keeps an existing `sous.repo.yaml`, it writes no
-example recipe, which that manifest would not list. `.gitignore` gains a block between sous's marker comments,
-below the lines already there, and a second run leaves it as it is. `--overwrite` replaces the existing files with
+example recipe, which that manifest would not list. `.gitignore` and `.gitattributes` each gain a block between
+sous's marker comments, below the lines already there, and a second run leaves them as they are. The
+`.gitattributes` block, `* text=auto eol=lf`, keeps every checkout at LF line endings: sous hashes recipe files
+byte for byte, so a checkout that turned them into CRLF (git on Windows, by default) would change every
+recipe's hash. `--overwrite` replaces the existing files with
 the scaffold's. `--force` is the same flag as `--yes`; it used to mean overwrite.
 
 `sous.repo.yaml` says what the repository publishes, and each recipe folder carries one `sous.recipe.yaml` beside the files it contributes. The scaffold writes no

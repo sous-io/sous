@@ -244,9 +244,10 @@ yet, then unlinks with `--update`.
 `sous repo init [dir]` writes a new recipe repository into the directory (the current one by
 default): the repo manifest (no index; the first release records the published data in it), one
 example recipe with its manifest and a placeholder skill, a README, `CONTRIBUTING.md` for agents,
-the release workflow and a block in `.gitignore`. It NEVER replaces a file that exists: an existing
-file is left as it is and named in a note, and `.gitignore` gains a block between sous's marker
-comments. `--overwrite` replaces existing files; `--force` is `--yes`, not overwrite.
+the release workflow, and a block in `.gitignore` and in `.gitattributes` (`* text=auto eol=lf`:
+sous hashes recipe files byte for byte, so a CRLF checkout would change every hash). It NEVER
+replaces a file that exists: an existing file is left as it is and named in a note, and
+`.gitignore` and `.gitattributes` gain a block between sous's marker comments. `--overwrite` replaces existing files; `--force` is `--yes`, not overwrite.
 `sous-io/the-pantry` is the model a scaffold follows: a new repository is as complete as it, minus
 its recipes. It does not run git: run `git init`, commit, and add a remote before the first release,
 because `sous repo release` reads and writes tags. Every new recipe folder is then covered by

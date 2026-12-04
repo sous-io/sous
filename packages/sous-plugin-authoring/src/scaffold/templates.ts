@@ -368,6 +368,21 @@ export function gitignoreLines(): string[] {
 }
 
 /**
+ * The lines of the scaffold's block in the repository's `.gitattributes`:
+ * every text file is checked out with LF line endings. Sous hashes a recipe's
+ * files byte for byte, so a checkout that turned them into CRLF (git on
+ * Windows, by default) would change every recipe's hash and fail the release
+ * checks. The block is added to an existing `.gitattributes` without touching
+ * its other lines.
+ */
+export function gitattributesLines(): string[] {
+  return [
+    "# Sous hashes recipe files byte for byte, so every checkout keeps LF line endings.",
+    "* text=auto eol=lf",
+  ];
+}
+
+/**
  * The lines of the section `sous repo init --for-project` adds to a
  * project's `README.md`: that the project publishes recipes, and how another
  * project uses them.

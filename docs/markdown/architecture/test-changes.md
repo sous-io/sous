@@ -2261,3 +2261,8 @@ The built-in repositories are now `sous` (which publishes `core` and cannot be s
   `src/part-a/intents/intents.spec.ts`, `listRepos` leaving out an entry with no URL;
   `sous/test/integration/moved-off-sous-recipes.test.ts` (a project pinned to `sous-recipes`, migrated against a
   local `the-pantry`, then built).
+- **Changed** "should write every file a new repository needs" (`sous-plugin-authoring/src/scaffold/scaffold.spec.ts`):
+  the files listed now include `.gitattributes`. **New** in the same file: "should add LF line endings to
+  .gitattributes and keep the other lines".
+  - **Why:** `sous repo init` writes a `.gitattributes` block (`* text=auto eol=lf`), because sous hashes recipe
+    files byte for byte and a CRLF checkout would change every hash.

@@ -1,7 +1,8 @@
 /**
  * `repo.init`: scaffolds a new recipe repository, modeled on `sous-io/the-pantry`: a repository
- * manifest, one example recipe with a placeholder skill, a README, a `CONTRIBUTING.md` and a block
- * in `.gitignore`. The CI workflow and any other host files come from the `repository-host` entity
+ * manifest, one example recipe with a placeholder skill, a README, a `CONTRIBUTING.md`, and a block
+ * in `.gitignore` and one in `.gitattributes` (LF line endings, because recipe files are hashed byte
+ * for byte). The CI workflow and any other host files come from the `repository-host` entity
  * (`scaffoldFiles`), so nothing host-specific lives here. No index is written: a new manifest
  * embeds the published data, which the first release writes.
  *
@@ -38,6 +39,7 @@ import {
     buildRecipeManifest,
     buildRepoManifest,
     exampleRecipePath,
+    gitattributesLines,
     gitignoreLines,
     readmeSectionLines,
     SCAFFOLD_BLOCK,
@@ -278,12 +280,13 @@ function exampleFiles(context: ScaffoldContext): PlannedFile[] {
     ];
 }
 
-/** The files only a full scaffold writes: a README, `CONTRIBUTING.md`, and its block in `.gitignore`. */
+/** The files only a full scaffold writes: a README, `CONTRIBUTING.md`, and its blocks in `.gitignore` and `.gitattributes`. */
 function repositoryFiles(context: ScaffoldContext): PlannedFile[] {
     return [
         { kind: "file", path: "README.md", content: buildReadme(context) },
         { kind: "file", path: "CONTRIBUTING.md", content: buildContributing(context) },
         { kind: "block", path: ".gitignore", lines: gitignoreLines() },
+        { kind: "block", path: ".gitattributes", lines: gitattributesLines() },
     ];
 }
 
