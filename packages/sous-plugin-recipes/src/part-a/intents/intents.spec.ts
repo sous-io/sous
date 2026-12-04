@@ -1162,6 +1162,41 @@ describe("recommendations on subscription.add and update", () => {
         expect(result.recommendations).toEqual({ accepted: [], declined: [], pending: [], failed: [] });
     });
 
+    /**
+     * With --accept-recommendations, an answer given up front for a recommended recipe's variable
+     * does not fail the subscription: it is left out of this subscription's questions and passed on
+     * to the subscription that accepts the recommendation.
+     *
+     * addSubscription({ ref: "workflow/task-files", acceptRecommendations: true, answer: ["apiUrl=https://x", "region=eu"] })
+     * // -> asks within workflow/task-files with apiUrl only; subscription.add of r:tools/helper gets both answers
+     */
+    it("should leave an answer for a recommended recipe to the subscription that accepts it", async () => {
+        const events: string[] = [];
+        const file = recommendingIndex();
+
+        file.recipes["workflow/task-files"]!.versions["1.1.0"]!.variables = index({ "workflow/task-files": ["1.1.0"] }, { "workflow/task-files@1.1.0": ["apiUrl"] }).recipes["workflow/task-files"]!.versions["1.1.0"]!.variables;
+
+        const preanswers = {
+            read: async (inputs: { answer?: string[] }) => (inputs.answer ?? []).map((entry) => ({ name: entry.split("=")[0]!, value: entry.split("=").slice(1).join("="), from: "--answer" })),
+            match: (answers: Array<{ name: string }>, variables: Array<{ definition: { name: string } }>) => {
+                for (const answer of answers) {
+                    if (!variables.some((variable) => variable.definition.name === answer.name)) {
+                        throw new Error(`nothing defines ${answer.name}`);
+                    }
+                }
+
+                return [];
+            },
+        };
+        const { config } = setup({ indexes: { r: file }, services: { ...askingStandIn(events), "recipe-answers.preanswers": preanswers } });
+        const ctx = context(config, { intents: ["build"] });
+
+        await addSubscription({ ref: "workflow/task-files", yes: true, acceptRecommendations: true, answer: ["apiUrl=https://x", "region=eu"] }, ctx);
+
+        expect(events[0]).toBe("ask workflow/task-files.apiUrl within workflow/task-files answer apiUrl=https://x");
+        expect(additions(ctx)[0]).toMatchObject({ ref: "r:tools/helper", answer: ["apiUrl=https://x", "region=eu"] });
+    });
+
     /** Both switches together are refused before anything runs. */
     it("should refuse both switches together", async () => {
         const { ctx, managed } = adding();

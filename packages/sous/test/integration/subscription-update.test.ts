@@ -15,6 +15,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { makeTmpDir, type TmpDir } from "../utils/tmp.js";
 import { buildFixtureRepo, gitIn, writeFixtureFile } from "../utils/fixture-repo.js";
 import { hashDirectory } from "@sous-io/sous-plugin-formats";
+import { readManagedLayer, SUBSCRIPTIONS_LAYER_FILENAME } from "../utils/managed-layer.js";
 
 import { binPath } from "../utils/sous-bin.js";
 
@@ -698,6 +699,186 @@ describe("sous repo unlink rebuilds from the pinned versions", () => {
       expect(fs.existsSync(path.dirname(cloned.path))).toBe(false);
       expect(fs.existsSync(path.join(projectRoot, ".sous", "repos"))).toBe(true);
       expect(output("alpha")).toContain("# alpha");
+    },
+    CLI_TIMEOUT
+  );
+});
+
+describe("recommended recipes", () => {
+  let repo: string;
+  let count = 0;
+
+  beforeAll(async () => {
+    repo = path.join(tmp.path, "recommendation-fixtures");
+    await buildFixtureRepo(repo, "fixtures", [
+      {
+        namespace: "quality",
+        name: "review",
+        version: "1.0.0",
+        recommends: [{ ref: "quality/coverage", reason: "Finds untested changes." }, "tools"],
+        files: { "skills/review/SKILL.md": "# review\n" },
+      },
+      {
+        namespace: "quality",
+        name: "coverage",
+        version: "1.0.0",
+        recommends: ["quality/extra"],
+        files: { "skills/coverage/SKILL.md": "# coverage\n" },
+      },
+      { namespace: "quality", name: "extra", version: "1.0.0", files: { "skills/extra/SKILL.md": "# extra\n" } },
+      { namespace: "tools", name: "lint", version: "1.0.0", files: { "skills/lint/SKILL.md": "# lint\n" } },
+      {
+        namespace: "lib",
+        name: "holder",
+        version: "1.0.0",
+        depends: ["quality/review"],
+        dependencies: { "quality/review": { version: "1.0.0" } },
+        files: { "skills/holder/SKILL.md": "# holder\n" },
+      },
+      {
+        namespace: "bundle",
+        name: "all",
+        version: "1.0.0",
+        subscribes: ["quality/review"],
+        dependencies: { "quality/review": { version: "1.0.0" } },
+        files: { "skills/all/SKILL.md": "# all\n" },
+      },
+    ]);
+  }, CLI_TIMEOUT);
+
+  /** A new project that trusts the fixture repository and subscribes to nothing from it. */
+  function newProject(): string {
+    const projectRoot = path.join(tmp.path, `recommendation-project-${++count}`);
+
+    writeFixtureFile(
+      path.join(projectRoot, ".sous", "sous.config.js"),
+      ['export const config = {', '  name: "Recommendation Test Project",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n")
+    );
+    sousOk(projectRoot, "repo", "add", repo, "--name", "fixtures", "--trust");
+    return projectRoot;
+  }
+
+  /** The subscriptions layer sous wrote. */
+  function layer(projectRoot: string): { subscriptions?: Record<string, unknown>; declinedRecommendations?: string[] } {
+    return readManagedLayer(path.join(projectRoot, ".sous"), SUBSCRIPTIONS_LAYER_FILENAME);
+  }
+
+  /**
+   * Without a terminal, recommendations are neither accepted nor declined, even with --yes: the
+   * command succeeds and lists each one with its reason, and nothing is recorded. `sous update`
+   * offers them again.
+   *
+   * sous subscription add quality/review --yes
+   * // -> "Recommendations left pending ...", 'quality/coverage' ... Finds untested changes.
+   */
+  it(
+    "should leave recommendations pending without a terminal, even with --yes, and list them again on update",
+    () => {
+      const projectRoot = newProject();
+      const added = sousOk(projectRoot, "subscription", "add", "quality/review", "--yes", "--no-build");
+
+      expect(added.output).toContain("Recommendations left pending, because there was no terminal to ask in:");
+      expect(added.output).toContain("'quality/coverage', recommended by 'quality/review': Finds untested changes.");
+      expect(added.output).toContain("the whole namespace 'tools'");
+      expect(added.output).toContain("--accept-recommendations");
+      expect(Object.keys(lockedVersions(projectRoot))).toEqual(["quality/review"]);
+      expect(layer(projectRoot).declinedRecommendations).toBeUndefined();
+
+      const updated = sousOk(projectRoot, "update", "--yes", "--no-build");
+
+      expect(updated.output).toContain("'quality/coverage', recommended by 'quality/review'");
+      expect(Object.keys(lockedVersions(projectRoot))).toEqual(["quality/review"]);
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * --accept-recommendations subscribes to each one as the project's own subscription, a whole
+   * namespace included, and an accepted recipe's own recommendations in turn. Removing the recipe
+   * that recommended them leaves them in place.
+   */
+  it(
+    "should accept every recommendation, in turn, as the project's own subscriptions that outlive the recommender",
+    () => {
+      const projectRoot = newProject();
+
+      sousOk(projectRoot, "subscription", "add", "quality/review", "--yes", "--no-build", "--accept-recommendations");
+
+      expect(Object.keys(layer(projectRoot).subscriptions ?? {}).sort()).toEqual(["quality/coverage", "quality/extra", "quality/review", "tools"]);
+      expect(Object.keys(lockedVersions(projectRoot)).sort()).toEqual(["quality/coverage", "quality/extra", "quality/review", "tools/lint"]);
+
+      sousOk(projectRoot, "subscription", "remove", "quality/review", "--yes", "--no-build");
+
+      expect(Object.keys(lockedVersions(projectRoot)).sort()).toEqual(["quality/coverage", "quality/extra", "tools/lint"]);
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * --decline-recommendations records each target, so a later update offers nothing; subscribing to
+   * a declined target removes its decline.
+   */
+  it(
+    "should remember declined recommendations, and clear one when its target is subscribed to",
+    () => {
+      const projectRoot = newProject();
+
+      sousOk(projectRoot, "subscription", "add", "quality/review", "--yes", "--no-build", "--decline-recommendations");
+      expect(layer(projectRoot).declinedRecommendations).toEqual(["quality/coverage", "tools"]);
+
+      const updated = sousOk(projectRoot, "update", "--yes", "--no-build");
+
+      expect(updated.output).not.toContain("Recommendations left pending");
+      expect(updated.output).not.toContain("'quality/coverage', recommended by");
+
+      sousOk(projectRoot, "subscription", "add", "quality/coverage", "--yes", "--no-build", "--decline-recommendations");
+      expect(layer(projectRoot).declinedRecommendations).toEqual(["tools", "quality/extra"]);
+    },
+    CLI_TIMEOUT
+  );
+
+  /** The two switches together are refused, and nothing is written. */
+  it(
+    "should refuse --accept-recommendations and --decline-recommendations together",
+    () => {
+      const projectRoot = newProject();
+      const result = sous(projectRoot, "subscription", "add", "quality/review", "--yes", "--accept-recommendations", "--decline-recommendations");
+
+      expect(result.status).not.toBe(0);
+      expect(result.output).toContain("cannot be used together");
+      expect(layer(projectRoot).subscriptions).toBeUndefined();
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * A recipe held only through `depends` is a library: its recommendations are not offered. One
+   * held through `subscribes` is offered.
+   */
+  it(
+    "should offer the recommendations of a recipe held through subscribes, not through depends",
+    () => {
+      const library = sousOk(newProject(), "subscription", "add", "lib/holder", "--yes", "--no-build");
+
+      expect(library.output).not.toContain("recommended by");
+
+      const bundled = sousOk(newProject(), "subscription", "add", "bundle/all", "--yes", "--no-build");
+
+      expect(bundled.output).toContain("'quality/coverage', recommended by 'quality/review'");
+    },
+    CLI_TIMEOUT
+  );
+
+  /** A dry run lists what it would offer and writes nothing. */
+  it(
+    "should list what a dry run would offer",
+    () => {
+      const projectRoot = newProject();
+      const result = sousOk(projectRoot, "subscription", "add", "quality/review", "--dry-run");
+
+      expect(result.output).toContain("Recommendations that would be offered.");
+      expect(result.output).toContain("'quality/coverage', recommended by 'quality/review'");
+      expect(layer(projectRoot).subscriptions).toBeUndefined();
     },
     CLI_TIMEOUT
   );

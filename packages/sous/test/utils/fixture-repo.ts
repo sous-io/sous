@@ -44,6 +44,11 @@ export type RecipeFixture = {
   /** The recipe's co-subscriptions, as its manifest declares them. */
   subscribes?: string[];
   /**
+   * What the recipe recommends, as its manifest declares it. Each entry names a sibling in the same
+   * repository; the index records it as a release settles it, its key being the ref as written.
+   */
+  recommends?: Array<string | { ref: string; reason?: string }>;
+  /**
    * What the index records this version was released against, keyed by recipe,
    * the way a real release resolves `depends` and `subscribes`. Left out of the
    * index when not given.
@@ -92,6 +97,7 @@ export async function buildFixtureRepo(
           ...(recipe.description === undefined ? {} : { description: recipe.description }),
           ...(recipe.depends === undefined ? {} : { depends: recipe.depends }),
           ...(recipe.subscribes === undefined ? {} : { subscribes: recipe.subscribes }),
+          ...(recipe.recommends === undefined ? {} : { recommends: recipe.recommends }),
           contents: recipe.contents ?? [{ kind: "skills", include: ["skills/**/*.md"] }],
           ...(recipe.edits === undefined ? {} : { edits: recipe.edits }),
           ...(recipe.variables === undefined ? {} : { variables: recipe.variables }),
@@ -128,6 +134,15 @@ export async function buildFixtureRepo(
           prerelease: false,
           releasedAt: "2026-01-01T00:00:00.000Z",
           ...(recipe.dependencies === undefined ? {} : { dependencies: recipe.dependencies }),
+          ...(recipe.recommends === undefined
+            ? {}
+            : {
+                recommends: recipe.recommends.map((entry) =>
+                  typeof entry === "string"
+                    ? { key: entry, declared: entry }
+                    : { key: entry.ref, declared: entry.ref, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }
+                ),
+              }),
         },
       },
     };

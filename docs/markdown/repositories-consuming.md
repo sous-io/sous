@@ -193,11 +193,12 @@ A recipe may recommend other recipes: ones that make it work better but that it 
 about each one, showing the recipe author's reason, and subscribes to it only when you say yes. It asks:
 
 - when `sous subscription add` subscribes to a recipe that recommends others;
-- when `sous update` moves a recipe to a version that recommends a recipe its older version did not
-  ([Moving to newer versions](#moving-to-newer-versions)).
+- when `sous update` runs, for every recommendation not answered yet: one a newer version brings, and one an
+  earlier run left pending ([Moving to newer versions](#moving-to-newer-versions)).
 
 It never asks during `sous build`. The recommendations of a recipe you subscribe to, or that one of your
-recipes lists under `subscribes`, are offered; those of a recipe held only through `depends` are not. This
+recipes lists under `subscribes`, are offered; those of a recipe held only through `depends` are not. A recipe
+your project already subscribes to or holds is not offered. This
 shows the flow; the exact wording is the command's own:
 
 ```text
@@ -218,7 +219,9 @@ What each answer does:
 Two switches answer every recommendation ahead of time: `--accept-recommendations` subscribes to each one,
 and `--decline-recommendations` declines each one. `--yes` does neither, so a scripted run never subscribes
 to something you did not name. With `--yes` (or `--trust`), `--accept-recommendations` also trusts a
-repository a recommended recipe lives in that the project has not added.
+repository a recommended recipe lives in that the project has not added. With `--accept-recommendations`, an
+`--answer` may also answer a question of a recipe it subscribes to; one that names nothing any subscribed
+recipe asks is reported as unused.
 
 Without a terminal and without either switch, sous neither accepts nor declines: each recommendation stays
 **pending**, the command finishes, and its output lists every pending one with the recipe that recommends it.
@@ -387,10 +390,11 @@ What it will and will not do:
   fails naming the flag. With nothing to update it says so and asks nothing.
 - A repository a newer version needs that the project does not trust goes through the usual trust
   question, and new questions the newer versions ask are asked the way subscribing asks them.
-- A recipe a newer version recommends that the older version did not is offered, as subscribing
-  offers it ([Recommended recipes](#recommended-recipes)), unless the project declined it before.
-  `--yes` accepts the plan but not the recommendation; `--accept-recommendations` and
-  `--decline-recommendations` answer it.
+- Every recommendation the project has not answered yet is offered, as subscribing offers it
+  ([Recommended recipes](#recommended-recipes)): one a newer version brings, and one an earlier run
+  left pending. A declined one is not. The plan lists them, marking the ones a new version brings.
+  `--yes` accepts the plan but not the recommendations; `--accept-recommendations` and
+  `--decline-recommendations` answer them.
 - A repository whose index cannot be fetched is skipped and named, and its pins stay put.
 - A linked repository's pins move too, and the plan notes that builds keep reading the checkout
   until it is unlinked.

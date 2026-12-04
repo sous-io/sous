@@ -438,9 +438,10 @@ sous search task
 Moves the lockfile's pins to the newest versions their ranges allow, then rebuilds: every subscription, or only
 the repository, namespace or recipe `REF` names. `--dry-run` prints the plan and changes nothing. It asks before
 it changes anything and before trusting a repository a newer version needs; `--yes` answers yes, and
-`--answer <name>=<value>` or `--answers-file <path>` answer a new version's questions ahead of time. A recipe a
-newer version recommends, and the older one did not, is offered; `--accept-recommendations` or
-`--decline-recommendations` answers it ahead of time, and `--yes` does not.
+`--answer <name>=<value>` or `--answers-file <path>` answer a new version's questions ahead of time. Every
+recommendation the project has not answered yet is offered, whether a newer version brings it or an earlier run left
+it pending, and the plan lists them; `--accept-recommendations` or `--decline-recommendations` answers them ahead of
+time, and `--yes` does not.
 `sous subscription update` and `sous recipe update` are other spellings of it. See
 [Moving to newer versions](repositories-consuming.md#moving-to-newer-versions).
 
