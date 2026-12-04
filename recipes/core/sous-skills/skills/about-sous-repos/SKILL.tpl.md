@@ -47,7 +47,9 @@ A recipe repository holds three kinds of file that sous reads:
 
 Manifests are YAML (`.yaml`, `.yml`) or JSON (`.json`, `.jsonc`, both allowing comments and
 trailing commas), never JavaScript: sous reads them before anyone has trusted the repository, so
-nothing in them may run. Unknown keys are refused, except extension keys starting with `x-`. A
+nothing in them may run. A key sous does not know is refused in the repo manifest and skipped with
+a warning in a recipe manifest (a sous older than 1.2.0 refuses it there too); extension keys
+starting with `x-` are carried through with no warning. A
 recipe folder MUST NOT contain a symbolic link; the release refuses one.
 
 ```yaml
@@ -73,8 +75,8 @@ once a git tag shaped `namespace/recipe@version` exists for it (for example
 `review/checklist@1.2.0`). The index records each published version with its content hash, its
 tag, the range each of its dependencies may take (the declared range, or `^<version at release>`
 for a sibling named with no range; each with the manifest entry that brought it in and whether it
-is a co-subscription or a build dependency) and the variable
-definitions it publishes, which is how a project lists what a recipe installs and asks before
+is a co-subscription or a build dependency), its `recommends` list (settled the same way, each
+`reason` included) and the variable definitions it publishes, which is how a project lists what a recipe installs and asks before
 fetching it; for the length of one release commit it also records the version each manifest
 declares, whose tag that release cuts next. A published version never changes: new files need a
 new version, and a release refuses to publish different content under a version already tagged. A
@@ -108,7 +110,8 @@ the index has uncommitted changes, or while git cannot say who is committing. Un
 to other files (a project file a sous migration rewrote, for example) do not stop it, and its
 commit leaves them out. In one run it:
 
-1. validates every manifest;
+1. validates every manifest, warning about each recipe that uses `recommends` (subscribers need
+   sous 1.2.0 or later to read it);
 2. finds the recipes whose files changed since the tag that last published them (a recipe never
    tagged is released at the version its manifest declares);
 3. raises the version of each changed recipe whose version still equals that tag (a patch step by

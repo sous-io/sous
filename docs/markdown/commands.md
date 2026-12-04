@@ -23,7 +23,11 @@ finds by walking up from the working directory.
 
 - `-y, --yes` answers yes to every confirmation the command would ask, and runs any
   [waiting migrations](#sous-migrate) without asking, taking each question's default. Every command takes it.
-  `-f`, `--force` and, on the commands that trust a repository, `--trust` are the same flag.
+  `-f`, `--force` and, on the commands that trust a repository, `--trust` are the same flag. It does not accept a
+  recipe's [recommendations](repositories-consuming.md#recommended-recipes); `--accept-recommendations` does.
+- `--accept-recommendations` and `--decline-recommendations`, on `subscription add` and `update`, subscribe to
+  or decline every recipe a subscribed recipe recommends, without asking. Without a terminal and without
+  either, a recommendation stays pending and the output lists it; the command does not fail.
 - `--skip-failed-migrations` skips a waiting migration that fails, or asks a question nothing answers, and runs
   the command anyway. The skipped migration is not recorded as run: the next command tries it again. Every
   command takes it.
@@ -422,8 +426,8 @@ sous launch claude-code -- -c
 
 ### `sous search TEXT`
 
-Searches the recipes every trusted repository publishes, by name or description. Also spelled
-`sous repo search`.
+Searches the recipes every trusted repository publishes, by name or description. A result lists the recipes
+it recommends. Also spelled `sous repo search`.
 
 ```bash
 sous search task
@@ -434,7 +438,9 @@ sous search task
 Moves the lockfile's pins to the newest versions their ranges allow, then rebuilds: every subscription, or only
 the repository, namespace or recipe `REF` names. `--dry-run` prints the plan and changes nothing. It asks before
 it changes anything and before trusting a repository a newer version needs; `--yes` answers yes, and
-`--answer <name>=<value>` or `--answers-file <path>` answer a new version's questions ahead of time.
+`--answer <name>=<value>` or `--answers-file <path>` answer a new version's questions ahead of time. A recipe a
+newer version recommends, and the older one did not, is offered; `--accept-recommendations` or
+`--decline-recommendations` answers it ahead of time, and `--yes` does not.
 `sous subscription update` and `sous recipe update` are other spellings of it. See
 [Moving to newer versions](repositories-consuming.md#moving-to-newer-versions).
 
@@ -674,7 +680,9 @@ Publishes new versions of the repository's recipes: raises their versions, regen
 tags. It plans first and asks once, and it needs a git commit identity (`user.name` and `user.email`) in the
 repository. `--check` only validates, and `--ci` is the setting for a merge job. A recipe the repository no
 longer lists keeps its published versions in the index, marked retired, with any replacements `sous.repo.yaml`
-names (see [Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)).
+names (see [Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)). It warns about every
+recipe that uses `recommends`, which needs sous 1.2.0 or later in every subscribing project (see
+[Recommend other recipes](repositories-authoring.md#recommend-other-recipes)).
 
 ```bash
 sous repo release --recipe workflow/task-files --bump minor --push
@@ -704,7 +712,10 @@ Manages which recipes the project subscribes to. `REF` is `namespace` or `namesp
   trust, the subscription, the lockfile and the answers written, so a failed subscription, a declined question
   or Ctrl-C leaves the project as it was. Without `@<range>` the subscription accepts any version,
   so an update may move it to a new major version; the plan shown before the question, and the result, name
-  the range recorded.
+  the range recorded. A recipe it installs may recommend others; each is offered, with its reason, and
+  `--accept-recommendations` or `--decline-recommendations` answers every one ahead of time (see
+  [Recommended recipes](repositories-consuming.md#recommended-recipes)). A declined one is recorded under
+  `declinedRecommendations`, and adding it later with `subscription add` removes it from there.
 - `subscription remove` (or `sous unsubscribe`) removes a subscription and everything only it brought in. The
   built-in `core` subscription is switched off instead, keeping its pin.
 - `subscription update [REF]` is [`sous update`](#sous-update-ref).
@@ -730,8 +741,8 @@ explaining the repository `project`.
 - `namespace show REF` lists one namespace's recipes, with their latest and pinned versions.
 - `recipe list` lists every recipe, across every namespace. A description takes at most three lines, the
   third ending in `...` when more is left out; `recipe show` prints it whole.
-- `recipe show REF` describes one recipe completely: its versions, dependencies, the questions it asks and where
-  its files go, even before anything installs it.
+- `recipe show REF` describes one recipe completely: its versions, dependencies, recommendations, the questions it
+  asks and where its files go, even before anything installs it.
 
 ```bash
 sous namespace show sous-recipes:core

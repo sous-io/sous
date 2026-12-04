@@ -43,7 +43,7 @@ One contributor in sous-plugin-recipes, `recipes.manifests`, runs after `recipes
    `recipe` naming the recipe that declared it.
 
 These are the only places a manifest writes to. Luke: "They just have pre-determined injection
-points (i.e. they could not override a root key)." A recipe's name, version, dependencies and
+points (i.e. they could not override a root key)." A recipe's name, version, dependencies, recommendations and
 variables stay fixed values, because sous reads them before any project exists (the repository
 index, `sous repo release`).
 

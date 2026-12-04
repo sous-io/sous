@@ -316,6 +316,36 @@ short names are refused: a local repository is a consumer's convenience, and a s
 private label. See [Dependencies named by location](repositories-file-formats.md#dependencies-named-by-location)
 and every accepted spelling in [Ref forms](repositories-file-formats.md#ref-forms).
 
+### Recommend other recipes
+
+`recommends` names recipes that make yours work better but that it does not need. Sous offers each one to the
+subscriber, showing your `reason`, and subscribes to it only when the subscriber says yes; a subscriber who says
+no is not asked again. Use it for anything a subscriber could reasonably do without, and keep `subscribes` for
+what your recipe cannot work without.
+
+```yaml
+recommends:
+  - quality/lint-rules
+  - ref: quality/test-coverage
+    reason: >-
+      /review flags untested changes much more precisely when the coverage skill is present. Skip it if your
+      project has no test suite.
+  - ref: github://sous-io/sous-recipes/workflow/task-files@^1.2
+    reason: Lets /review attach its findings to the current task file.
+```
+
+An entry is a ref, written exactly as a `subscribes` entry is, or `{ ref, reason }`. Write the `reason` for
+someone deciding whether to say yes: what the other recipe adds to yours, and when to skip it. It is shown
+shortened when it is long, so put the point in its first sentence.
+
+!> A sous older than 1.2.0 refuses a manifest that holds `recommends`, so every subscriber needs sous 1.2.0 or
+later once your recipe uses it. `sous repo release` warns about each recipe that does.
+
+A recommended recipe may be missing, because the subscriber declined it, so a recommendation gives your
+templates nothing: an include line resolves only against your recipe and what it lists under `depends` or
+`subscribes`, and a recommended recipe's questions are asked only when the subscriber accepts it. Write your
+instructions so they still read correctly without it ("if the task-files skill is present, ...").
+
 ## Cut a release
 
 `sous repo release` publishes new versions: one run raises versions, regenerates `sous.index.json`, commits both,

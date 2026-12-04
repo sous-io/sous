@@ -459,11 +459,12 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Links: the project and machine-wide links maps; editable checkouts | `repo.link`, `repo.unlink` | intents; `recipes.links` service |
 | How one recipe brings in another (`depends`, `subscribes`) | `recipes.declarations` | service, singleton |
 | The facts a repository publishes about each version (its dependencies with their ranges, its declared lists, its variables), the replacements of retired recipes, settling dependencies written several ways, and reading a repository from one tree (a working tree, or a commit in the git object store) | `recipes.published` | service, config; `sous repo release` and every client reading a repository use it |
+| Recommendations (`recommends`): reading them from manifests and the index, offering them on `subscription.add` and `recipe.update`, the `--accept-recommendations` and `--decline-recommendations` switches, and recording declines | `subscription.add`, `recipe.update` | intents |
 | The `~` sigil: which directory an include of a pinned recipe means | `compiler.namespace-resolver` | service, config; type declared by `sous-plugin-compiler` |
 | Index and lockfile lookups for refs | `ref-lookup` entities | entities |
 | Browsing namespaces and recipes | `catalog.list`, `catalog.show` | intents |
 | Planning an update of pinned versions | `recipe.update` | intent |
-| The config keys `repos`, `subscriptions`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
+| The config keys `repos`, `subscriptions`, `declinedRecommendations`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
 
 Removing a repository reports what it deletes from the compiler's state file (ruled 2026-10-29):
 

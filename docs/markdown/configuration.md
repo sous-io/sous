@@ -456,6 +456,23 @@ Two more keys settle what plugins do:
 `sous plugins show` lists every plugin and what it adds. Recipes may ship plugins too; see
 [where plugins come from](architecture/specifications/S1-engine.md#where-plugins-come-from).
 
+## Declined recommendations
+
+`declinedRecommendations` (`string[]`, default `[]`) lists the recipes this project said no to when a
+subscribed recipe [recommended](repositories-consuming.md#recommended-recipes) them, so sous does not offer
+them again. Each entry is a recipe (`namespace/recipe`) or a whole namespace (`namespace`), in canonical form.
+
+Sous writes it to `.sous/conf.d/510-subscriptions.jsonc` when you decline a recommendation, or pass
+`--decline-recommendations` to `sous subscription add` or `sous update`. `sous subscription add` with a
+declined ref removes that entry. You may edit the list by hand too; once an entry is deleted, sous offers
+that recommendation again the next time a subscription or an update brings it.
+
+```jsonc
+{
+  "declinedRecommendations": ["quality/lint-rules", "workflow"]
+}
+```
+
 ## Outputs, the state file and backups
 
 Sous records every file it writes in the state file, `.sous/sous.state.json` by default

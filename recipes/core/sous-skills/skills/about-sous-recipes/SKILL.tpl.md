@@ -3,7 +3,7 @@ name: about-sous-recipes
 description: >
   YOU MUST load this skill when creating or changing a sous recipe: its sous.recipe.yaml, its
   version, the variables it asks for, the files it publishes, a Sous plugin it ships or requires,
-  its depends or subscribes lists, or a partial or @~ include inside it.
+  its depends, subscribes or recommends lists, or a partial or @~ include inside it.
 user-invocable: false
 license: Apache-2.0
 compatibility:
@@ -21,8 +21,9 @@ load `about-agent-skills`.
 
 ## The Manifest
 
-The manifest is YAML or JSON, never JavaScript, and unknown keys are refused except extension keys
-starting with `x-`. A typical one:
+The manifest is YAML or JSON, never JavaScript. A key sous does not know is skipped with a warning (a
+sous older than 1.2.0 refuses it instead); extension keys starting with `x-` are carried through
+with no warning. A typical one:
 
 ```yaml
 formatVersion: 1
@@ -59,7 +60,7 @@ The fields in that example:
   `projectRoot`, which sous sets itself (to the directory holding `.sous/`); setting it is an error. A recipe that only bundles others
   may leave `contents` out.
 - `plugin` and `requires` are described in "Shipping Sous Plugins" below.
-- `depends`, `subscribes` and `variables` are described below; `submissions` is in
+- `depends`, `subscribes`, `recommends` and `variables` are described below; `submissions` is in
   `about-sous-repos`.
 
 A file whose name contains `.tpl.` is rendered through LiquidJS and loses the `.tpl.`; every other
@@ -170,15 +171,17 @@ combination: secret, `local` or required if any definition is, and only the valu
 accepts. When no value can satisfy both (different types, no shared `enum` option), each recipe is
 asked separately under its recipe-scoped name.
 
-## Depends and Subscribes
+## Depends, Subscribes and Recommends
 
-Both lists name other recipes, and they do different things:
+The three lists name other recipes, and they do different things:
 
 - `depends` makes the other recipe a **library** for this one. It is fetched and pinned, and its
   files can be included from this recipe's templates, but its files never reach the subscriber's
   output.
 - `subscribes` is a **co-subscription**. The other recipe's files land, as if the project had
   subscribed to it too.
+- `recommends` is an **offer**. Sous asks the subscriber about each recommended recipe, showing its
+  `reason`, and subscribes to it only on a yes; a no is remembered, and never asked again.
 
 Under either list, the other recipe's questions are asked, and its answers are in this recipe's
 templates.
@@ -198,6 +201,25 @@ Each entry names its target by where it lives:
 
 `local://` locators and `repo:` short names are refused: both are one project's private view of a
 repository, and a published manifest is read everywhere.
+
+A `recommends` entry is a ref, written as above, or `{ ref, reason }`. Use it for a recipe that makes
+this one work better but that a subscriber could do without, and keep `subscribes` for what this
+recipe needs. The `reason` tells the subscriber what the other recipe adds and when to skip it; put
+the point in its first sentence, because a long one is shortened when shown.
+
+```yaml
+recommends:
+  - quality/lint-rules
+  - ref: quality/test-coverage
+    reason: >-
+      /review flags untested changes much more precisely when the coverage skill is present. Skip
+      it if your project has no test suite.
+```
+
+A recommended recipe may be missing, because the subscriber declined it: this recipe MUST NOT
+include its files or read its variables, and its instructions MUST read correctly without it. A
+sous older than 1.2.0 refuses a manifest holding `recommends`, and `sous repo release` warns about
+every recipe that uses it.
 
 ## Shipping Sous Plugins
 
