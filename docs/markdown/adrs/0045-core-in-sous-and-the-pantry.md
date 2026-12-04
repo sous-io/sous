@@ -61,7 +61,7 @@ official recipe repository from `sous-recipes` to `the-pantry`").
 5. **This repository publishes `core` itself, tags only**, from `.sous/recipes/core/sous-skills/`: the last
    job of `publish.yml` runs `sous repo release --ci --push` and pushes `core/sous-skills@<version>` with the
    workflow's own token. No deploy key and no second repository are involved.
-6. **One migration moves each project** (sous 1.2.0): lockfile pins move to `the-pantry` at its versions and
+6. **One migration moves each project** (sous 1.3.0): lockfile pins move to `the-pantry` at its versions and
    the `core` pin is dropped, to be pinned again from `sous`; `repos.sous-recipes.enabled: false` gains
    `repos.the-pantry.enabled: false` beside it; `repos.sous.enabled: false` is removed; `varMappings` targets
    follow the recipes; and a subscription's exact version that matches nothing in `the-pantry` (`1.2.0`) is

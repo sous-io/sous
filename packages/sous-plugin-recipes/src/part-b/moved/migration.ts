@@ -39,7 +39,7 @@ import { messageOf } from "../support.js";
 import { MOVED_REPOSITORIES, movedLockRepos, movedMappingTarget, movedTo, moveLockfile, raisedRange } from "./moved.js";
 
 /** The version of sous that stopped building in `sous-recipes`, whose migrations a project upgraded past it runs. */
-export const MOVE_MIGRATION_VERSION = "1.2.0";
+export const MOVE_MIGRATION_VERSION = "1.3.0";
 
 /** The config file endings this migration can edit, and the format each is parsed in. */
 const DATA_ENDINGS: ReadonlyArray<readonly [string, DocumentFormat]> = [

@@ -3,7 +3,7 @@
  *
  * `sous-recipes` is no longer built in: its recipes moved to `the-pantry`, each at the patch
  * version after the last one `sous-recipes` published, and the core recipe moved to `sous`. A
- * project last migrated to sous 1.1.0 still pins recipes from `sous-recipes`; the 1.2.0 migration
+ * project last migrated to sous 1.1.0 still pins recipes from `sous-recipes`; the 1.3.0 migration
  * (`packages/sous-plugin-recipes/src/part-b/moved/migration.ts`) moves its lockfile and its config.
  *
  * `the-pantry` is pointed at a local fixture repository through `repos.the-pantry.url`, which is

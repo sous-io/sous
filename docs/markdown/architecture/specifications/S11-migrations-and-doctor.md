@@ -266,7 +266,7 @@ an error naming both.
 
 ### 2026-12-03: The move off `sous-recipes`
 
-`sous-plugin-recipes` adds `recipes/move-off-sous-recipes` at version `1.2.0`. `sous-recipes` is no longer
+`sous-plugin-recipes` adds `recipes/move-off-sous-recipes` at version `1.3.0`. `sous-recipes` is no longer
 built in: `core/sous-skills` is published by the `sous` repository, and every other recipe by `the-pantry`, a
 new repository holding a copy of each under the same key at one patch above its last `sous-recipes` version
 (1.4.2 becomes 1.4.3), and no older version (S2, "The built-in entries"; S17). The migration:

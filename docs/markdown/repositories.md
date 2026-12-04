@@ -268,7 +268,7 @@ These are ordinary config entries a person could have written by hand:
 
 **Upgrading from `sous-recipes`.** [`sous-recipes`](https://github.com/sous-io/sous-recipes) is no
 longer built in; each of its recipes is retired and names its new home. The first command a project
-runs with sous 1.2.0 or later runs a migration that moves each pin to the same recipe in
+runs with sous 1.3.0 or later runs a migration that moves each pin to the same recipe in
 `the-pantry`, at the newest version it publishes (one patch above the last `sous-recipes` version:
 1.4.2 becomes 1.4.3), drops the `core` pin so the next build pins `core` from `sous`, raises an
 exact version in a subscription to the new one (a range that still matches is left alone), and
