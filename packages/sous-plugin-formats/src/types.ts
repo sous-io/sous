@@ -331,13 +331,17 @@ export type PublishedDataLocation =
 export interface FormatsRepoLocation {
     /** The directories a manifest may sit in, relative to the root, in the order they are looked in. */
     readonly directories: readonly string[];
-    /** The repository manifest of the repository at `root`: at the root, then in `.sous/`. */
-    find(root: string): RepoManifestLocation | undefined;
+    /**
+     * The repository manifest of the repository at `root`: at the root, then in `.sous/`. `isFile`
+     * says whether a path is a file; the filesystem unless another tree (a git commit) is read.
+     */
+    find(root: string, isFile?: (file: string) => boolean): RepoManifestLocation | undefined;
     /**
      * Where the published data lives: `index: tags`; `index: <path>.json`; `index: embedded` or a
-     * `published:` block; a `sous.index.json` beside the manifest; otherwise nothing yet.
+     * `published:` block; a `sous.index.json` beside the manifest; otherwise nothing yet. `exists`
+     * says whether a file exists; the filesystem unless another tree is read.
      */
-    publishedData(manifest: RepoManifest, location: RepoManifestLocation): PublishedDataLocation;
+    publishedData(manifest: RepoManifest, location: RepoManifestLocation, exists?: (file: string) => boolean): PublishedDataLocation;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -531,9 +535,10 @@ export interface FoundManifest<T> {
 export interface FormatsManifests {
     /**
      * The manifest file in a directory, or `undefined`. For `repo`, the directory is a repository
-     * root, and the manifest is looked for there, then in its `.sous/` directory.
+     * root, and the manifest is looked for there, then in its `.sous/` directory. `isFile` says
+     * whether a path is a file; the filesystem unless another tree (a git commit) is read.
      */
-    find(directory: string, kind: ManifestKind): string | undefined;
+    find(directory: string, kind: ManifestKind, isFile?: (file: string) => boolean): string | undefined;
     /** Reads and checks the recipe manifest in a directory; `undefined` when there is none. */
     readRecipe(directory: string): Promise<FoundManifest<RecipeManifest> | undefined>;
     /**

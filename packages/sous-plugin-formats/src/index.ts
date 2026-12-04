@@ -71,8 +71,8 @@ export const formatsPlugin: PluginDefinition = definePlugin({
             "formats.repo-location",
             () => ({
                 directories: REPO_MANIFEST_DIRECTORIES,
-                find: (root) => locateRepoManifest(root),
-                publishedData: (manifest, location) => publishedDataOf(manifest, location),
+                find: (root, isFile) => locateRepoManifest(root, isFile),
+                publishedData: (manifest, location, exists) => publishedDataOf(manifest, location, exists),
             }),
             once,
         );

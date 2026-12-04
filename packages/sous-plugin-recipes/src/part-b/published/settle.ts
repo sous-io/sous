@@ -11,34 +11,16 @@
 
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
+import type { Reporter } from "@sous-io/sous-plugin-api";
+import { INDEX_FILENAME as INDEX_FILE } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
-import type { ReleaseProblem } from "../types.js";
-import type { AuthoringTools } from "../tools.js";
-import { describeError } from "../shared/problems.js";
-import { keyOf, locationOf, namespaceNameOf, rangeOf, readingsOf } from "../shared/refs.js";
-import { INDEX_FILE, type RepoValidation } from "../shared/repository.js";
+import type { IndexReader, PublishedProblem, PublishedRepo, SettledDependency, SettleResult } from "../../types.js";
+import { describeError } from "../../part-a/util.js";
+import { keyOf, locationOf, namespaceNameOf, rangeOf, readingsOf } from "./refs.js";
+import type { PublishedTools } from "./tools.js";
 
-/** What one dependency settled on. */
-export interface SettledDependency {
-    /** The canonical identity of the repository publishing it. */
-    readonly identity: string;
-    /** The recipe keys it reaches there: one for a recipe, every recipe of a namespace. */
-    readonly keys: string[];
-    /** The range the manifest wrote. */
-    readonly range?: string;
-}
-
-/** What settling found. */
-export interface SettleResult {
-    /** Keyed by the dependency as written, trimmed. */
-    readonly settled: Map<string, SettledDependency>;
-    /** Every one is an error. */
-    readonly problems: ReleaseProblem[];
-}
-
-/** Reads the index of the repository at a location. */
-export type IndexReader = (location: RefLocation) => Promise<IndexFile>;
+export type { IndexReader, SettledDependency, SettleResult };
 
 /** Whether readings need an index to settle: more than one, or a browser path. */
 export function needsSettling(readings: readonly SousRef[]): boolean {
@@ -49,9 +31,9 @@ export function needsSettling(readings: readonly SousRef[]): boolean {
  * Settles every dependency that reads more than one way. Nothing is read for the others, so a
  * repository that uses none of these forms releases offline.
  */
-export async function settleDependencyLocations(tools: AuthoringTools, validation: RepoValidation, readIndex?: IndexReader): Promise<SettleResult> {
+export async function settleDependencyLocations(tools: PublishedTools, validation: PublishedRepo, readIndex?: IndexReader): Promise<SettleResult> {
     const settled = new Map<string, SettledDependency>();
-    const problems: ReleaseProblem[] = [];
+    const problems: PublishedProblem[] = [];
     const indexes = new Map<string, Promise<IndexFile>>();
     const reader = readIndex ?? ((location: RefLocation) => readIndexThroughHost(tools, location));
     const indexAt = (location: RefLocation): Promise<IndexFile> => {
@@ -109,7 +91,7 @@ interface IndexMatch {
     readonly label: string;
 }
 
-async function settleOne(tools: AuthoringTools, readings: readonly SousRef[], indexAt: (location: RefLocation) => Promise<IndexFile>): Promise<SettledDependency> {
+async function settleOne(tools: PublishedTools, readings: readonly SousRef[], indexAt: (location: RefLocation) => Promise<IndexFile>): Promise<SettledDependency> {
     const matches: IndexMatch[] = [];
 
     for (const reading of readings) {
@@ -166,7 +148,7 @@ async function settleOne(tools: AuthoringTools, readings: readonly SousRef[], in
 }
 
 /** The recipe keys a reading reaches in an index; empty when it publishes nothing of the kind. */
-function matchIndex(tools: AuthoringTools, reading: SousRef, index: IndexFile): string[] {
+function matchIndex(tools: PublishedTools, reading: SousRef, index: IndexFile): string[] {
     if (reading.kind === "recipe") {
         const key = keyOf(tools, reading);
 
@@ -198,14 +180,14 @@ function matchIndex(tools: AuthoringTools, reading: SousRef, index: IndexFile): 
  * Reads `sous.index.json` at `HEAD` through the location's `repository-host` entity: its token
  * sources in order, then its read strategies in order, the first that reads it winning.
  */
-export async function readIndexThroughHost(tools: AuthoringTools, location: RefLocation): Promise<IndexFile> {
+export async function readIndexThroughHost(tools: PublishedTools, location: RefLocation, reporter?: Reporter): Promise<IndexFile> {
     const host = tools.entities.get("repository-host", location.provider);
 
     if (host === undefined) {
         throw new ConfigError(`No plugin reads repositories of the host '${location.provider}', so ${location.url} cannot be read.`);
     }
 
-    const ctx = tools.hostContext();
+    const ctx = tools.hostContext(reporter);
     const repository = host.canonicalize(location.url);
     let token;
 

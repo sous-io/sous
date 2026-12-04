@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
-import type { RepositoryHostEntity } from "@sous-io/sous-plugin-recipes/types";
+import type { RepositoryHostEntity } from "../../types.js";
 import type { RefLocation } from "@sous-io/sous-plugin-refs/types";
-import { locationFor, parseTestRef, testTools } from "../../test/support/standins.js";
-import type { RepoValidation } from "../shared/repository.js";
+import { locationFor, parseTestRef, testTools } from "../../../test/published/standins.js";
+import type { PublishedRepo } from "../../types.js";
 import { needsSettling, readIndexThroughHost, settleDependencyLocations } from "./settle.js";
 
 /** Every reading of a dependency as a manifest may write it. */
@@ -56,7 +56,7 @@ function serving(byRepo: Record<string, string[] | "offline">) {
 }
 
 /** A validated repository holding one recipe that declares the given dependencies. */
-function validationWith(depends: string[]): RepoValidation {
+function validationWith(depends: string[]): PublishedRepo {
   return {
     rootDir: "/repo",
     manifestPath: "/repo/sous.repo.yaml",
@@ -72,7 +72,7 @@ function validationWith(depends: string[]): RepoValidation {
         manifest: { namespace: "core", name: "example", version: "1.0.0", depends },
       },
     ],
-  } as unknown as RepoValidation;
+  } as unknown as PublishedRepo;
 }
 
 /** Settles a repository whose one recipe declares `depends`, against `byRepo`. */

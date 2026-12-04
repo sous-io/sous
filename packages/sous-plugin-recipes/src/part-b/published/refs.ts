@@ -1,15 +1,15 @@
 /**
  * Reading the `depends` and `subscribes` entries of a manifest through sous-plugin-refs, and the few
- * facts a release needs from each reading.
+ * facts published data needs from each reading.
  */
 
 import type { DependencyKind } from "@sous-io/sous-plugin-formats/types";
-import type { DependencyDeclaration } from "@sous-io/sous-plugin-recipes/types";
+import type { DependencyDeclaration } from "../../types.js";
 import type { NamedRef, RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
-import type { AuthoringTools } from "../tools.js";
+import type { PublishedTools } from "./tools.js";
 
 /** Every reading of one manifest entry, or `undefined` when it does not parse (validation reports it). */
-export function readingsOf(tools: AuthoringTools, written: string): SousRef[] | undefined {
+export function readingsOf(tools: PublishedTools, written: string): SousRef[] | undefined {
     try {
         return tools.refs.parse(written.trim(), "manifest").refs;
     } catch {
@@ -23,7 +23,7 @@ export function isNamedRef(ref: SousRef): ref is NamedRef {
 }
 
 /** Where a ref says its repository lives, or `undefined` for one in this same repository. */
-export function locationOf(tools: AuthoringTools, ref: SousRef): RefLocation | undefined {
+export function locationOf(tools: PublishedTools, ref: SousRef): RefLocation | undefined {
     if (ref.kind === "repo") {
         return ref.location;
     }
@@ -32,7 +32,7 @@ export function locationOf(tools: AuthoringTools, ref: SousRef): RefLocation | u
 }
 
 /** The range a ref was written with. */
-export function rangeOf(tools: AuthoringTools, ref: SousRef): string | undefined {
+export function rangeOf(tools: PublishedTools, ref: SousRef): string | undefined {
     if (ref.kind === "repo") {
         return ref.range;
     }
@@ -41,7 +41,7 @@ export function rangeOf(tools: AuthoringTools, ref: SousRef): string | undefined
 }
 
 /** The namespace a ref sits in. */
-export function namespaceNameOf(tools: AuthoringTools, ref: SousRef): string | undefined {
+export function namespaceNameOf(tools: PublishedTools, ref: SousRef): string | undefined {
     if (ref.kind === "namespace") {
         return ref.name;
     }
@@ -50,7 +50,7 @@ export function namespaceNameOf(tools: AuthoringTools, ref: SousRef): string | u
 }
 
 /** The stored `namespace/recipe` key of a recipe ref. */
-export function keyOf(tools: AuthoringTools, ref: SousRef): string {
+export function keyOf(tools: PublishedTools, ref: SousRef): string {
     return tools.format.key(ref);
 }
 
@@ -92,7 +92,7 @@ export function foldDeclaration(before: GatheredDeclaration | undefined, entry: 
  * entries gathered here otherwise.
  */
 export function declarationFor(
-    tools: AuthoringTools,
+    tools: PublishedTools,
     source: { readonly depends?: readonly string[]; readonly subscribes?: readonly string[] },
     key: string,
     gathered: GatheredDeclaration | undefined,

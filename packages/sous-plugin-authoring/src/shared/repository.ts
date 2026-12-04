@@ -4,18 +4,18 @@
  * declared namespace, no two recipes share a key, no recipe publishes a symbolic link, and no two
  * variable definitions quietly claim the same environment variable.
  *
- * Nothing here runs git or touches the network; it reads files and reports.
+ * The files are read by `recipes.published` (`readSnapshot`), which a client reading a repository at a
+ * tag shares; the checks a release adds are here. Nothing here runs git or touches the network.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { possibleContentKinds } from "@sous-io/sous-plugin-formats";
-import type {} from "@sous-io/sous-plugin-recipes/types";
-import type { RecipeManifest, RepoManifest } from "@sous-io/sous-plugin-formats/types";
+import type { PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
+import type { RepoManifest } from "@sous-io/sous-plugin-formats/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
-import { describeError } from "./problems.js";
 
 /** The file name of a repository manifest, as messages name it. */
 export const REPO_MANIFEST_FILE = "sous.repo.yaml";
@@ -31,9 +31,9 @@ export const MANIFEST_EXTENSIONS = [".yaml", ".yml", ".json", ".jsonc"] as const
 
 /**
  * A recipe manifest a release can publish: it names its namespace and its version. The manifest
- * format leaves both optional; a release requires them.
+ * format leaves both optional; a release requires them. Owned by sous-plugin-recipes.
  */
-export type PublishableRecipeManifest = RecipeManifest & { namespace: string; version: string };
+export type { PublishableRecipeManifest };
 
 /** A repository manifest a release can work from: it names the repository. */
 export type ReleasableRepoManifest = RepoManifest & { name: string };
@@ -120,36 +120,36 @@ export function repoRootAround(tools: AuthoringTools, startDir: string): string 
 /**
  * Reads and checks a whole recipe repository. The repository manifest itself must parse, since
  * there is nothing to report against without it; everything below it is collected into `problems`.
+ * Reading is `recipes.published`'s (`readSnapshot`); the checks a release adds are here.
  */
 export async function validateRepo(tools: AuthoringTools, rootDir: string): Promise<RepoValidation> {
-    const manifestPath = tools.manifests.find(rootDir, "repo");
+    const snapshot = await tools.published.readSnapshot(tools.published.workingTree(rootDir));
+    const manifestPath = snapshot.manifestPath;
 
-    if (manifestPath === undefined) {
-        throw new ConfigError(`${rootDir} holds no '${REPO_MANIFEST_FILE}', so it is not a sous recipe repository.`);
-    }
-
-    const parsed = tools.repoManifest.parse(await tools.manifests.readFile(manifestPath), manifestPath);
-
-    if (parsed.name === undefined) {
+    if (snapshot.manifest.name === undefined) {
         throw new ConfigError(
             `The repository manifest at ${manifestPath} names no 'name'.\n` +
                 `  A repository this version of sous releases names itself; add a 'name', such as 'team-recipes'.`,
         );
     }
 
-    const manifest = parsed as ReleasableRepoManifest;
-    const problems: ReleaseProblem[] = [];
+    const manifest = snapshot.manifest as ReleasableRepoManifest;
+    const problems: ReleaseProblem[] = [...snapshot.problems];
     const recipes: ValidatedRecipe[] = [];
     const seenKeys = new Map<string, string>();
     const manifestName = path.basename(manifestPath);
 
-    for (const recipePath of manifest.recipes) {
-        const dir = path.join(rootDir, recipePath);
-        const found = await readRecipe(tools, rootDir, recipePath, dir, manifestName, problems);
-
-        if (found === undefined) {
+    for (const read of snapshot.recipes) {
+        if (read.manifest.version === undefined) {
+            problems.push({
+                level: "error",
+                where: relative(rootDir, read.manifestPath),
+                message: `the recipe manifest names no 'version'. A recipe this repository publishes has a version; add one, such as '1.0.0'.`,
+            });
             continue;
         }
+
+        const found: ValidatedRecipe = { ...read, manifest: read.manifest as PublishableRecipeManifest };
 
         if (!Object.hasOwn(manifest.namespaces ?? {}, found.manifest.namespace)) {
             problems.push({
@@ -177,14 +177,14 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
             seenKeys.set(found.key, relative(rootDir, found.manifestPath));
         }
 
-        problems.push(...checkSymlinks(recipePath, dir));
+        problems.push(...checkSymlinks(found.path, found.dir));
         recipes.push(found);
     }
 
     problems.push(...checkVariableEnvNames(tools, rootDir, recipes));
     problems.push(...checkContentKinds(tools, rootDir, recipes));
 
-    return { rootDir, manifestPath, manifest, recipes, problems };
+    return { rootDir: snapshot.rootDir, manifestPath, manifest, recipes, problems };
 }
 
 /**
@@ -282,98 +282,6 @@ export function toPosix(value: string): string {
     return value.split(path.sep).join("/");
 }
 
-async function readRecipe(
-    tools: AuthoringTools,
-    rootDir: string,
-    recipePath: string,
-    dir: string,
-    manifestName: string,
-    problems: ReleaseProblem[],
-): Promise<ValidatedRecipe | undefined> {
-    if (/[*?[\]{}]/.test(recipePath)) {
-        problems.push({
-            level: "error",
-            where: recipePath,
-            message:
-                `this entry is a glob pattern, and this version of sous releases only recipe folders listed one by ` +
-                `one. List each recipe folder under 'recipes' in ${manifestName}.`,
-        });
-
-        return undefined;
-    }
-
-    if (!isDirectory(dir)) {
-        problems.push({
-            level: "error",
-            where: recipePath,
-            message:
-                `${manifestName} lists this recipe folder, but there is no directory there. Create it, or remove the ` +
-                `path from the 'recipes' list.`,
-        });
-
-        return undefined;
-    }
-
-    let manifestPath: string | undefined;
-
-    try {
-        manifestPath = tools.manifests.find(dir, "recipe");
-    } catch (error) {
-        problems.push({ level: "error", where: recipePath, message: describeError(error) });
-
-        return undefined;
-    }
-
-    if (manifestPath === undefined) {
-        problems.push({
-            level: "error",
-            where: recipePath,
-            message: `there is no recipe manifest in this folder. Every folder listed under 'recipes' holds one '${RECIPE_MANIFEST_FILE}'.`,
-        });
-
-        return undefined;
-    }
-
-    try {
-        const raw = await tools.manifests.readFile(manifestPath);
-        const manifest = tools.recipeManifest.parse(raw, manifestPath);
-        const where = relative(rootDir, manifestPath);
-
-        if (manifest.namespace === undefined) {
-            problems.push({
-                level: "error",
-                where,
-                message: `the recipe manifest names no 'namespace'. A recipe this repository publishes names its namespace; add one.`,
-            });
-
-            return undefined;
-        }
-
-        if (manifest.version === undefined) {
-            problems.push({
-                level: "error",
-                where,
-                message: `the recipe manifest names no 'version'. A recipe this repository publishes has a version; add one, such as '1.0.0'.`,
-            });
-
-            return undefined;
-        }
-
-        return {
-            path: recipePath,
-            dir,
-            manifestPath,
-            manifest: manifest as PublishableRecipeManifest,
-            key: `${manifest.namespace}/${manifest.name}`,
-            raw,
-        };
-    } catch (error) {
-        problems.push({ level: "error", where: relative(rootDir, manifestPath), message: describeError(error) });
-
-        return undefined;
-    }
-}
-
 interface EnvClaim {
     envName: string;
     variableName: string;
@@ -459,14 +367,6 @@ function isIntentional(raw: unknown, index: number): boolean {
     const entry: unknown = variables[index];
 
     return typeof entry === "object" && entry !== null && (entry as Record<string, unknown>)[INTENTIONAL_EXTENSION_KEY] === true;
-}
-
-function isDirectory(candidate: string): boolean {
-    try {
-        return fs.statSync(candidate).isDirectory();
-    } catch {
-        return false;
-    }
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * The owners sous-plugin-authoring works through, gathered once per intent run: the git runner, the
- * format parsers, the recipe hash, the ref services, the recipe declarations, the variable names and
- * the repository hosts. Every module takes this bundle instead of reaching for `ctx`, so a test hands
+ * format parsers, the recipe hash, the ref services, the recipe declarations, the published-data
+ * service, the variable names and the repository hosts. Every module takes this bundle instead of reaching for `ctx`, so a test hands
  * in stand-ins for plugins that are not written yet.
  */
 
@@ -17,7 +17,7 @@ import type {
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
-import type { RecipesDeclarations, RecipesLinks, RepositoryHostContext } from "@sous-io/sous-plugin-recipes/types";
+import type { RecipesDeclarations, RecipesLinks, RecipesPublished, RepositoryHostContext } from "@sous-io/sous-plugin-recipes/types";
 import type { RefsFormat, RefsLocations, RefsPicker, RefsResolver } from "@sous-io/sous-plugin-refs/types";
 import type { VariablesNames } from "@sous-io/sous-plugin-variables/types";
 
@@ -38,6 +38,8 @@ export interface AuthoringTools {
     /** `undefined` when sous-plugin-recipes is not active; the fold rule below is used then. */
     readonly declarations: RecipesDeclarations | undefined;
     readonly names: VariablesNames;
+    /** The facts a repository publishes (`recipes.published`). */
+    readonly published: RecipesPublished;
     readonly entities: EntityReader;
     readonly env: Environment;
     readonly reporter: Reporter;
@@ -91,6 +93,7 @@ export function toolsFrom(ctx: Context): AuthoringTools {
     const format = lazy(() => services.get("refs.format"));
     const locations = lazy(() => services.get("refs.locations"));
     const names = lazy(() => services.get("variables.names"));
+    const published = lazy(() => services.get("recipes.published"));
     const declarations = lazy(() => (services.has("recipes.declarations") ? services.get("recipes.declarations") : undefined));
 
     return {
@@ -126,6 +129,9 @@ export function toolsFrom(ctx: Context): AuthoringTools {
         },
         get names() {
             return names();
+        },
+        get published() {
+            return published();
         },
         entities: ctx.entities,
         env: ctx.env,

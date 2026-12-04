@@ -20,24 +20,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexReplacement, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
+import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
+import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SnapshotRecipe, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
 import { describeError } from "../shared/problems.js";
-import {
-    declarationFor,
-    foldDeclaration,
-    isNamedRef,
-    keyOf,
-    locationOf,
-    rangeOf,
-    readingsOf,
-    type CoveringEntry,
-    type GatheredDeclaration,
-} from "../shared/refs.js";
-import { INDEX_FILE, toPosix, validateRepo, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
-import type { SettledDependency } from "./settle.js";
+import { INDEX_FILE, toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import { tagFor } from "@sous-io/sous-plugin-formats";
 import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import { groupTagsByKey, listRecipeTags } from "./tags.js";
@@ -115,7 +104,6 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
 
     const recipes: IndexFile["recipes"] = {};
     const publishing = options.publishing ?? {};
-    const current = siblingState(validation, publishing);
 
     for (const recipe of validation.recipes) {
         if (!Object.hasOwn(namespaces, recipe.manifest.namespace)) {
@@ -152,7 +140,7 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
         const hasTag = recipeTags.some((entry) => entry.tag === tagName);
         const workingHash = await tools.hash.hashDirectory(recipe.dir);
         const where = relativeTo(rootDir, recipe.manifestPath);
-        const declared = declaredDependencies(tools, recipe, validation, options.settled);
+        const declared = tools.published.declaredDependencies(validation, recipe, options.settled);
 
         // History with a missing tag is a published version nothing can fetch.
         for (const [known, published] of Object.entries(existingVersions)) {
@@ -230,7 +218,7 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                     tag: tagName,
                     prerelease: semver.prerelease(version) !== null,
                     releasedAt: published?.releasedAt ?? now.toISOString(),
-                    ...describeVersion(recipe, declared, current),
+                    ...tools.published.describeVersion(validation, recipe, { declared, publishing }),
                 };
             }
 
@@ -370,170 +358,6 @@ export function describeIndexDrift(existing: IndexFile | undefined, rebuilt: Ind
 }
 
 // --- Dependencies ---------------------------------------------------------------------------
-
-type DeclaredLocation =
-    | { readonly where: "remote"; readonly repo: string; readonly range: string }
-    | {
-          readonly where: "sibling";
-          readonly range?: string;
-          /** True when the manifest names this recipe itself, not only its namespace. */
-          readonly named: boolean;
-      };
-
-type DeclaredDependency = DeclaredLocation & { readonly declared: string; readonly kind: DependencyKind };
-
-interface DeclaredDependencies {
-    /** Keyed `namespace/recipe`; a later declaration wins. */
-    readonly byKey: Map<string, DeclaredDependency>;
-    /** The namespaces of this repository the manifest declares whole. */
-    readonly namespaces: Set<string>;
-}
-
-interface SiblingState {
-    /** The version each recipe is released at: a sibling named with no range takes its major. */
-    readonly settled: Map<string, string>;
-}
-
-/** The dependencies a manifest declares, a whole-namespace one expanded into its recipes. */
-function declaredDependencies(
-    tools: AuthoringTools,
-    recipe: ValidatedRecipe,
-    validation: RepoValidation,
-    settled: Map<string, SettledDependency> = new Map(),
-): DeclaredDependencies {
-    const byKey = new Map<string, DeclaredLocation>();
-    const namespaces = new Set<string>();
-    const gathered = new Map<string, GatheredDeclaration>();
-    const declared: ReadonlyArray<readonly [DependencyKind, string]> = [
-        ...(recipe.manifest.depends ?? []).map((written) => ["depends", written] as const),
-        ...(recipe.manifest.subscribes ?? []).map((written) => ["subscribes", written] as const),
-    ];
-    const cover = (key: string, entry: CoveringEntry): void => {
-        gathered.set(key, foldDeclaration(gathered.get(key), entry));
-    };
-    const addSibling = (key: string, range: string | undefined, named: boolean): void => {
-        const before = byKey.get(key);
-        const namedBefore = before?.where === "sibling" && before.named;
-
-        byKey.set(key, { where: "sibling", ...(range === undefined ? {} : { range }), named: named || namedBefore });
-    };
-
-    for (const [kind, written] of declared) {
-        const answer = settled.get(written.trim());
-
-        if (answer !== undefined) {
-            for (const key of answer.keys) {
-                byKey.set(key, { where: "remote", repo: answer.identity, range: answer.range ?? "*" });
-                cover(key, { written, kind, named: answer.keys.length === 1 });
-            }
-
-            continue;
-        }
-
-        const readings = readingsOf(tools, written);
-        const parsed = readings?.[0];
-
-        // Several readings, or a browser path, are settled above or reported by settling.
-        if (readings === undefined || readings.length !== 1 || parsed === undefined || !isNamedRef(parsed)) {
-            continue;
-        }
-
-        const location = locationOf(tools, parsed);
-
-        if (location !== undefined) {
-            // A whole namespace elsewhere is read from that repository's own index by the consumer.
-            if (parsed.kind === "recipe") {
-                byKey.set(keyOf(tools, parsed), { where: "remote", repo: location.identity, range: rangeOf(tools, parsed) ?? "*" });
-                cover(keyOf(tools, parsed), { written, kind, named: true });
-            }
-
-            continue;
-        }
-
-        if (parsed.kind === "recipe") {
-            addSibling(keyOf(tools, parsed), rangeOf(tools, parsed), true);
-            cover(keyOf(tools, parsed), { written, kind, named: true });
-            continue;
-        }
-
-        namespaces.add(parsed.name);
-
-        for (const entry of validation.recipes) {
-            if (entry.manifest.namespace === parsed.name && entry.key !== recipe.key) {
-                addSibling(entry.key, undefined, false);
-                cover(entry.key, { written, kind, named: false });
-            }
-        }
-    }
-
-    const described = new Map<string, DeclaredDependency>();
-    const source = { depends: recipe.manifest.depends ?? [], subscribes: recipe.manifest.subscribes ?? [] };
-    // An entry settled from several readings is known only here; otherwise the owner says.
-    const usesSettled = [...source.depends, ...source.subscribes].some((entry) => settled.has(entry.trim()));
-
-    for (const [key, dependency] of byKey) {
-        const fold = gathered.get(key)!;
-        const how = (usesSettled ? undefined : declarationFor(tools, source, key, fold)) ?? fold;
-
-        described.set(key, { ...dependency, declared: how.declared, kind: how.kind });
-    }
-
-    return { byKey: described, namespaces };
-}
-
-/**
- * What each recipe is released at for one resolution. A new version counts this run's versions; a
- * version rebuilt from its tag counts the manifests at that tag.
- */
-function siblingState(validation: RepoValidation, publishing?: Record<string, string>): SiblingState {
-    const settled = new Map<string, string>();
-
-    for (const recipe of validation.recipes) {
-        settled.set(recipe.key, publishing?.[recipe.key] ?? recipe.manifest.version);
-    }
-
-    return { settled };
-}
-
-/**
- * A recipe's declared dependencies as the ranges its entry publishes (ADR 0023). A sibling with no
- * range may take the same major as the version released alongside it (`^<that version>`); a declared
- * range is recorded as written; one in another repository records that repository and the range. No
- * exact version is recorded: the consuming project's lockfile is the only lock.
- */
-function resolveIndexDependencies(declared: DeclaredDependencies, siblings: SiblingState): Record<string, IndexDependency> {
-    const resolved: Record<string, IndexDependency> = {};
-
-    for (const [key, dependency] of declared.byKey) {
-        const how = { declared: dependency.declared, kind: dependency.kind };
-
-        if (dependency.where === "remote") {
-            resolved[key] = { repo: dependency.repo, range: dependency.range, ...how };
-            continue;
-        }
-
-        resolved[key] = { range: dependency.range ?? siblingRange(siblings.settled.get(key)), ...how };
-    }
-
-    return resolved;
-}
-
-/** The range a sibling named with no range is recorded with: its major at release, else anything. */
-function siblingRange(version: string | undefined): string {
-    return version === undefined ? "*" : `^${version}`;
-}
-
-type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "variables">;
-
-/** What a version records beyond its hash, tag and date; recorded even when empty. */
-function describeVersion(recipe: ValidatedRecipe, declared: DeclaredDependencies, siblings: SiblingState): VersionDescription {
-    return {
-        dependencies: resolveIndexDependencies(declared, siblings),
-        depends: (recipe.manifest.depends ?? []).map((written) => written.trim()),
-        subscribes: (recipe.manifest.subscribes ?? []).map((written) => written.trim()),
-        variables: recipe.manifest.variables ?? [],
-    };
-}
 
 /** The lists the index records for a published version must still equal its manifest's. */
 function checkRecordedLists(key: string, version: string, published: IndexVersion, recipe: ValidatedRecipe): ReleaseProblem[] {
@@ -726,60 +550,59 @@ async function rebuildTaggedVersion(
     settled?: Map<string, SettledDependency>,
     section: "recipes" | "retired" = "recipes",
 ): Promise<RebuiltVersion> {
-    return git.withTree(tag.tag, ".", async (treeDir) => {
-        let snapshot: RepoValidation | undefined;
-        let tagged: ValidatedRecipe | undefined;
-        let reason = `The repository manifest at that tag does not list '${key}'.`;
+    let snapshot: RepoSnapshot | undefined;
+    let tagged: SnapshotRecipe | undefined;
+    let reason = `The repository manifest at that tag does not list '${key}'.`;
 
-        try {
-            snapshot = await validateRepo(tools, treeDir);
-            tagged = snapshot.recipes.find((entry) => entry.key === key);
-        } catch (error) {
-            reason = describeError(error);
-        }
+    // The manifests are read from the git object store; only the recipe's own folder is checked out, to hash it.
+    try {
+        snapshot = await tools.published.readSnapshot(await tools.published.treeAt(git.rootDir, tag.tag));
+        tagged = snapshot.recipes.find((entry) => entry.key === key);
+    } catch (error) {
+        reason = describeError(error);
+    }
 
-        const where = `${INDEX_FILE} ${section}['${key}'].versions['${tag.version}']`;
-        const recipePath = knownPath ?? tagged?.path;
+    const where = `${INDEX_FILE} ${section}['${key}'].versions['${tag.version}']`;
+    const recipePath = knownPath ?? tagged?.path;
 
-        if (recipePath === undefined) {
-            return {
-                description: {},
-                problems: [
-                    {
-                        level: "warning",
-                        recipe: key,
-                        where,
-                        message: `version ${tag.version} is left out of the index, because sous could not find the recipe's folder at the tag '${tag.tag}'.\n  ${reason}`,
-                    },
-                ],
-            };
-        }
-
-        const hash = await tools.hash.hashDirectory(path.join(treeDir, ...recipePath.split("/")));
-        const summary = tagged?.manifest.description === undefined ? {} : { summary: tagged.manifest.description };
-
-        if (snapshot !== undefined && tagged !== undefined) {
-            const description = describeVersion(tagged, declaredDependencies(tools, tagged, snapshot, settled), siblingState(snapshot));
-
-            return { hash, path: recipePath, ...summary, description, problems: [] };
-        }
-
+    if (recipePath === undefined) {
         return {
-            hash,
-            path: recipePath,
             description: {},
             problems: [
                 {
                     level: "warning",
                     recipe: key,
                     where,
-                    message:
-                        `version ${tag.version} was rebuilt from the tag '${tag.tag}' without its dependencies, because sous ` +
-                        `could not read the recipe at that tag.\n  ${reason}`,
+                    message: `version ${tag.version} is left out of the index, because sous could not find the recipe's folder at the tag '${tag.tag}'.\n  ${reason}`,
                 },
             ],
         };
-    });
+    }
+
+    const hash = await git.withTree(tag.tag, recipePath, (dir) => tools.hash.hashDirectory(dir));
+    const summary = tagged?.manifest.description === undefined ? {} : { summary: tagged.manifest.description };
+
+    if (snapshot !== undefined && tagged !== undefined) {
+        const description = tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) });
+
+        return { hash, path: recipePath, ...summary, description, problems: [] };
+    }
+
+    return {
+        hash,
+        path: recipePath,
+        description: {},
+        problems: [
+            {
+                level: "warning",
+                recipe: key,
+                where,
+                message:
+                    `version ${tag.version} was rebuilt from the tag '${tag.tag}' without its dependencies, because sous ` +
+                    `could not read the recipe at that tag.\n  ${reason}`,
+            },
+        ],
+    };
 }
 
 async function releasedAtOf(git: RepoGit, tag: string): Promise<{ releasedAt?: string }> {
@@ -951,7 +774,7 @@ async function retiredRecipes(tools: AuthoringTools, git: RepoGit, input: Retire
             continue;
         }
 
-        const settled = settleReplacements(tools, key, declared[key]?.replacements ?? [], live, where, input.settled);
+        const settled = tools.published.settleReplacements({ key, written: declared[key]?.replacements ?? [], live, where, ...(input.settled === undefined ? {} : { settled: input.settled }) });
 
         problems.push(...settled.problems);
         retired[key] = {
@@ -963,89 +786,6 @@ async function retiredRecipes(tools: AuthoringTools, git: RepoGit, input: Retire
     }
 
     return { retired, problems };
-}
-
-/**
- * The replacements `sous.repo.yaml` names for one retired recipe, each settled to one recipe: in
- * this repository (which must publish it) or in another one (named by a locator, and recorded with
- * that repository's identity). Nothing is read upstream for a locator that reads one way.
- */
-function settleReplacements(
-    tools: AuthoringTools,
-    key: string,
-    written: readonly string[],
-    live: ReadonlySet<string>,
-    where: string,
-    settled: Map<string, SettledDependency> = new Map(),
-): { replacements: IndexReplacement[]; problems: ReleaseProblem[] } {
-    const replacements: IndexReplacement[] = [];
-    const problems: ReleaseProblem[] = [];
-    const refuse = (index: number, message: string): void => {
-        problems.push({ level: "error", recipe: key, where: `${where}.replacements[${index}]`, message });
-    };
-
-    written.forEach((entry, index) => {
-        const declared = entry.trim();
-        const answer = settled.get(declared);
-
-        if (answer !== undefined) {
-            if (answer.keys.length !== 1) {
-                refuse(index, `'${declared}' names ${answer.keys.length === 0 ? "no recipe" : "several recipes"}, and a replacement names exactly one recipe.`);
-            } else {
-                replacements.push({ key: answer.keys[0]!, repo: answer.identity, declared });
-            }
-
-            return;
-        }
-
-        const readings = readingsOf(tools, declared);
-
-        if (readings === undefined || readings.length === 0) {
-            refuse(index, `'${declared}' could not be read as a recipe ref. Write 'namespace/recipe', or a locator naming a recipe in another repository.`);
-
-            return;
-        }
-
-        // Several readings were settled above, or settling reported why it could not.
-        if (readings.length > 1) {
-            return;
-        }
-
-        const reading = readings[0]!;
-
-        if (reading.kind !== "recipe") {
-            refuse(
-                index,
-                `'${declared}' names a ${reading.kind === "namespace" ? "namespace" : "repository"}, and a replacement names one recipe: ` +
-                    `write 'namespace/recipe', or a locator naming a recipe in another repository.`,
-            );
-
-            return;
-        }
-
-        const replacement = keyOf(tools, reading);
-        const location = locationOf(tools, reading);
-
-        if (location !== undefined) {
-            replacements.push({ key: replacement, repo: location.identity, declared });
-
-            return;
-        }
-
-        if (replacement === key) {
-            refuse(index, `'${declared}' names the retired recipe itself.`);
-        } else if (!live.has(replacement)) {
-            refuse(
-                index,
-                `'${declared}' names a recipe this repository does not publish. A replacement in this repository must be a ` +
-                    `recipe listed under 'recipes'; one in another repository is written as a locator.`,
-            );
-        } else {
-            replacements.push({ key: replacement, declared });
-        }
-    });
-
-    return { replacements, problems };
 }
 
 /** The replacements of a retired recipe as one comparable string. */

@@ -25,6 +25,25 @@ function write(name: string, contents: string): string {
 
 describe("locateRepoManifest()", () => {
   /**
+   * A caller reading another tree (a git commit) says which paths are files; the disk is not read.
+   *
+   * locateRepoManifest("/repo", (file) => file === "/repo/.sous/sous.repo.json");
+   * // -> { path: "/repo/.sous/sous.repo.json", directory: "/repo/.sous", root: "/repo" }
+   */
+  it("should look through the file probe it is given", () => {
+    write("sous.repo.yaml", "recipes: []\n");
+    const root = path.resolve(tmp.path);
+    const wanted = path.join(root, ".sous", "sous.repo.json");
+    const asked: string[] = [];
+    const found = locateRepoManifest(root, (file) => {
+      asked.push(file);
+      return file === wanted;
+    });
+    expect(found).toEqual({ path: wanted, directory: path.join(root, ".sous"), root });
+    expect(asked).toContain(path.join(root, "sous.repo.yaml"));
+  });
+
+  /**
    * The manifest is looked for at the repository root first.
    *
    * locateRepoManifest("/repo");

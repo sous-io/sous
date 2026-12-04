@@ -20,15 +20,19 @@ import type {
     InlineContent,
     IndexDependency,
     IndexFile,
+    IndexReplacement,
+    IndexVersion,
     LinkOrigin,
     LockedRecipe,
     Lockfile,
     RecipeManifest,
+    RepoManifest,
+    RepoManifestLocation,
     StoreEntry,
     VariableDefinition,
 } from "@sous-io/sous-plugin-formats/types";
 import type {} from "@sous-io/sous-plugin-compiler/types";
-import type { CanonicalRepository, NamedRef, RepositoryLocator, SousRef } from "@sous-io/sous-plugin-refs/types";
+import type { CanonicalRepository, NamedRef, RefLocation, RepositoryLocator, SousRef } from "@sous-io/sous-plugin-refs/types";
 
 // =============================================================================================
 // Config keys: repos, subscriptions, store
@@ -1019,6 +1023,232 @@ export interface RecipesDeclarations {
 }
 
 // =============================================================================================
+// recipes.published: the facts a repository publishes
+// =============================================================================================
+
+/**
+ * Something wrong with what a repository publishes. Problems are collected rather than thrown, so
+ * one run reports everything at once.
+ */
+export interface PublishedProblem {
+    readonly level: "error" | "warning";
+    /** Where it was found: a repository-relative file, with a field path when there is one, or a flag. */
+    readonly where: string;
+    /** The recipe, `namespace/recipe`, or `undefined` for the repository. */
+    readonly recipe?: string;
+    readonly file?: string;
+    readonly message: string;
+}
+
+/** A recipe manifest that names its namespace and its version, as publishing needs. */
+export type PublishableRecipeManifest = RecipeManifest & { namespace: string; version: string };
+
+/**
+ * One recipe of a repository, as describing what it publishes needs it. Its manifest names its
+ * namespace; a version it leaves out counts as none when a sibling's range is worked out.
+ */
+export interface PublishedRecipe {
+    /** `namespace/name`. */
+    readonly key: string;
+    /** The folder, relative to the repository root, as the repository manifest lists it. */
+    readonly path: string;
+    readonly manifest: RecipeManifest & { namespace: string };
+}
+
+/** A repository, as describing what it publishes needs it. */
+export interface PublishedRepo {
+    /** The repository manifest's path; only its file name appears in messages. */
+    readonly manifestPath: string;
+    readonly manifest: RepoManifest;
+    /** Every recipe it lists, in order. */
+    readonly recipes: readonly PublishedRecipe[];
+}
+
+/**
+ * Reads the files of one repository tree: a working tree on disk, or a commit in the git object
+ * store, read with no checkout. Paths are relative to the repository root, with forward slashes.
+ */
+export interface TreeReader {
+    /** The repository root on disk, absolute: the working tree, or the repository the objects are read from. */
+    readonly root: string;
+    /** What is read, for messages: the root, or the root and the ref. */
+    readonly label: string;
+    /** The name a file is given in messages and parse errors: its absolute path, or `<ref>:<path>`. */
+    nameOf(relativePath: string): string;
+    /** Whether a path is a file of the tree. */
+    isFile(relativePath: string): boolean;
+    /** Whether a path is a directory of the tree; `""` is the root. */
+    isDirectory(relativePath: string): boolean;
+    /** A file's text, or `undefined` when the tree has no such file. */
+    readText(relativePath: string): Promise<string | undefined>;
+    /** Several files' texts at once, keyed by path; a path the tree lacks is left out. */
+    readTexts(relativePaths: readonly string[]): Promise<Map<string, string>>;
+    /** Every file below a directory (default the root), sorted; a working tree's `.git` is left out. */
+    listFiles(relativeDir?: string): string[];
+}
+
+/**
+ * Turns the entries of a repository manifest's `recipes` list into recipe folders, relative to the
+ * root, with a problem for each entry it cannot turn into any.
+ */
+export type RecipePathExpander = (
+    entries: readonly string[],
+    context: {
+        readonly reader: TreeReader;
+        /** The repository manifest's file name, as messages name it. */
+        readonly manifestName: string;
+    },
+) => { paths: string[]; problems: PublishedProblem[] };
+
+/** What `readSnapshot` may be told. */
+export interface ReadSnapshotOptions {
+    /**
+     * How `recipes` entries become folders. The default takes each entry as a folder and reports a
+     * glob pattern as an error.
+     */
+    readonly expand?: RecipePathExpander;
+}
+
+/** One recipe read from a repository tree. */
+export interface SnapshotRecipe extends PublishedRecipe {
+    /** The folder, absolute (under the reader's root; at a commit, not on disk). */
+    readonly dir: string;
+    /** The recipe manifest, absolute (as `dir`). */
+    readonly manifestPath: string;
+    /** The manifest exactly as it was parsed, `x-` keys included. */
+    readonly raw: unknown;
+}
+
+/** A repository as one tree holds it: its manifest and every recipe the manifest lists. */
+export interface RepoSnapshot extends PublishedRepo {
+    /** The repository root, absolute. */
+    readonly rootDir: string;
+    /** Where the repository manifest is: at the root, or in `.sous/`. */
+    readonly location: RepoManifestLocation;
+    /** The repository manifest, absolute. */
+    readonly manifestPath: string;
+    readonly manifest: RepoManifest;
+    /** Every recipe that could be read and names its namespace, in the order the manifest lists them. */
+    readonly recipes: SnapshotRecipe[];
+    /** Every entry that could not be read, as an error. */
+    readonly problems: PublishedProblem[];
+}
+
+/** What one dependency written several ways settled on, at release. */
+export interface SettledDependency {
+    /** The canonical identity of the repository publishing it. */
+    readonly identity: string;
+    /** The recipe keys it reaches there: one for a recipe, every recipe of a namespace. */
+    readonly keys: string[];
+    /** The range the manifest wrote. */
+    readonly range?: string;
+}
+
+/** What settling found. */
+export interface SettleResult {
+    /** Keyed by the dependency as written, trimmed. */
+    readonly settled: Map<string, SettledDependency>;
+    /** Every one is an error. */
+    readonly problems: PublishedProblem[];
+}
+
+/** Reads the index of the repository at a location. */
+export type IndexReader = (location: RefLocation) => Promise<IndexFile>;
+
+/** Where one declared dependency lives. */
+export type DeclaredLocation =
+    | { readonly where: "remote"; readonly repo: string; readonly range: string }
+    | {
+          readonly where: "sibling";
+          readonly range?: string;
+          /** True when the manifest names this recipe itself, not only its namespace. */
+          readonly named: boolean;
+      };
+
+/** One declared dependency, with the manifest entry that brings it in. */
+export type DeclaredDependency = DeclaredLocation & { readonly declared: string; readonly kind: DependencyKind };
+
+/** The dependencies a manifest declares, a whole-namespace one expanded into its recipes. */
+export interface DeclaredDependencies {
+    /** Keyed `namespace/recipe`; a later declaration wins. */
+    readonly byKey: Map<string, DeclaredDependency>;
+    /** The namespaces of this repository the manifest declares whole. */
+    readonly namespaces: Set<string>;
+}
+
+/** What a published version records beyond its hash, tag and date. */
+export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "variables">;
+
+/** What `describeVersion` needs beyond the repository and the recipe. */
+export interface DescribeVersionOptions {
+    /** The dependencies settled from several readings, keyed by the dependency as written. */
+    readonly settled?: Map<string, SettledDependency>;
+    /**
+     * The version each recipe is released at, keyed `namespace/recipe`, where it differs from its
+     * manifest (the versions a release is about to publish).
+     */
+    readonly publishing?: Readonly<Record<string, string>>;
+    /** The declared dependencies, when the caller already has them. */
+    readonly declared?: DeclaredDependencies;
+}
+
+/** What `settleReplacements` needs. */
+export interface SettleReplacementsInput {
+    /** The retired recipe, `namespace/recipe`. */
+    readonly key: string;
+    /** Its replacements, as the repository manifest writes them. */
+    readonly written: readonly string[];
+    /** The recipes the repository publishes now. */
+    readonly live: ReadonlySet<string>;
+    /** Where the entry is, for problems. */
+    readonly where: string;
+    readonly settled?: Map<string, SettledDependency>;
+}
+
+/**
+ * The facts a recipe repository publishes about each version (its dependencies, the lists its
+ * manifest declares, its variables), and the settling of dependencies written several ways. One
+ * implementation, used by `sous repo release` and by every client reading a repository.
+ */
+export interface RecipesPublished {
+    /** The dependencies a recipe's manifest declares, a whole-namespace one expanded into its recipes. */
+    declaredDependencies(repo: PublishedRepo, recipe: PublishedRecipe, settled?: Map<string, SettledDependency>): DeclaredDependencies;
+    /** What a version of a recipe records beyond its hash, tag and date; recorded even when empty. */
+    describeVersion(repo: PublishedRepo, recipe: PublishedRecipe, options?: DescribeVersionOptions): VersionDescription;
+    /** Reads the working tree at `root`. */
+    workingTree(root: string): TreeReader;
+    /**
+     * Reads the tree of a commit (a tag, a branch, a hash) in the repository at `root` from the git
+     * object store, with no checkout.
+     */
+    treeAt(root: string, ref: string): Promise<TreeReader>;
+    /**
+     * Reads a repository from a tree: finds its manifest (at the root, then in `.sous/`), reads it,
+     * and reads the manifest of every recipe it lists.
+     *
+     * @throws ConfigError when the tree holds no repository manifest, or it cannot be read.
+     */
+    readSnapshot(reader: TreeReader, options?: ReadSnapshotOptions): Promise<RepoSnapshot>;
+    /** The keys of the recipes in the same repository a recipe depends on, a location left out. */
+    siblingKeys(repo: PublishedRepo, key: string): string[];
+    /** The replacements a repository manifest names for one retired recipe, each settled to one recipe. */
+    settleReplacements(input: SettleReplacementsInput): { replacements: IndexReplacement[]; problems: PublishedProblem[] };
+    /** Whether readings need an index to settle: more than one, or a browser path. */
+    needsSettling(readings: readonly SousRef[]): boolean;
+    /**
+     * Settles every dependency (and every replacement of a retired recipe) that reads more than one
+     * way, by reading the index of each candidate repository. Nothing is read for the others.
+     */
+    settle(repo: PublishedRepo, readIndex?: IndexReader): Promise<SettleResult>;
+    /**
+     * Reads `sous.index.json` at `HEAD` through the location's `repository-host` entity: its token
+     * sources in order, then its read strategies in order, the first that reads it winning. The host
+     * reports to `reporter` when one is given.
+     */
+    readIndex(location: RefLocation, reporter?: Reporter): Promise<IndexFile>;
+}
+
+// =============================================================================================
 // Intents
 // =============================================================================================
 
@@ -1637,6 +1867,8 @@ declare module "@sous-io/sous-plugin-api" {
         "recipes.links": RecipesLinks;
         /** Recipe declarations. */
         "recipes.declarations": RecipesDeclarations;
+        /** The facts a repository publishes. */
+        "recipes.published": RecipesPublished;
     }
 
     interface SousIntents {

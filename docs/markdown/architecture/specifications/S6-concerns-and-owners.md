@@ -394,7 +394,7 @@ for (const target of config.entities("memory-target")) {
 | Repository locations (`github://...`) and canonical identity | `refs.locations` | `sous-plugin-refs` | service; reads `repository-host` entities |
 | One parser per on-disk format: lockfile, recipe manifest, repo manifest (which also writes one whole), namespace manifest, index file, links map, store entry, variable definition | `formats.<name>` | `sous-plugin-formats` | service each, singleton |
 | Reading a manifest file from disk | `formats.manifests` | `sous-plugin-formats` | service, singleton |
-| Where a repository's manifest is (the root, then `.sous/`) and where its published data is (embedded, a file, tags, or nothing yet) | `formats.repo-location` | `sous-plugin-formats` | service, singleton |
+| Where a repository's manifest is (the root, then `.sous/`) and where its published data is (embedded, a file, tags, or nothing yet), on disk or in another tree through a file probe | `formats.repo-location` | `sous-plugin-formats` | service, singleton |
 | Release tag names (`namespace/recipe@version`) and the `Sous-Hash: sha256-...` line of an annotated tag's message | `formats.tags` | `sous-plugin-formats` | service, singleton |
 | The content hash a release writes and the store checks | `formats.recipe-hash` | `sous-plugin-formats` | service, singleton |
 | `${var}` substitution, the `_vars` loop, the four scope levels, auto-variables | `variables.resolver` | `sous-plugin-variables` | service, config |
@@ -456,6 +456,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Loading the plugins recipes ship (one bundled file each; types copied to `.sous/types/`) | `recipes.plugins` | contributor |
 | Links: the project and machine-wide links maps; editable checkouts | `repo.link`, `repo.unlink` | intents; `recipes.links` service |
 | How one recipe brings in another (`depends`, `subscribes`) | `recipes.declarations` | service, singleton |
+| The facts a repository publishes about each version (its dependencies with their ranges, its declared lists, its variables), the replacements of retired recipes, settling dependencies written several ways, and reading a repository from one tree (a working tree, or a commit in the git object store) | `recipes.published` | service, config; `sous repo release` and every client reading a repository use it |
 | The `~` sigil: which directory an include of a pinned recipe means | `compiler.namespace-resolver` | service, config; type declared by `sous-plugin-compiler` |
 | Index and lockfile lookups for refs | `ref-lookup` entities | entities |
 | Browsing namespaces and recipes | `catalog.list`, `catalog.show` | intents |
@@ -674,7 +675,7 @@ A tool written under `tools` in the config launches with no plugin at all (G8, w
 
 | Concern | Owner | Kind |
 | --- | --- | --- |
-| Releasing a recipe repository: validate, plan, tag, bump, changelog, settle, build the index | `repo.release` | intent |
+| Releasing a recipe repository: validate, plan, tag, bump, changelog, build the index | `repo.release` | intent; reads the repository and describes each version through `recipes.published` |
 | Proposing changes to a recipe repository | `repo.submit` | intent |
 | Contributing: link, submit and unlink in one go | `repo.contribute` | intent; runs `repo.link`, `repo.submit`, `repo.unlink` |
 | Scaffolding a recipe repository (`sous repo init`), then setting it up as a sous project; or writing a project's `sous.repo.yaml` (`--for-project`) | `repo.init` | intent; runs `init` (not with `--for-project`) |
