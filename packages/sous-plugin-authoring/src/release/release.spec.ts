@@ -482,7 +482,7 @@ describe("runRelease()", () => {
      */
     it("should publish recommendations and warn about what they ask of subscribers", async () => {
         const long = "a".repeat(300);
-        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n");
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n");
         writeRecipe(
             "user",
             "1.0.0",

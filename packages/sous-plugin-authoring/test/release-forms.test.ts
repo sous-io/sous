@@ -221,7 +221,7 @@ describe("release by where the published data lives", () => {
      */
     it("should expand patterns and keep worked-out namespaces fixed, embedded", async () => {
         writeFile(repo, "sous.repo.yaml", "recipes:\n  - recipes/*\n");
-        writeFile(repo, "recipes/solo/sous.recipe.yaml", "formatVersion: 1\nname: solo\nversion: 0.1.0\ncontents: []\n");
+        writeFile(repo, "recipes/solo/sous.recipe.yaml", "formatVersion: 1\nname: solo\nversion: 0.1.0\nrecommends:\n  - tools/lint\ncontents: []\n");
         writeFile(repo, "recipes/tools/lint/sous.recipe.yaml", "formatVersion: 1\nname: lint\nversion: 0.1.0\ncontents: []\n");
         writeFile(repo, "recipes/kit/sous.namespace.yaml", "name: review-kit\ndescription: Review tools.\n");
         writeFile(repo, "recipes/kit/check/sous.recipe.yaml", "formatVersion: 1\nname: check\nversion: 0.1.0\ncontents: []\n");
@@ -230,12 +230,13 @@ describe("release by where the published data lives", () => {
 
         const result = await release({ yes: true });
         const manifest = fs.readFileSync(path.join(repo, "sous.repo.yaml"), "utf8");
-        const embedded = testTools().manifests.parseText(manifest, "sous.repo.yaml") as { published: { namespaces: IndexFile["namespaces"] } };
+        const embedded = testTools().manifests.parseText(manifest, "sous.repo.yaml") as { published: Pick<IndexFile, "namespaces" | "recipes"> };
 
         expect(result.tagged.sort()).toEqual(["gadget/solo@0.1.0", "review-kit/check@0.1.0", "tools/lint@0.1.0"]);
         expect(fs.readFileSync(path.join(repo, "recipes/sous.namespace.yaml"), "utf8")).toBe("name: gadget\n");
         expect(fs.readFileSync(path.join(repo, "recipes/tools/sous.namespace.yaml"), "utf8")).toBe("name: tools\n");
         expect(embedded.published.namespaces).toEqual({ gadget: {}, "review-kit": { description: "Review tools." }, tools: {} });
+        expect(embedded.published.recipes["gadget/solo"]!.versions["0.1.0"]!.recommends).toEqual([{ key: "tools/lint", declared: "tools/lint", range: "^0.1.0" }]);
         expect(git(repo, "status", "--porcelain")).toBe("");
     });
 });
