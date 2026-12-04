@@ -10,7 +10,7 @@
 /**
  * Lowercase kebab-case identifier: starts with a letter, then letters, digits
  * or hyphens. Used for repo short names, namespace names and recipe names
- * (`sous-recipes`, `tool-usage`, `automated-browser-tasks`).
+ * (`the-pantry`, `tool-usage`, `automated-browser-tasks`).
  */
 export const KEBAB_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
@@ -34,7 +34,7 @@ export const RECIPE_KEY_PATTERN = /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/;
 
 /**
  * A repository's canonical identity: the host, then the path it lives at, all
- * lowercase (`github.com/sous-io/sous-recipes`). It is what every machine-wide
+ * lowercase (`github.com/sous-io/the-pantry`). It is what every machine-wide
  * key uses, because a project's short name for a repository is its own label
  * and no other project has to agree with it.
  */

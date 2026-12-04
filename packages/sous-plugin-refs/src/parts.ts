@@ -23,7 +23,7 @@ export const KIND_LABELS: Readonly<Record<RefKind, string>> = {
  * ref is its own qualifier.
  *
  * ```ts
- * repoOf(recipe "alpha" in "sous-recipes:workflow"); // -> { kind: "repo", name: "sous-recipes" }
+ * repoOf(recipe "alpha" in "the-pantry:workflow"); // -> { kind: "repo", name: "the-pantry" }
  * ```
  */
 export function repoOf(ref: SousRef): RepoRef | undefined {
@@ -86,7 +86,7 @@ export function rangeOf(ref: SousRef): string | undefined {
  * Every name and path part of a ref and its parents, outermost parent first.
  *
  * ```ts
- * namesOf(recipe "alpha" in "sous-recipes:workflow"); // -> ["sous-recipes", "workflow", "alpha"]
+ * namesOf(recipe "alpha" in "the-pantry:workflow"); // -> ["the-pantry", "workflow", "alpha"]
  * ```
  */
 export function namesOf(ref: SousRef): string[] {

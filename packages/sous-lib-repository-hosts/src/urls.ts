@@ -26,8 +26,8 @@ export type RepositoryUrlParts = NonNullable<ReturnType<typeof splitRepoUrl>>;
  * from an SSH URL that names one; `basePath` is the path a self-managed instance is installed under.
  *
  * ```ts
- * canonicalRepository("github.com", "sous-io", "sous-recipes").sshUrl;
- * // "git@github.com:sous-io/sous-recipes.git"
+ * canonicalRepository("github.com", "sous-io", "the-pantry").sshUrl;
+ * // "git@github.com:sous-io/the-pantry.git"
  * ```
  */
 export function canonicalRepository(host: string, owner: string, name: string, options: { sshPort?: number; basePath?: string } = {}): CanonicalRepository {

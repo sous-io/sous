@@ -4,7 +4,7 @@
  * A record binds one environment variable, of any name, to one recipe variable:
  *
  * ```text
- * SOME_VAR -> sous-recipes:misc/stuff/apiUrl
+ * SOME_VAR -> the-pantry:misc/stuff/apiUrl
  * ```
  *
  * It is the top rung of the answer ladder. Generated names can collide (two recipes may both
@@ -46,8 +46,8 @@ const VARIABLE_NAME = /^[a-z][a-zA-Z0-9]*$/;
  * does not fit.
  *
  * ```ts
- * parseMappingTarget("sous-recipes:misc/stuff/apiUrl");
- * // -> { repo: "sous-recipes", namespace: "misc", recipe: "stuff", variable: "apiUrl" }
+ * parseMappingTarget("the-pantry:misc/stuff/apiUrl");
+ * // -> { repo: "the-pantry", namespace: "misc", recipe: "stuff", variable: "apiUrl" }
  * ```
  */
 export function parseMappingTarget(input: string): MappingTarget {

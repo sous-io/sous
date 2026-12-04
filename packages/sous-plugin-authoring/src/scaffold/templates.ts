@@ -321,9 +321,10 @@ This repository has no license yet. Until it has one, others may read it but not
 
 /**
  * `CONTRIBUTING.md`: why this repository publishes no contribution
- * instructions for people, and where an agent starts instead. It is
- * `sous-io/sous-recipes`' own `CONTRIBUTING.md`, word for word apart from the
- * name, because that repository is the model every scaffold follows.
+ * instructions for people, and where an agent starts instead. It is the
+ * `CONTRIBUTING.md` of `sous-io/the-pantry`, the official recipe repository,
+ * word for word apart from the name, because that repository is the model
+ * every scaffold follows.
  *
  * @param context - The repository being scaffolded.
  */

@@ -1,5 +1,5 @@
 /**
- * `repo.init`: scaffolds a new recipe repository, modeled on `sous-io/sous-recipes`: a repository
+ * `repo.init`: scaffolds a new recipe repository, modeled on `sous-io/the-pantry`: a repository
  * manifest, one example recipe with a placeholder skill, a README, a `CONTRIBUTING.md` and a block
  * in `.gitignore`. The CI workflow and any other host files come from the `repository-host` entity
  * (`scaffoldFiles`), so nothing host-specific lives here. No index is written: a new manifest
@@ -434,7 +434,7 @@ export function normalizeName(value: string, flagName: string): string {
         throw new ConfigError(
             `'${value}' cannot be used as a name here.\n` +
                 `  A repository name and a namespace name are lowercase kebab-case: a letter, then letters, digits or ` +
-                `hyphens (for example 'sous-recipes').\n` +
+                `hyphens (for example 'the-pantry').\n` +
                 `  Pass ${flagName} to choose one, or run the command in a directory whose own name fits.`,
         );
     }

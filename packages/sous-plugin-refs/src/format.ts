@@ -36,7 +36,7 @@ export function pathPart(ref: SousRef): string {
  * two things.
  *
  * ```ts
- * refKey(recipe "task-files" in "sous-recipes:workflow"); // -> "sous-recipes:workflow/task-files"
+ * refKey(recipe "task-files" in "the-pantry:workflow"); // -> "the-pantry:workflow/task-files"
  * refKey(variable "apiUrl" of workflow/task-files);      // -> "workflow/task-files.apiUrl"
  * ```
  */
@@ -57,7 +57,7 @@ export function refKey(ref: SousRef): string {
  * ref keeps its name or identity, the only thing that names it.
  *
  * ```ts
- * storedKey(recipe "task-files" in "sous-recipes:workflow"); // -> "workflow/task-files"
+ * storedKey(recipe "task-files" in "the-pantry:workflow"); // -> "workflow/task-files"
  * ```
  */
 export function storedKey(ref: SousRef): string {

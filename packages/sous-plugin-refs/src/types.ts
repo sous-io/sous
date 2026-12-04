@@ -19,7 +19,7 @@ export interface RefLocation {
     provider: string;
     /** The host, such as `github.com`. */
     host: string;
-    /** The repository's path on the host, such as `sous-io/sous-recipes`. */
+    /** The repository's path on the host, such as `sous-io/the-pantry`. */
     repoPath: string;
     /** The repository's canonical identity, as the store and the lockfile key it. */
     identity: string;
@@ -455,7 +455,7 @@ export interface RefsLocations {
      * `provider` names the host outright; it is refused only when a different host plainly owns the URL.
      */
     canonicalize(url: string, provider?: string): CanonicalRepository;
-    /** The canonical identity of a URL: `github.com/sous-io/sous-recipes`. */
+    /** The canonical identity of a URL: `github.com/sous-io/the-pantry`. */
     identity(url: string, provider?: string): string;
     /** The identity of a canonical repository. */
     identityOf(repository: CanonicalRepository): string;

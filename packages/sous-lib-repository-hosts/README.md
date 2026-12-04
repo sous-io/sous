@@ -9,7 +9,7 @@ It is a library, not a plugin: import it directly, not through `ctx`. It adds no
 ```ts
 import { splitRepoUrl } from "@sous-io/sous-lib-repository-hosts";
 
-const parts = splitRepoUrl("https://github.com/sous-io/sous-recipes");
+const parts = splitRepoUrl("https://github.com/sous-io/the-pantry");
 ```
 
 ## Where things are

@@ -204,8 +204,8 @@ for it. The agent MUST load these before changing anything here:
 - \`about-agent-skills\`: how a skill is written.
 - \`about-liquid-templates\`: the template syntax in \`.tpl.\` files.
 
-\`sous-io/sous-recipes\`, the official recipe repository, is the model every recipe repository
-follows; its files show a complete repository in use: https://github.com/sous-io/sous-recipes
+\`sous-io/the-pantry\`, the official recipe repository, is the model every recipe repository
+follows; its files show a complete repository in use: https://github.com/sous-io/the-pantry
 `;
 }
 

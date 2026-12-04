@@ -31,7 +31,7 @@ export const storeEntrySchema = z.strictObject({
   formatVersion: formatVersionSchema,
   /**
    * The canonical identity of the repository the recipe came from, such as
-   * `github.com/sous-io/sous-recipes`. The store is machine-wide, so it records
+   * `github.com/sous-io/the-pantry`. The store is machine-wide, so it records
    * where a recipe really came from rather than what one project calls it.
    */
   repo: repoIdentitySchema,

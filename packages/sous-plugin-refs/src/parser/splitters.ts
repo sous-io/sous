@@ -109,7 +109,7 @@ export const rangeSplitter: RefSplitterEntity = splitter("range", 20, (state) =>
 });
 
 /**
- * Takes `sous-recipes:` off the front of the text and records the repository short name, which may
+ * Takes `the-pantry:` off the front of the text and records the repository short name, which may
  * be a glob. A location, or text whose first `:` comes after a `/`, has no qualifier.
  */
 export const repoQualifierSplitter: RefSplitterEntity = splitter("repo-qualifier", 40, (state, ctx) => {

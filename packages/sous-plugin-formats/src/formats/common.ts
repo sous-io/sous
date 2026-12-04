@@ -112,7 +112,7 @@ function kebabName(label: string, example: string) {
 }
 
 /** A repo's short name, as used by the `repo:` qualifier on a ref. */
-export const repoNameSchema = kebabName("repo name", "sous-recipes");
+export const repoNameSchema = kebabName("repo name", "the-pantry");
 
 /**
  * A repository's canonical identity, `<host>/<owner path>/<name>`. Everything
@@ -125,7 +125,7 @@ export const repoIdentitySchema = z
   .regex(
     REPO_IDENTITY_PATTERN,
     "a repository identity must be its host followed by the path it lives at, all " +
-      "lowercase (for example 'github.com/sous-io/sous-recipes')"
+      "lowercase (for example 'github.com/sous-io/the-pantry')"
   );
 
 /** A namespace name. */
