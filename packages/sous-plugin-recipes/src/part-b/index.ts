@@ -32,6 +32,7 @@ import { projectContributor } from "./project/project-contributor.js";
 import { RecipeFinder } from "./project/finder.js";
 import { projectLookup } from "./project/project-lookup.js";
 import { PartBRuntime } from "./runtime.js";
+import { moveMigration } from "./moved/migration.js";
 import { activeRecipeSchema, lockRebuildInputSchema, lockShowInputSchema, repoGcInputSchema, repoLinkInputSchema, repoUnlinkInputSchema } from "./schemas.js";
 
 export { CONTRIBUTORS, PartBRuntime };
@@ -202,6 +203,10 @@ function registerContributors(sous: Sous, runtime: PartBRuntime, seeder: CoreSee
     sous.config.contribute(fetchContributor(runtime));
     sous.config.contribute(configLayersContributor(runtime));
     sous.config.contribute(pluginsContributor());
+
+    // The move off `sous-recipes`. Added only when the migrations plugin is loaded, which gives every
+    // plugin after it `sous.migrations`.
+    (sous as { migrations?: { add(migration: typeof moveMigration): void } }).migrations?.add(moveMigration);
 }
 
 /** The intents part B adds. */

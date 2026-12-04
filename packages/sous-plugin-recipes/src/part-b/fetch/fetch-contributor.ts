@@ -22,7 +22,7 @@ import path from "node:path";
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
 import type { FormatsManifests, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
-import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, OFFICIAL_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
+import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, SOUS_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
 import { emptyLockfile, keysHeldBySubscription, lockedVersions, restoredLabel } from "../lock/lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "../lock/reachable.js";
 import { LinksFiles } from "../links/links-service.js";
@@ -31,6 +31,7 @@ import { messageOf, splitStoredKey } from "../support.js";
 import { mapLinkedRecipes, type LinkedRecipe } from "./linked-recipes.js";
 import { byIndexRead, describeFailures, downloadFailureError, type RecipeFailure } from "./download-failures.js";
 import { ensureInStore, findInStore } from "./restore.js";
+import { notInForceAfterMove, trustedWithMoved } from "../moved/moved.js";
 
 /** This plugin's options, under `plugins.options."@sous-io/sous-plugin-recipes"`. */
 export interface RecipesPluginOptions {
@@ -60,7 +61,8 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
 
             const hosts = config.entities("repository-host");
             const lockfile = readLockfile(runtime, path.join(project.sousDir, LOCKFILE_NAME), config, hosts);
-            const repos = config.atPath("repos").get<Record<string, RepoEntry>>() ?? {};
+            // A lockfile the move off a retired repository has not rewritten yet still resolves (`moved.ts`).
+            const repos = trustedWithMoved(config.atPath("repos").get<Record<string, RepoEntry>>() ?? {}, lockfile);
             const subscriptions = config.atPath("subscriptions").get<Record<string, SubscriptionEntry>>();
             const projectRecipes = config
                 .entities("active-recipe")
@@ -70,7 +72,8 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             const inForce = reachability({ lockfile, subscriptions, repos, keyOf, projectRecipes }).reached;
             // The project's own recipe of the same key is used instead; the build says so (`recipes.active`).
             const replaced = new Set(replacedByProject({ lockfile, reached: inForce, projectRecipes, subscriptions, keyOf }).map((recipe) => recipe.key));
-            const reached = inForce.filter((key) => !replaced.has(key));
+            const stale = notInForceAfterMove(lockfile);
+            const reached = inForce.filter((key) => !replaced.has(key) && !stale.has(key));
 
             if (reached.length === 0) {
                 return;
@@ -304,7 +307,7 @@ async function activeRecipes(
                 const active: LockedActiveRecipe = {
                     ...base,
                     dir: shared.outcome.dir,
-                    source: key === CORE_RECIPE_KEY && identity === OFFICIAL_REPO_IDENTITY ? "core" : "store",
+                    source: key === CORE_RECIPE_KEY && identity === SOUS_REPO_IDENTITY ? "core" : "store",
                     manifest: shared.manifest,
                     ...(pins.length === 0 ? {} : { pins }),
                 };

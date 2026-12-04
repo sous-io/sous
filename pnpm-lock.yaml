@@ -934,6 +934,9 @@ importers:
 
   packages/sous-plugin-recipes:
     dependencies:
+      '@sous-io/sous-lib-documents':
+        specifier: workspace:*
+        version: link:../sous-lib-documents
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
@@ -943,6 +946,9 @@ importers:
       '@sous-io/sous-plugin-confd':
         specifier: workspace:*
         version: link:../sous-plugin-confd
+      '@sous-io/sous-plugin-config-files':
+        specifier: workspace:*
+        version: link:../sous-plugin-config-files
       '@sous-io/sous-plugin-formats':
         specifier: workspace:*
         version: link:../sous-plugin-formats
@@ -952,6 +958,9 @@ importers:
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-migrations':
+        specifier: workspace:*
+        version: link:../sous-plugin-migrations
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs

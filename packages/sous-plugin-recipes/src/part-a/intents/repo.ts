@@ -409,6 +409,11 @@ export async function listRepos(input: RepoListInput, ctx: Context): Promise<Rep
     const listings: RepoListing[] = [];
 
     for (const [name, entry] of Object.entries(configuredRepos(ctx.config))) {
+        // An entry that only switches off a repository sous no longer provides names no repository.
+        if (typeof entry.url !== "string") {
+            continue;
+        }
+
         const enabled = entry.enabled !== false;
         let problem: string | undefined;
         let cached = cachedOrNothing(cache, name);

@@ -17,6 +17,7 @@ import { messageOf, sortKeys, subscribableRef, trustedWhileBuilding } from "../s
 import { applyResolution, diffLockfiles, emptyLockfile, heldVersions, lockedClosure, lockedVersions, keysHeldBySubscription, removeHolder, restoredLabel, sortRecipes, type LockRepoInput } from "./lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "./reachable.js";
 import { projectRecipeKeys } from "../project/project-recipes.js";
+import { notInForceAfterMove, trustedWithMoved } from "../moved/moved.js";
 
 /** The repositories the project trusts now: `recipes.trust` when it exists, else the config. */
 export function trustedRepos(ctx: Pick<ServiceContext, "services" | "config">): Record<string, RepoEntry> {
@@ -223,12 +224,13 @@ export class LockService implements RecipesLock {
                 ? reachability({
                       lockfile,
                       subscriptions: this.ctx.config.get("subscriptions"),
-                      repos: this.ctx.config.get("repos"),
+                      repos: trustedWithMoved(this.ctx.config.get<Record<string, RepoEntry>>("repos") ?? {}, lockfile),
                       keyOf: (key) => this.keyOf(key),
                       projectRecipes: projectRecipeKeys(this.ctx.entities),
-                  }).reached
+                  }).reached.filter((key) => !notInForceAfterMove(lockfile).has(key))
                 : options.keys.filter((key) => Object.hasOwn(lockfile.recipes, key));
-        const trusted = trustedRepos(this.ctx);
+        // A lockfile the move off a retired repository has not rewritten yet still restores (`moved.ts`).
+        const trusted = trustedWithMoved(trustedRepos(this.ctx), lockfile);
         const restored: string[] = [];
         const alreadyPresent: string[] = [];
         const failed: Array<{ key: string; reason: string }> = [];

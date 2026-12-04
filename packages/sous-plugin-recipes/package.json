@@ -22,12 +22,15 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@sous-io/sous-lib-documents": "workspace:*",
     "@sous-io/sous-plugin-api": "workspace:*",
     "@sous-io/sous-plugin-compiler": "workspace:*",
     "@sous-io/sous-plugin-confd": "workspace:*",
+    "@sous-io/sous-plugin-config-files": "workspace:*",
     "@sous-io/sous-plugin-formats": "workspace:*",
     "@sous-io/sous-plugin-git": "workspace:*",
     "@sous-io/sous-plugin-host": "workspace:*",
+    "@sous-io/sous-plugin-migrations": "workspace:*",
     "@sous-io/sous-plugin-refs": "workspace:*",
     "@sous-io/sous-plugin-variables": "workspace:*",
     "semver": "^7.8.5"

@@ -379,7 +379,7 @@ export function forwardCompatibleObject<Shape extends z.ZodRawShape>(shape: Shap
  *
  *     submissions:
  *       allowed: false
- *       instead: Propose changes in sous-io/sous, under recipes/core/sous-skills/.
+ *       instead: Propose changes in the team repository, under recipes/tools/review/.
  */
 export const submissionsSchema = extensibleObject({
   /** Whether a proposed change to the covered recipes is accepted. Defaults to true. */
