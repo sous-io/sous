@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { makeTmpDir, type TmpDir } from "../../test/support/git-repo.js";
 import { testTools } from "../../test/support/standins.js";
 import { errorsIn, hasErrors, warningsIn } from "./problems.js";
-import { checkContentKinds, findRepoRoot as findRoot, validateRepo as validate, wellKnownEnvReason } from "./repository.js";
+import { checkContentKinds, findRepoRoot as findRoot, repositoryNameOf, validateRepo as validate, wellKnownEnvReason } from "./repository.js";
 
 const tools = testTools();
 const findRepoRoot = (dir: string) => findRoot(tools, dir);
@@ -170,18 +170,44 @@ describe("validateRepo()", () => {
   });
 
   /**
-   * A recipe naming a namespace the repo manifest does not declare could never
-   * be resolved by a subscriber, so it is an error.
+   * A namespace needs no declaration: a recipe in a namespace the repository
+   * manifest does not list is no problem, and the published data lists it.
+   *
+   * recipes/core/example in the namespace workflow, only core declared // -> no error
    */
-  it("should report a recipe whose namespace the repo manifest does not declare", async () => {
+  it("should accept a recipe whose namespace the repo manifest does not declare", async () => {
     writeRepoManifest(["core"], ["recipes/core/example"]);
     writeRecipe("recipes/core/example", "workflow", "example");
 
     const result = await validateRepo(tmp.path);
 
-    expect(errorsIn(result.problems)[0]!.message).toMatch(
-      /namespace 'workflow', which sous.repo.yaml does not declare/
-    );
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(result.recipes.map((entry) => entry.key)).toEqual(["workflow/example"]);
+  });
+
+  /**
+   * The same namespace described in two places (the repository manifest and a
+   * sous.namespace.yaml, or two namespace files) is an error naming both.
+   *
+   * namespaces.core in sous.repo.yaml, and recipes/core/sous.namespace.yaml
+   * describing core // -> one error naming both files
+   */
+  it("should report a namespace described twice", async () => {
+    writeRepoManifest(["core"], ["recipes/core/example", "tools/*"]);
+    writeRecipe("recipes/core/example", "core", "example");
+    write("recipes/core/sous.namespace.yaml", "name: core\ndescription: Core, again.\n");
+    write("tools/kit/sous.namespace.yaml", "description: The kit.\n");
+    write("tools/kit/a/sous.recipe.yaml", "formatVersion: 1\nname: a\nversion: 1.0.0\n");
+    write("tools/kit/b/sous.namespace.yaml", "name: kit\ndescription: The kit, again.\n");
+    write("tools/kit/b/c/sous.recipe.yaml", "formatVersion: 1\nname: c\nversion: 1.0.0\n");
+
+    const result = await validateRepo(tmp.path);
+    const errors = errorsIn(result.problems);
+
+    expect(errors.map((problem) => problem.where)).toEqual(["recipes/core/sous.namespace.yaml", "tools/kit/sous.namespace.yaml"]);
+    expect(errors[0]!.message).toContain("which sous.repo.yaml namespaces.core describes too");
+    expect(errors[1]!.message).toContain("which tools/kit/b/sous.namespace.yaml describes too");
+    expect(result.namespaceDescriptions.get("kit")).toBe("The kit, again.");
   });
 
   /**
@@ -195,9 +221,8 @@ describe("validateRepo()", () => {
 
     const result = await validateRepo(tmp.path);
 
-    expect(errorsIn(result.problems)[0]!.message).toMatch(
-      /'core\/example' is also published by recipes\/a\/sous.recipe.yaml/
-    );
+    expect(errorsIn(result.problems)[0]!.message).toMatch(/Two recipes are both core\/example/);
+    expect(result.recipes.map((entry) => entry.path)).toEqual(["recipes/a"]);
   });
 
   /**
@@ -217,45 +242,54 @@ describe("validateRepo()", () => {
   });
 
   /**
-   * The recipe manifest format leaves `namespace` and `version` optional, but
-   * a release publishes neither without them, so each is an error naming the
-   * file, and the rest of the repository is still checked.
+   * A recipe whose manifest names no namespace takes the one the inference
+   * order gives, and one that names no version is read at the first version, 1.0.0,
+   * marked so a release writes it into the manifest.
+   *
+   * recipes/a (no namespace, config name "Acme Tools"), recipes/b (no version)
+   * // -> acme-tools/a from config-name; core/b at 1.0.0, versionMissing
    */
-  it("should report a recipe manifest with no namespace or no version", async () => {
-    writeRepoManifest(["core"], ["recipes/a", "recipes/b", "recipes/c"]);
-    write("recipes/a/sous.recipe.yaml", "formatVersion: 1\nname: a\nversion: 1.0.0\n");
+  it("should work out a missing namespace, and read a missing version as the first", async () => {
+    writeRepoManifest(["core"], ["recipes/a", "recipes/b"]);
+    write("recipes/a/sous.recipe.yaml", "formatVersion: 1\nname: a\nversion: 2.0.0\n");
     write("recipes/b/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: b\n");
-    writeRecipe("recipes/c", "core", "good");
 
-    const result = await validateRepo(tmp.path);
-    const errors = errorsIn(result.problems);
+    const result = await validate(testTools({ configName: "Acme Tools" }), tmp.path);
 
-    expect(errors.map((problem) => problem.where)).toEqual(["recipes/a/sous.recipe.yaml", "recipes/b/sous.recipe.yaml"]);
-    expect(errors[0]!.message).toMatch(/names no 'namespace'/);
-    expect(errors[1]!.message).toMatch(/names no 'version'/);
-    expect(result.recipes.map((entry) => entry.key)).toEqual(["core/good"]);
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(result.recipes.map((entry) => [entry.key, entry.namespaceFrom, entry.manifest.version, entry.versionMissing])).toEqual([
+      ["acme-tools/a", "config-name", "2.0.0", false],
+      ["core/b", "manifest", "1.0.0", true],
+    ]);
   });
 
   /**
-   * A glob pattern under `recipes` is valid in the manifest, but a release
-   * lists recipe folders one by one, so the pattern is an error saying so.
+   * A glob pattern under `recipes` is expanded; a pattern that matches nothing
+   * yet is a warning.
    */
-  it("should report a glob pattern under recipes", async () => {
-    writeRepoManifest(["core"], ["recipes/*"]);
+  it("should expand a glob pattern under recipes", async () => {
+    writeRepoManifest(["core"], ["recipes/*", "drafts/*"]);
+    writeRecipe("recipes/core/x", "core", "x");
+    writeRecipe("recipes/one", "core", "one");
 
     const result = await validateRepo(tmp.path);
 
-    expect(errorsIn(result.problems)[0]!.message).toMatch(/is a glob pattern/);
+    expect(result.recipes.map((entry) => entry.key)).toEqual(["core/one", "core/x"]);
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(warningsIn(result.problems).map((problem) => problem.where)).toEqual(["drafts/*"]);
   });
 
   /**
-   * A repository manifest with no `name` is valid, but a release needs one,
-   * so validating stops with an error saying what to add.
+   * A repository manifest with no `name` is valid, and the published data is
+   * named after the repository's folder.
    */
-  it("should refuse a repository manifest with no name", async () => {
+  it("should name a repository with no name after its folder", async () => {
     write("sous.repo.yaml", "recipes: []\n");
 
-    await expect(validateRepo(tmp.path)).rejects.toThrow(/names no 'name'/);
+    const result = await validateRepo(tmp.path);
+
+    expect(result.name).toBe(repositoryNameOf(tmp.path));
+    expect(result.published).toEqual({ kind: "none" });
   });
 
   /**

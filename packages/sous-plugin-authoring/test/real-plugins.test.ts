@@ -15,7 +15,7 @@ import gitPlugin from "@sous-io/sous-plugin-git";
 import hostPlugin from "@sous-io/sous-plugin-host";
 import refsPlugin from "@sous-io/sous-plugin-refs";
 import variablesPlugin from "@sous-io/sous-plugin-variables";
-import { PublishedData, publishedToolsFrom } from "@sous-io/sous-plugin-recipes";
+import { PublishedData, publishedToolsFrom, RecipeFinder } from "@sous-io/sous-plugin-recipes";
 import { authoringPlugin } from "../src/index.js";
 import { commitAll, git, initRepo, makeTmpDir, writeFile, type TmpDir } from "./support/git-repo.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -35,7 +35,7 @@ afterEach(() => {
 
 /**
  * sous-plugin-recipes, stood in: it defines the `repository-host` kind, and provides its real
- * `recipes.published` service.
+ * `recipes.published` and `recipes.finder` services.
  */
 const recipesStandIn = definePlugin({
     name: "@sous-io/sous-plugin-recipes",
@@ -45,6 +45,17 @@ const recipesStandIn = definePlugin({
             sous.entities.define("repository-host", { "~standard": { version: 1, vendor: "test", validate: (value: unknown) => ({ value }) } });
         }
 
+        sous.services.add(
+            "recipes.finder",
+            () =>
+                new RecipeFinder({
+                    manifests: sous.services.get("formats.manifests"),
+                    recipeManifest: sous.services.get("formats.recipe-manifest"),
+                    namespaceManifest: sous.services.get("formats.namespace-manifest"),
+                    globs: sous.services.get("host.globs"),
+                }),
+            { lifetime: "singleton" },
+        );
         sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => ({ ...ctx, reporter: reporter ?? sous.reporter }))), {
             lifetime: "config",
         });
@@ -58,7 +69,7 @@ const initStandIn = definePlugin({ name: "@sous-io/sous-plugin-init", version: p
 describe("sous-plugin-authoring with the real plugins", () => {
     /** Validation, the plan, the bump, the dependency-first tags and the resolved index, end to end. */
     it("should release a repository with a sibling dependency", async () => {
-        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n");
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n");
         writeFile(repo, "recipes/core/user/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: user\nversion: 1.0.0\ndepends:\n  - core/base@^2\n");
         writeFile(repo, "recipes/core/user/skills/user.md", "user\n");
         writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\n");

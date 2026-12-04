@@ -35,10 +35,11 @@ import type {
     RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
-import { recipeTags, stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
+import { namespaceManifestFormat, publishedDataOf, recipeTags, stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
+import { hostGlobs } from "@sous-io/sous-plugin-host";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
-import { PublishedData } from "@sous-io/sous-plugin-recipes";
-import type { RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
+import { PublishedData, RecipeFinder } from "@sous-io/sous-plugin-recipes";
+import type { ProjectActiveRecipe, RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
 import type {
     NamedRef,
     NamespaceRef,
@@ -264,8 +265,17 @@ export const indexFileParser: WritableFormatParser<IndexFile> = {
 export const manifests: FormatsManifests = {
     find(directory, kind, isFile = (file) => fs.existsSync(file) && fs.statSync(file).isFile()) {
         const base = kind === "repo" ? "sous.repo" : kind === "namespace" ? "sous.namespace" : "sous.recipe";
+        const directories = kind === "repo" ? [directory, path.join(directory, ".sous")] : [directory];
 
-        return EXTENSIONS.map((extension) => path.join(directory, `${base}${extension}`)).find((file) => isFile(file));
+        for (const dir of directories) {
+            const found = EXTENSIONS.map((extension) => path.join(dir, `${base}${extension}`)).find((file) => isFile(file));
+
+            if (found !== undefined) {
+                return found;
+            }
+        }
+
+        return undefined;
     },
     async readRecipe(directory) {
         const file = this.find(directory, "recipe");
@@ -306,16 +316,16 @@ export const manifests: FormatsManifests = {
     },
 };
 
-/** Where a repository manifest is: at the root only, as the stand-in `manifests.find` looks. */
+/** Where a repository manifest is: at the root, then in `.sous/`, as the stand-in `manifests.find` looks. */
 export const repoLocation: FormatsRepoLocation = {
-    directories: ["."],
-    candidates: () => ["sous.repo.yaml", "sous.repo.yml", "sous.repo.json", "sous.repo.jsonc"],
+    directories: [".", ".sous"],
+    candidates: () => ["sous.repo.yaml", "sous.repo.yml", "sous.repo.json", "sous.repo.jsonc", ".sous/sous.repo.yaml", ".sous/sous.repo.yml", ".sous/sous.repo.json", ".sous/sous.repo.jsonc"],
     find(root, isFile) {
         const found = manifests.find(root, "repo", isFile);
 
         return found === undefined ? undefined : { path: found, directory: path.dirname(found), root: path.resolve(root) };
     },
-    publishedData: () => ({ kind: "none" }),
+    publishedData: (manifest, location, exists) => publishedDataOf(manifest, location, exists),
 };
 
 /** The recipe hash: every file's path, length and bytes, in bytewise order; links and `.git` skipped. */
@@ -658,6 +668,14 @@ export interface TestToolsOptions {
     cloneDirectories?: string[];
     /** The recipe manifest format, for authoring and `recipes.published` both; the stand-in drops no key. */
     recipeManifest?: FormatParser<RecipeManifest>;
+    /** The project the command runs in. */
+    projectRoot?: string;
+    /** The sous config's `name`. */
+    configName?: string;
+    /** The project's own recipes in force. */
+    projectRecipes?: ProjectActiveRecipe[];
+    /** `projectRecipes.paths`; default `[".sous/recipes/*"]`. */
+    projectRecipePaths?: string[];
 }
 
 /** Authoring's tools, built from the stand-ins. */
@@ -675,12 +693,20 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const refs = refsResolver(options.known);
     const git = options.git ?? realGit();
     const recipeManifest = options.recipeManifest ?? recipeManifestParser;
+    const finder = new RecipeFinder({
+        manifests,
+        recipeManifest,
+        namespaceManifest: namespaceManifestFormat,
+        globs: hostGlobs,
+        remoteUrl: (cwd, remote) => git.remoteUrl(cwd, remote),
+    });
 
     return {
         git,
         manifests,
         recipeManifest,
         repoManifest: repoManifestParser,
+        repoLocation,
         indexFile: indexFileParser,
         hash: recipeHash,
         refs,
@@ -700,6 +726,8 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             hash: recipeHash,
             tags: recipeTags,
             git,
+            finder,
+            globs: hostGlobs,
             entities,
             hostContext,
         }),
@@ -714,5 +742,9 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         links: () => options.links,
         picker: () => refsPicker,
         cloneDirectories: () => options.cloneDirectories ?? [],
+        projectRoot: () => options.projectRoot,
+        configName: () => options.configName,
+        projectRecipes: () => options.projectRecipes ?? [],
+        projectRecipePaths: () => options.projectRecipePaths ?? [".sous/recipes/*"],
     };
 }

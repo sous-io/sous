@@ -110,9 +110,11 @@ which runs the same update `unlink --update` runs; with `--dry-run` it only show
 
 ## What a contributor leaves alone
 
-**Releases are the maintainers' business.** A contributor never runs `sous repo release`, and never edits
-`sous.index.json`. The index is written by the repository's own release after a merge, from the manifests and the
-tags; `sous repo submit` refuses a change that edits it, and says how to put it back.
+**Releases are the maintainers' business.** A contributor never runs `sous repo release`, and never edits the
+published data: `sous.index.json`, or the `published:` block of `sous.repo.yaml`. It is written by the
+repository's own release after a merge, from the manifests and the tags; `sous repo submit` refuses a change that
+edits it, and says how to put it back. The rest of `sous.repo.yaml` is yours to edit, to list a new recipe, for
+example.
 
 **Versions depend on how the repository releases.** The release workflow `sous repo init` scaffolds, which
 `sous-recipes` also runs, publishes on every merge to the default branch with `sous repo release --ci`, and that

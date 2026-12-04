@@ -74,7 +74,7 @@ function variableYaml(name: string, prompt: string): string {
 function writeSetRepository(directory: string): void {
   writeFixtureFile(
     path.join(directory, "sous.repo.yaml"),
-    "formatVersion: 1\nname: house-recipes\nnamespaces:\n  omakase: {}\n  workflow: {}\n" +
+    "formatVersion: 1\nname: house-recipes\nindex: sous.index.json\nnamespaces:\n  omakase: {}\n  workflow: {}\n" +
       "  tools: {}\nrecipes:\n  - recipes/omakase/house\n  - recipes/workflow/notes\n" +
       "  - recipes/workflow/review\n  - recipes/tools/lint\n"
   );

@@ -58,3 +58,20 @@ export function commitAll(dir: string, message: string): void {
   git(dir, "add", "--all");
   git(dir, "commit", "--quiet", "--message", message);
 }
+
+/**
+ * Makes a scaffolded recipe repository publish to `sous.index.json` beside its manifest, rather
+ * than embedding the published data in `sous.repo.yaml` (what a first release does by default),
+ * by adding `index: sous.index.json` above its `recipes` list. A test that appends recipe folders
+ * to the end of the manifest, or reads the index file, needs this.
+ */
+export function pinIndexFile(repoRoot: string): void {
+  const manifest = path.join(repoRoot, "sous.repo.yaml");
+  const text = fs.readFileSync(manifest, "utf8");
+
+  if (!/^recipes:/m.test(text)) {
+    throw new Error(`${manifest} has no 'recipes:' line to put 'index:' above.`);
+  }
+
+  fs.writeFileSync(manifest, text.replace(/^recipes:/m, "index: sous.index.json\nrecipes:"), "utf8");
+}

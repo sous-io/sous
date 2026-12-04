@@ -63,6 +63,8 @@ export interface PlannedRelease {
     readonly reason: "changed" | "included" | "first";
     /** The last released version, when there is one. */
     readonly lastTagged?: string;
+    /** True when the manifest names no version: the run writes `to` (the first version) into it. */
+    readonly writesVersion?: boolean;
 }
 
 /** One recipe the plan leaves alone. */
@@ -176,6 +178,18 @@ export async function buildReleasePlan(tools: AuthoringTools, git: RepoGit, opti
     const skipped: SkippedRecipe[] = [];
 
     for (const state of states) {
+        if (state.recipe.versionMissing && state.lastTagged !== undefined) {
+            problems.push({
+                level: "error",
+                recipe: state.key,
+                where: relativeTo(validation.rootDir, state.recipe.manifestPath),
+                message:
+                    `the recipe manifest names no 'version', and this recipe was published before, last as '${state.lastTag}'. ` +
+                    `Only a recipe's first release may leave its version out; set 'version' to the version to publish next.`,
+            });
+            continue;
+        }
+
         if (!state.inScope) {
             skipped.push({ key: state.key, reason: "it is outside this release's scope." });
             continue;
@@ -200,6 +214,7 @@ export async function buildReleasePlan(tools: AuthoringTools, git: RepoGit, opti
                 tag: tagOfKey(state.key, state.version),
                 reason,
                 ...last,
+                ...(state.recipe.versionMissing ? { writesVersion: true } : {}),
             });
             continue;
         }

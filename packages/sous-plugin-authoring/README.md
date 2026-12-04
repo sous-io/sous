@@ -6,8 +6,8 @@ It adds these commands:
 
 | Command | Does |
 | --- | --- |
-| `sous repo release` | bumps the version of changed recipes, regenerates the index, commits and tags (`--check` only validates) |
-| `sous repo submit` | pushes the branch and opens or updates a proposal through the repository host |
+| `sous repo release` | bumps the version of changed recipes, writes the published data where `sous.repo.yaml` keeps it (embedded, an index file, or nowhere for `index: tags`), commits and tags (`--check` only validates); writes what a first release needs (`sous.repo.yaml` with `--create-manifest`, a first version, a `sous.namespace.yaml`, private dependencies with `--publish-dependencies`) |
+| `sous repo submit` | pushes the branch and opens or updates a proposal through the repository host, refusing a change to the published data |
 | `sous repo contribute` | starts a contribution on a fresh branch; `--finish` submits it and goes back to pinned versions |
 | `sous repo init` | creates a new recipe repository in a directory, never replacing a file without `--overwrite`; `--for-project` writes only a project's `sous.repo.yaml` |
 
@@ -23,7 +23,7 @@ await ctx.run("repo.release", { check: true });
 
 - `src/index.ts`: registers the four intents; each handler loads only when it runs.
 - `src/release/`, `src/submit/`, `src/contribute/`, `src/scaffold/`: one folder per intent.
-- Reading a repository and describing what each version publishes belong to sous-plugin-recipes (`recipes.published`); `src/shared/repository.ts` adds the checks a release makes, and `src/release/index-builder.ts` assembles the index from them.
+- Reading a repository and describing what each version publishes belong to sous-plugin-recipes (`recipes.published`); `src/shared/repository.ts` adds the checks a release makes, `src/release/index-builder.ts` assembles the published data from them, and `src/release/published-store.ts` reads and writes it in the form the manifest chose.
 - `src/schemas.ts`: the inputs the commands accept.
 
 ## Testing

@@ -2,8 +2,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { commitAll, makeGitRepo, runGit, testTools, writeFiles } from "../../../test/published/standins.js";
 import { cleanTemp } from "../../../test/part-b/helpers.js";
-import type { RecipePathExpander } from "../../types.js";
-import { literalRecipePaths, readRepoSnapshot } from "./snapshot.js";
+import { readRepoSnapshot } from "./snapshot.js";
 import { gitTreeReader, workingTreeReader } from "./tree-reader.js";
 
 /**
@@ -93,20 +92,20 @@ describe("readRepoSnapshot()", () => {
     });
 
     /**
-     * Every entry it cannot read is an error, and the rest are still read: a missing folder, a folder
-     * with no manifest, a manifest that does not parse, one with no namespace, and a glob pattern.
+     * Every entry it cannot read is a problem, and the rest are still read: a missing folder and a
+     * folder holding no recipe are errors, a manifest that does not parse is an error naming it, and
+     * a pattern that matches no recipe yet is a warning.
      *
      * readRepoSnapshot(tools, reader).problems.map((problem) => problem.where)
-     * // -> ["recipes/*", "recipes/missing", "recipes/empty", "recipes/broken/sous.recipe.yaml", "recipes/nameless/sous.recipe.yaml"]
+     * // -> ["sous.repo.yaml recipes", "recipes/missing", "recipes/empty", "drafts/*"]
      */
     it("should report every entry it cannot read", async () => {
         const root = makeGitRepo();
 
         writeFiles(root, {
-            "sous.repo.yaml": "recipes:\n  - recipes/missing\n  - recipes/empty\n  - recipes/broken\n  - recipes/nameless\n  - recipes/good\n  - recipes/*\n",
+            "sous.repo.yaml": "recipes:\n  - recipes/missing\n  - recipes/empty\n  - recipes/broken\n  - recipes/good\n  - recipes/*\n  - drafts/*\n",
             "recipes/empty/notes.md": "no manifest\n",
             "recipes/broken/sous.recipe.yaml": "name: [unclosed\n",
-            "recipes/nameless/sous.recipe.yaml": "formatVersion: 1\nname: nameless\n",
             "recipes/good/sous.recipe.yaml": "formatVersion: 1\nnamespace: core\nname: good\n",
         });
         commitAll(root, "mixed");
@@ -116,43 +115,49 @@ describe("readRepoSnapshot()", () => {
 
             expect(snapshot.recipes.map((recipe) => recipe.key)).toEqual(["core/good"]);
             expect(snapshot.problems.map((problem) => [problem.level, problem.where])).toEqual([
-                ["error", "recipes/*"],
+                ["error", "sous.repo.yaml recipes"],
                 ["error", "recipes/missing"],
                 ["error", "recipes/empty"],
-                ["error", "recipes/broken/sous.recipe.yaml"],
-                ["error", "recipes/nameless/sous.recipe.yaml"],
+                ["warning", "drafts/*"],
             ]);
-            expect(snapshot.problems[0]!.message).toContain("glob pattern");
-            expect(snapshot.problems[4]!.message).toContain("names no 'namespace'");
+            expect(snapshot.problems[0]!.message).toContain("could not read the recipe manifest");
         }
     });
 
     /**
-     * A caller may expand the `recipes` entries itself; what it returns is read.
+     * Glob patterns are expanded, and a recipe whose manifest names no namespace takes the one the
+     * inference order gives (`recipes.finder`), the same from a working tree and from a commit.
      *
-     * readRepoSnapshot(tools, reader, { expand: everyFolderUnder("recipes") }) // -> every recipe folder
+     * recipes: [recipes/*] over recipes/tools/lint (no namespace) and recipes/solo (no namespace),
+     * with configName "Acme Widget"
+     * // -> tools/lint (from the folder), acme-widget/solo (from the config name)
      */
-    it("should read the folders a given expansion returns", async () => {
+    it("should expand patterns and work out namespaces the same in every tree", async () => {
         const root = makeGitRepo();
 
         writeFiles(root, {
-            "sous.repo.yaml": "recipes: recipes/core/*\n",
-            "recipes/core/a/sous.recipe.yaml": "formatVersion: 1\nnamespace: core\nname: a\n",
-            "recipes/core/b/sous.recipe.yaml": "formatVersion: 1\nnamespace: core\nname: b\n",
+            ".sous/sous.repo.yaml": "recipes: recipes/*\n",
+            "recipes/tools/lint/sous.recipe.yaml": "formatVersion: 1\nname: lint\n",
+            "recipes/solo/sous.recipe.yaml": "formatVersion: 1\nname: solo\n",
+            "recipes/kit/sous.namespace.yaml": "name: review-kit\ndescription: Reviews.\n",
+            "recipes/kit/check/sous.recipe.yaml": "formatVersion: 1\nname: check\n",
+            "recipes/node_modules/x/sous.recipe.yaml": "formatVersion: 1\nname: x\n",
         });
         commitAll(root, "globbed");
 
-        const seen: string[][] = [];
-        const expand: RecipePathExpander = (entries, { reader, manifestName }) => {
-            seen.push([...entries, manifestName]);
+        for (const reader of [workingTreeReader(root), await gitTreeReader(tools.git, root, "HEAD")]) {
+            const snapshot = await readRepoSnapshot(tools, reader, { configName: "Acme Widget" });
 
-            return { paths: ["recipes/core/a", "recipes/core/b"].filter((folder) => reader.isDirectory(folder)), problems: [] };
-        };
-        const snapshot = await readRepoSnapshot(tools, await gitTreeReader(tools.git, root, "HEAD"), { expand });
-
-        expect(seen).toEqual([["recipes/core/*", "sous.repo.yaml"]]);
-        expect(snapshot.problems).toEqual([]);
-        expect(snapshot.recipes.map((recipe) => recipe.key)).toEqual(["core/a", "core/b"]);
+            expect(snapshot.problems).toEqual([]);
+            expect(snapshot.recipes.map((recipe) => [recipe.key, recipe.path, recipe.namespaceFrom, recipe.manifest.namespace])).toEqual([
+                ["acme-widget/solo", "recipes/solo", "config-name", "acme-widget"],
+                ["review-kit/check", "recipes/kit/check", "namespace-file", "review-kit"],
+                ["tools/lint", "recipes/tools/lint", "folder", "tools"],
+            ]);
+            expect(snapshot.namespaceFiles.map((file) => [path.relative(reader.root, file.file), file.manifest.description])).toEqual([
+                [path.join("recipes", "kit", "sous.namespace.yaml"), "Reviews."],
+            ]);
+        }
     });
 
     /**
@@ -167,20 +172,5 @@ describe("readRepoSnapshot()", () => {
         commitAll(root, "no manifest");
 
         await expect(readRepoSnapshot(tools, await gitTreeReader(tools.git, root, "HEAD"))).rejects.toThrow(/at 'HEAD' holds no 'sous\.repo\.yaml'/);
-    });
-});
-
-describe("literalRecipePaths()", () => {
-    /**
-     * Each entry is a folder; a glob pattern is an error naming the manifest.
-     *
-     * literalRecipePaths(["recipes/a", "recipes/{b,c}"], ...) // -> { paths: ["recipes/a"], problems: [one error] }
-     */
-    it("should keep folders and refuse glob patterns", () => {
-        const result = literalRecipePaths(["recipes/a", "recipes/{b,c}"], { reader: workingTreeReader("."), manifestName: "sous.repo.json" });
-
-        expect(result.paths).toEqual(["recipes/a"]);
-        expect(result.problems).toHaveLength(1);
-        expect(result.problems[0]!.message).toContain("in sous.repo.json");
     });
 });

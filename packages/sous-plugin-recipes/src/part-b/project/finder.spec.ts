@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createManifests } from "@sous-io/sous-plugin-formats";
+import { createManifests, createRecipeManifestFormat, namespaceManifestFormat } from "@sous-io/sous-plugin-formats";
 import { hostGlobs } from "@sous-io/sous-plugin-host";
 import { foldersUpTo, kebabName, RecipeFinder, repositoryNameOfUrl, withoutNpmScope } from "./finder.js";
 
@@ -25,7 +25,7 @@ function recipe(relative: string, name: string, namespace?: string): string {
 
 /** A finder reading the real disk, with an optional git origin. */
 function finder(origin?: string): RecipeFinder {
-    return new RecipeFinder({ manifests: createManifests(), globs: hostGlobs, remoteUrl: async () => origin });
+    return new RecipeFinder({ manifests: createManifests(), recipeManifest: createRecipeManifestFormat(), namespaceManifest: namespaceManifestFormat, globs: hostGlobs, remoteUrl: async () => origin });
 }
 
 beforeEach(() => {
@@ -120,6 +120,22 @@ describe("RecipeFinder", () => {
 
             expect(found).toHaveLength(1);
             expect(found[0]!.path).toBe("tools/recipes");
+        });
+
+        /**
+         * expand should match a pattern whose static part is the root itself, and never enter a
+         * folder whose name starts with a dot, or node_modules.
+         *
+         * ["*"] over tools/x, .hidden/y, node_modules/z // -> tools/x
+         */
+        it("should match a pattern at the root, without entering dot-folders or node_modules", async () => {
+            recipe("tools/x", "x");
+            recipe(".hidden/y", "y");
+            recipe("node_modules/z", "z");
+
+            const found = await finder().expand(root, ["*"]);
+
+            expect(found.map((one) => [path.relative(root, one.dir), one.base])).toEqual([[path.join("tools", "x"), root]]);
         });
 
         /**

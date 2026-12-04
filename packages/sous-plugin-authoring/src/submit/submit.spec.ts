@@ -879,6 +879,33 @@ describe("submitRepo()", () => {
     });
 
     /**
+     * Embedded published data is compared by its `published:` block alone: a
+     * change to the rest of sous.repo.yaml is proposed, and a change to the
+     * block is refused, naming it.
+     *
+     * submit(provider);  // -> "This change edits the 'published:' block of sous.repo.yaml. ..."
+     */
+    it("should refuse a change to the embedded published data, and only that", async () => {
+      const manifest = fs.readFileSync(path.join(repo, "sous.repo.yaml"), "utf8");
+      const published = (generator: string) => `published:\n  generatedAt: "2026-01-01T00:00:00.000Z"\n  generator: ${generator}\n  namespaces: {}\n  recipes: {}\n`;
+
+      writeFile(repo, "sous.repo.yaml", `${manifest.trimEnd()}\n${published("1.0.0")}`);
+      commitAll(repo, "embed the published data");
+      publishUpstream();
+      writeFile(repo, "sous.repo.yaml", `description: A described repository.\n${manifest.trimEnd()}\n${published("1.0.0")}`);
+      commitAll(repo, "describe the repository");
+
+      const result = await submit(new FakeHost());
+
+      expect(result.proposal?.url).toBe("https://github.com/owner/recipes/pull/7");
+
+      writeFile(repo, "sous.repo.yaml", `${manifest.trimEnd()}\n${published("0.0.1")}`);
+      commitAll(repo, "edit the published data by hand");
+
+      await expect(submit(new FakeHost())).rejects.toThrow(/This change edits the 'published:' block of sous\.repo\.yaml/);
+    });
+
+    /**
      * With no copy of the upstream branch to compare with, the check cannot be
      * made, and the contributor is told so rather than left to assume it passed.
      */
@@ -887,7 +914,7 @@ describe("submitRepo()", () => {
 
       const result = await submit(new FakeHost(), {});
 
-      expect(notices().join("\n")).toMatch(/could not check whether sous\.index\.json was changed/);
+      expect(notices().join("\n")).toMatch(/could not check whether the published data was changed/);
       expect(result.changelog).toMatch(/could not compare this change/);
     });
 

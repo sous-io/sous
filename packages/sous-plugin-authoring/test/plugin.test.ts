@@ -23,6 +23,7 @@ import {
     refsFormat,
     refsLocations,
     refsPicker,
+    repoLocation,
     refsResolver,
     repoManifestParser,
     testTools,
@@ -95,6 +96,7 @@ function engineWith(extra: PluginDefinition[] = [], reporter = new BufferedRepor
             "formats.repo-manifest": repoManifestParser,
             "formats.index-file": indexFileParser,
             "formats.recipe-hash": recipeHash,
+            "formats.repo-location": repoLocation,
         }),
         standIn("@sous-io/sous-plugin-refs", {
             "refs.resolver": refsResolver(),

@@ -11,49 +11,17 @@
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { REPO_MANIFEST_BASENAME } from "@sous-io/sous-plugin-formats";
-import type { PublishedProblem, ReadSnapshotOptions, RecipePathExpander, RepoSnapshot, SnapshotRecipe, TreeReader } from "../../types.js";
-import { describeError } from "../../part-a/util.js";
+import type { PublishedProblem, ReadSnapshotOptions, RepoSnapshot, SnapshotRecipe, TreeReader } from "../../types.js";
 import { normalizeTreePath } from "./tree-reader.js";
 import type { PublishedTools } from "./tools.js";
-
-/** Characters that make a `recipes` entry a glob pattern. */
-const GLOB_CHARACTERS = /[*?[\]{}]/;
 
 /** The repository manifest's file name, as a message about a missing one names it. */
 const REPO_MANIFEST_FILE = `${REPO_MANIFEST_BASENAME}.yaml`;
 
 /**
- * The default expansion: each entry is a folder, and a glob pattern is an error.
- *
- * ```ts
- * literalRecipePaths(["recipes/a", "recipes/*"], { reader, manifestName: "sous.repo.yaml" });
- * // -> { paths: ["recipes/a"], problems: [{ level: "error", where: "recipes/*", ... }] }
- * ```
- */
-export const literalRecipePaths: RecipePathExpander = (entries, { manifestName }) => {
-    const paths: string[] = [];
-    const problems: PublishedProblem[] = [];
-
-    for (const entry of entries) {
-        if (GLOB_CHARACTERS.test(entry)) {
-            problems.push({
-                level: "error",
-                where: entry,
-                message:
-                    `this entry is a glob pattern, and this version of sous releases only recipe folders listed one by ` +
-                    `one. List each recipe folder under 'recipes' in ${manifestName}.`,
-            });
-            continue;
-        }
-
-        paths.push(entry);
-    }
-
-    return { paths, problems };
-};
-
-/**
- * Reads a repository from a tree.
+ * Reads a repository from a tree. The manifest's `recipes` entries (folders or glob patterns) are
+ * expanded, and each recipe's namespace worked out, by `recipes.finder`, the same code a project
+ * uses for its own recipes.
  *
  * ```ts
  * const snapshot = await readRepoSnapshot(tools, workingTreeReader("/work/widget"));
@@ -74,79 +42,77 @@ export async function readRepoSnapshot(tools: PublishedTools, reader: TreeReader
 
     const manifest = tools.repoManifest.parse(await parseFile(tools, reader, relativeOf(location.path)), reader.nameOf(relativeOf(location.path)));
     const manifestName = path.basename(location.path);
-    const expanded = (options.expand ?? literalRecipePaths)(manifest.recipes, { reader, manifestName });
-    const problems: PublishedProblem[] = [...expanded.problems];
-    const recipes: SnapshotRecipe[] = [];
+    const found = await tools.finder.findIn(reader, { paths: manifest.recipes, ...(options.configName === undefined ? {} : { configName: options.configName }) });
+    const problems: PublishedProblem[] = found.problems.map((message) => ({ level: "error", where: `${manifestName} recipes`, message }));
 
-    for (const recipePath of expanded.paths) {
-        const folder = normalizeTreePath(recipePath);
-        const dir = path.join(rootDir, ...folder.split("/").filter(Boolean));
+    // A folder listed by name must be there and be (or hold) a recipe; a pattern may match nothing yet.
+    for (const entry of manifest.recipes) {
+        const covered = found.recipes.some((recipe) => recipe.path === entry || (tools.globs.hasGlob(entry) && coveredByPattern(tools, relativeOf(recipe.dir), entry)));
 
-        if (!reader.isDirectory(folder)) {
-            problems.push({
-                level: "error",
-                where: recipePath,
-                message:
-                    `${manifestName} lists this recipe folder, but there is no directory there. Create it, or remove the ` +
-                    `path from the 'recipes' list.`,
-            });
-            continue;
-        }
-
-        let manifestPath: string | undefined;
-
-        try {
-            manifestPath = tools.manifests.find(dir, "recipe", isFile);
-        } catch (error) {
-            problems.push({ level: "error", where: recipePath, message: describeError(error) });
-            continue;
-        }
-
-        if (manifestPath === undefined) {
-            problems.push({
-                level: "error",
-                where: recipePath,
-                message: `there is no recipe manifest in this folder. Every folder listed under 'recipes' holds one 'sous.recipe.yaml'.`,
-            });
-            continue;
-        }
-
-        const where = relativeOf(manifestPath);
-
-        try {
-            const raw = await parseFile(tools, reader, where);
-            const warnings: string[] = [];
-            const parsed = tools.recipeManifest.parse(raw, reader.nameOf(where), (message) => warnings.push(message));
-            const recipe = parsed.namespace === undefined ? {} : { recipe: `${parsed.namespace}/${parsed.name}` };
-
-            // A key this sous does not know was dropped; the author hears about each one.
-            for (const message of warnings) {
-                problems.push({ level: "warning", ...recipe, where, message });
-            }
-
-            if (parsed.namespace === undefined) {
+        if (covered || tools.globs.hasGlob(entry)) {
+            if (!covered) {
                 problems.push({
-                    level: "error",
-                    where,
-                    message: `the recipe manifest names no 'namespace'. A recipe this repository publishes names its namespace; add one.`,
+                    level: "warning",
+                    where: entry,
+                    message: `${manifestName} lists this pattern under 'recipes', and it matches no recipe folder yet.`,
                 });
-                continue;
             }
 
-            recipes.push({
-                path: recipePath,
-                dir,
-                manifestPath,
-                manifest: parsed as SnapshotRecipe["manifest"],
-                key: `${parsed.namespace}/${parsed.name}`,
-                raw,
-            });
-        } catch (error) {
-            problems.push({ level: "error", where, message: describeError(error) });
+            continue;
+        }
+
+        const folder = normalizeTreePath(entry);
+
+        // A manifest that is there but could not be read, or a key found twice, the finder reported.
+        if (reader.isDirectory(folder) && tools.manifests.find(path.join(rootDir, ...folder.split("/").filter(Boolean)), "recipe", isFile) !== undefined) {
+            continue;
+        }
+
+        problems.push(
+            reader.isDirectory(folder)
+                ? {
+                      level: "error",
+                      where: entry,
+                      message: `there is no recipe manifest in this folder or below it. Every recipe folder listed under 'recipes' holds one 'sous.recipe.yaml'.`,
+                  }
+                : {
+                      level: "error",
+                      where: entry,
+                      message:
+                          `${manifestName} lists this recipe folder, but there is no directory there. Create it, or remove the ` +
+                          `path from the 'recipes' list.`,
+                  },
+        );
+    }
+
+    // A key this sous does not know was dropped from a recipe manifest; the author hears about each one.
+    for (const recipe of found.recipes) {
+        for (const message of recipe.warnings ?? []) {
+            problems.push({ level: "warning", recipe: recipe.key, where: relativeOf(recipe.manifestFile), message });
         }
     }
 
-    return { rootDir, location, manifestPath: location.path, manifest, recipes, problems };
+    const recipes: SnapshotRecipe[] = found.recipes.map((recipe) => ({
+        path: relativeOf(recipe.dir),
+        dir: recipe.dir,
+        manifestPath: recipe.manifestFile,
+        // The namespace worked out is the recipe's own from here on.
+        manifest: { ...recipe.manifest, namespace: recipe.namespace },
+        key: recipe.key,
+        raw: recipe.raw,
+        namespaceFrom: recipe.namespaceFrom,
+        ...(recipe.namespaceFile === undefined ? {} : { namespaceFile: recipe.namespaceFile }),
+    }));
+
+    return { rootDir, location, manifestPath: location.path, manifest, recipes, namespaceFiles: found.namespaceFiles, problems };
+}
+
+/** Whether a pattern matches a recipe folder or a folder above it. */
+function coveredByPattern(tools: PublishedTools, folder: string, pattern: string): boolean {
+    const segments = folder.split("/");
+    const normalized = normalizeTreePath(pattern);
+
+    return segments.some((_segment, index) => tools.globs.isMatch(segments.slice(0, index + 1).join("/"), normalized));
 }
 
 /** Reads and parses one manifest of the tree, unchecked. */

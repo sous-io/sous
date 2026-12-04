@@ -36,11 +36,11 @@ export const authoringPlugin: PluginDefinition = definePlugin({
     register(sous) {
         sous.intents.add({
             intent: "repo.release",
-            summary: "Publish new versions of this repository's recipes: bump, regenerate the index, commit and tag",
+            summary: "Publish new versions of this repository's recipes: bump, write the published data, commit and tag",
             description:
-                "Runs inside a recipe repository. Validates it, raises the version of every changed recipe, regenerates " +
-                "sous.index.json, commits the manifests and the index, and tags each version. --check only reads (for a " +
-                "pull request); --ci runs the way a merge does.",
+                "Runs inside a recipe repository. Validates it, raises the version of every changed recipe, writes the " +
+                "published data where sous.repo.yaml keeps it (embedded, an index file, or nowhere for tags alone), commits " +
+                "what changed, and tags each version. --check only reads (for a pull request); --ci runs the way a merge does.",
             input: releaseInput,
             cli: {
                 flags: { ...yesFlag, directory: { hidden: true } },
@@ -51,6 +51,7 @@ export const authoringPlugin: PluginDefinition = definePlugin({
                     "sous repo release --recipe workflow/task-files --yes --push",
                     "sous repo release --check",
                     "sous repo release --ci --push",
+                    "sous repo release --create-manifest --publish-dependencies --yes",
                 ],
             },
             agent: {

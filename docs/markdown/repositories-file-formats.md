@@ -43,15 +43,15 @@ one, the one at the root is used.
 
 ```yaml
 formatVersion: 1                    # optional; 1 when given
-name: qa-recipes                    # suggested short name; a project records its own
-namespaces:
+name: qa-recipes                    # optional suggested short name; a project records its own
+namespaces:                         # optional: descriptions only
   workflow:
     description: Recipes about how work moves through a project.
   quality:
     description: Recipes that exercise the edges.
-recipes:                            # every recipe folder, relative to the repository root
+recipes:                            # recipe folders or glob patterns, relative to the repository root
   - recipes/workflow/qa-variables
-  - recipes/quality/qa-remote-dep
+  - recipes/quality/*
 retired:                            # optional: replacements for recipes no longer listed above
   quality/qa-old-dep:
     replacements:
@@ -59,18 +59,58 @@ retired:                            # optional: replacements for recipes no long
       - github://acme/recipes/quality/qa-remote-dep            # in another repository
 ```
 
-Only `recipes` is required for the file to be valid. `sous repo release` needs more: a `name`, and every
-recipe's namespace under `namespaces`.
+Only `recipes` is required, both for the file to be valid and for `sous repo release`.
 
 | Field | Required | Notes |
 |-------|----------|-------|
-| `recipes` | yes | One path, or a list of paths, relative to the repository root, each holding a recipe manifest; a single string is read as a list of one, and a path listed twice is an error. A path may be a glob pattern (`recipes/*`), but `sous repo release` refuses one: list each recipe folder |
-| `name` | to release | A suggestion only; `sous repo add --name` decides what a project calls it |
-| `namespaces` | to release | Keyed by namespace name; each entry takes an optional `description`. A release refuses a recipe whose namespace is not listed here |
+| `recipes` | yes | One path, or a list of paths, relative to the repository root; a single string is read as a list of one, and a path listed twice is an error. A path is a recipe folder or a glob pattern (`recipes/*`), expanded the way a project expands its own [`projectRecipes.paths`](project-recipes.md), in a working tree and in the repository at a tag alike. A pattern that matches no recipe yet is a warning; a listed folder that is missing, or holds no recipe manifest, is an error |
+| `name` | no | A suggestion only; `sous repo add --name` decides what a project calls it. When it is missing, the published data uses the name of the repository's root folder |
+| `namespaces` | no | Descriptions only, keyed by namespace name; each entry takes an optional `description`. A namespace needs no entry here: it exists because a recipe is in it. Describing one namespace here and in a [`sous.namespace.yaml`](#sousnamespaceyaml-a-namespaces-name-and-description) too stops a release, naming both |
 | `description`, `contribute` | no | A summary for anyone reading the repository, and where to send a contribution when a provider cannot support `sous repo submit` |
-| `index`, `published` | no | Where the published data lives: `index` is `embedded`, `tags`, or the path of a `.json` file relative to the repository root, and `published` holds the same data as `sous.index.json` apart from `formatVersion` and `name`. A `published` block beside an `index` of `tags` or a path is an error. A project reads every form; see [How a project reads a repository](#how-a-project-reads-a-repository). `sous repo release` writes only `sous.index.json`, at the repository root |
+| `index`, `published` | no | Where the published data lives: `index` is `embedded`, `tags`, or the path of a `.json` file relative to the repository root, and `published` holds the same data as `sous.index.json` apart from `formatVersion` and `name`. A `published` block beside an `index` of `tags` or a path is an error. See [Where the published data lives](#where-the-published-data-lives); a project reads every form ([How a project reads a repository](#how-a-project-reads-a-repository)) |
 | `submissions` | no | Whether the repository's recipes take proposed changes; see [The submissions block](#the-submissions-block) |
 | `retired` | no | Keyed `namespace/recipe`; see [Retired recipes](#retired-recipes) |
+
+### Where the published data lives
+
+The published data is the catalog of every version the repository has published: what
+[`sous.index.json`](#sousindexjson) holds. `sous repo release` writes it in one of three places, which
+the `index` setting and the files beside the manifest decide:
+
+- **Embedded**, in a `published:` block at the end of `sous.repo.yaml`. This is where a repository that
+  has published nothing (no `published:` block, and no `sous.index.json` beside the manifest) puts it on
+  its first release, so `index: embedded` is allowed but never needed. When a release writes the block, it
+  writes the whole manifest again, comments removed, in this layout:
+
+  ```yaml
+  # Note: Comments are systematically removed from this file.
+  formatVersion: 1
+  name: qa-recipes
+  recipes:
+    - recipes/quality/*
+  x-team: quality                     # extension keys come after the fields sous knows
+  # Everything below is written by Sous when it publishes recipes. Do not edit it by hand.
+  published:                          # what sous.index.json holds, less formatVersion and name
+    generatedAt: "2026-12-03T07:06:33.236Z"
+    generator: 1.1.13
+    recipes:
+      quality/qa-remote-dep:
+        path: recipes/quality/qa-remote-dep
+        versions: {}                    # each version, as in sous.index.json
+  ```
+
+  The fields you edit come first, in a fixed order (`formatVersion`, `name`, `description`,
+  `contribute`, `submissions`, `index`, `namespaces`, `recipes`, `retired`), then any `x-` extension
+  keys, then the marker line and `published:`. A manifest written as JSON is written back as JSON, in the
+  same order.
+- **In a file**: `sous.index.json` beside the manifest (a repository that already has one keeps using
+  it), or the `.json` file `index: <path>` names, relative to the repository root.
+- **Nowhere but the tags**, with `index: tags`. A release never writes an index; the release tags are the
+  record. Run on a machine, a release still commits the recipe files it has to change (a raised version,
+  a first `1.0.0`, a `sous.namespace.yaml`, a new `sous.repo.yaml`, a dependency added to `recipes`)
+  before it tags. With `--ci` it changes no file and makes no commit, and does not push the branch: it
+  only creates tags, and pushes them with `--push`. A recipe that would need one of those file changes is
+  then an error saying to commit the change first, or to run the release on a machine.
 
 ### Retired recipes
 
@@ -117,8 +157,8 @@ contents:                           # what a subscriber actually receives
 | Field | Required | Notes |
 |-------|----------|-------|
 | `name` | yes | Unique within the recipe's namespace |
-| `namespace` | to release | The recipe's namespace; `sous repo release` refuses a recipe that names none, or one the repository manifest does not declare. A project's own recipe that names none gets one worked out from where it is ([Namespaces](project-recipes.md#namespaces)) |
-| `version` | to release | An exact semantic version; the manifest is the source of truth and the git tag follows it. `sous repo release` refuses a recipe that names none |
+| `namespace` | no | The recipe's namespace. A recipe that names none gets one worked out from where it is, in a repository as in a project ([Namespaces](project-recipes.md#namespaces)); before publishing such a recipe for the first time, `sous repo release` may write a `sous.namespace.yaml` beside it so its key never changes (see [Cut a release](repositories-authoring.md#cut-a-release)) |
+| `version` | no | An exact semantic version; the manifest is the source of truth and the git tag follows it. A recipe that names none is released as `1.0.0` the first time, and the release writes `version: 1.0.0` into its manifest. A recipe that has release tags but names no version is an error |
 | `description` | no | Copied into the index at release time; shown by `sous recipe list` and `sous repo search` |
 | `depends`, `subscribes` | no | Build dependencies and co-subscriptions; within either list, no entry may repeat |
 | `recommends` | no | Recipes or namespaces the subscriber is offered, and may decline; each entry is a ref, or `{ ref, reason }` with an optional `reason` shown when sous asks. Needs sous 1.2.0 or later; see [Recommendations](#recommendations) |
@@ -375,9 +415,12 @@ one of its options; `secret: true` with `scope: shared` is refused; the committe
 
 ## `sous.namespace.yaml`: a namespace's name and description
 
-Hand-written, in a folder among a project's own recipes (also `.yml`, `.json` or `.jsonc`). A recipe below it
-whose manifest names no namespace belongs to the namespace it names; see
-[Namespaces](project-recipes.md#namespaces).
+Hand-written, in a folder among a project's own recipes or a repository's (also `.yml`, `.json` or
+`.jsonc`); `sous repo release` also writes one holding only `name` to keep a published key fixed. A recipe
+below it whose manifest names no namespace belongs to the namespace it names; see
+[Namespaces](project-recipes.md#namespaces). Its `description` describes the namespace its `name` gives, or,
+with no `name`, the namespace named after its folder. One namespace described in two places (two namespace
+files, or a namespace file and `namespaces` in `sous.repo.yaml`) stops a release with an error naming both.
 
 ```yaml
 name: tooling                       # optional; lowercase kebab-case
@@ -386,10 +429,12 @@ description: Helpers for the team's own tools.   # optional; shown by sous names
 
 ## `sous.index.json`
 
-Machine-written by `sous repo release` and committed beside the recipes it describes. Adding a repository
-reads only the repository manifest and this file; nothing more is downloaded until a project subscribes.
-The same data may instead be embedded in the manifest, kept at another path, or built from the release
-tags; see [How a project reads a repository](#how-a-project-reads-a-repository).
+Machine-written by `sous repo release` and committed beside the recipes it describes, when the repository
+keeps its published data in a file; the same data, less `formatVersion` and `name`, is what an embedded
+`published:` block holds ([Where the published data lives](#where-the-published-data-lives)). Adding a
+repository reads only the repository manifest and this file; nothing more is downloaded until a project
+subscribes. The data may also be built from the release tags; see
+[How a project reads a repository](#how-a-project-reads-a-repository).
 
 ```json
 {
@@ -421,9 +466,9 @@ tags; see [How a project reads a repository](#how-a-project-reads-a-repository).
 
 | Field | Where | Notes |
 |-------|-------|-------|
-| `generatedAt`, `generator`, `name`, `namespaces` | top level | When the index was generated and by which sous version, then the name and namespaces copied from the repository manifest. `$comment` is free text, since JSON has no comments, and is ignored on a published index |
-| `recipes` | top level | Keyed `namespace/recipe`; a recipe whose namespace is not declared is an error. Each entry carries `path` (the recipe folder), `description`, and `versions`, keyed by exact version |
-| `hash`, `tag` | per version | The content hash verified after every fetch, and the tag, which must be exactly `namespace/recipe@version` so a version can never point at a branch |
+| `generatedAt`, `generator`, `name`, `namespaces` | top level | When the index was generated and by which sous version, then the repository's name (the manifest's, else the root folder's) and every namespace a published recipe is in, each with its description when the repository manifest or a `sous.namespace.yaml` gives one. `$comment` is free text, since JSON has no comments, and is ignored on a published index |
+| `recipes` | top level | Keyed `namespace/recipe`. Each entry carries `path` (the recipe folder), `description`, and `versions`, keyed by exact version |
+| `hash`, `tag` | per version | The content hash verified after every fetch, and the tag, which must be exactly `namespace/recipe@version` so a version can never point at a branch. The tag is annotated, and its message carries the same hash on a line of its own, `Sous-Hash: sha256-...` |
 | `prerelease`, `releasedAt`, `seeded` | per version | Whether ranges skip it unless a subscription opts in, when it was released, and whether it is the copy sous folds in from its own package |
 | `dependencies` | per version | The range each dependency may take, keyed `namespace/recipe`; see below |
 | `variables` | per version | The version's variable definitions, exactly as its manifest publishes them (see [Variable definitions](#variable-definitions)), with `required`, `secret` and `scope` filled in; `[]` when it asks nothing |
@@ -482,8 +527,7 @@ one included. A project pinned to such a sous fails to read that index until it 
 **Retired recipes.** A release keeps every version a retired recipe published: the entries the committed
 index held, and any version a tag carries that it lacks, rebuilt from the tag (the folder and description
 come from the newest tag when the index never recorded them). A retired version whose tag no longer exists
-is an error, as for a published one. A key is under `recipes` or under `retired`, never both, and a retired
-recipe's namespace need not be declared any more. Retired recipes sit outside `recipes`, so a namespace
+is an error, as for a published one. A key is under `recipes` or under `retired`, never both. Retired recipes sit outside `recipes`, so a namespace
 never reaches one and a new subscription cannot find one; a subscription or a dependency that already names
 one still resolves to its versions.
 

@@ -67,6 +67,14 @@ export interface BuildIndexOptions {
     readonly publishing?: Record<string, string>;
     /** The dependencies settled from several readings, keyed by the dependency as written. */
     readonly settled?: Map<string, SettledDependency>;
+    /**
+     * Only the version each manifest declares: tagged versions missing from `existing` are not
+     * rebuilt, and no `retired` section is worked out. For a repository that publishes through its
+     * tags alone, whose release writes no index.
+     */
+    readonly currentOnly?: boolean;
+    /** What problems call the published data in `where` (default `sous.index.json`). */
+    readonly label?: string;
 }
 
 /** The index file's path in a repository. */
@@ -99,18 +107,19 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
     const pending: PendingRelease[] = [];
     const namespaces: IndexFile["namespaces"] = {};
 
-    for (const [name, declaration] of Object.entries(validation.manifest.namespaces ?? {})) {
-        namespaces[name] = declaration.description === undefined ? {} : { description: declaration.description };
+    // Every namespace a recipe is in, every one the repository manifest lists, and every one described.
+    const names = [...validation.recipes.map((recipe) => recipe.manifest.namespace), ...Object.keys(validation.manifest.namespaces ?? {}), ...validation.namespaceDescriptions.keys()];
+
+    for (const name of [...new Set(names)].sort()) {
+        const description = validation.namespaceDescriptions.get(name);
+
+        namespaces[name] = description === undefined ? {} : { description };
     }
 
     const recipes: IndexFile["recipes"] = {};
     const publishing = options.publishing ?? {};
 
     for (const recipe of validation.recipes) {
-        if (!Object.hasOwn(namespaces, recipe.manifest.namespace)) {
-            continue;
-        }
-
         const key = recipe.key;
         const existingVersions = existing?.recipes[key]?.versions ?? {};
         const versions: Record<string, IndexVersion> = { ...existingVersions };
@@ -120,7 +129,7 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
         // Rule 3: every tagged version belongs in the index, resolved against the repository as it
         // stood at the tag.
         for (const tag of recipeTags) {
-            if (Object.hasOwn(versions, tag.version)) {
+            if (Object.hasOwn(versions, tag.version) || options.currentOnly === true) {
                 continue;
             }
 
@@ -241,13 +250,16 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
         }
     }
 
-    const retiring = await retiredRecipes(tools, git, { validation, existing, tagsByKey, settled: options.settled });
+    const retiring =
+        options.currentOnly === true
+            ? { retired: {}, problems: [] }
+            : await retiredRecipes(tools, git, { validation, existing, tagsByKey, settled: options.settled });
 
     problems.push(...retiring.problems);
 
     const index: IndexFile = {
         formatVersion: 1,
-        name: validation.manifest.name,
+        name: validation.name,
         generatedAt: now.toISOString(),
         generator: sousVersion,
         namespaces,
@@ -263,13 +275,19 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
     const text = tools.indexFile.stringify(index);
     const stale = existing === undefined || tools.indexFile.stringify(existing) !== text;
 
-    return { index, text, stale, pending, problems, tags };
+    const label = options.label ?? INDEX_FILE;
+    const labelled = problems.map((problem) => (problem.where.startsWith(INDEX_FILE) ? { ...problem, where: `${label}${problem.where.slice(INDEX_FILE.length)}` } : problem));
+
+    return { index, text, stale, pending, problems: labelled, tags };
 }
 
-/** How a committed index differs from a regenerated one, in sentences an author can act on. */
-export function describeIndexDrift(existing: IndexFile | undefined, rebuilt: IndexFile): string[] {
+/**
+ * How the committed published data differs from regenerated data, in sentences an author can act
+ * on. `label` names where it lives (default `sous.index.json`).
+ */
+export function describeIndexDrift(existing: IndexFile | undefined, rebuilt: IndexFile, label: string = INDEX_FILE): string[] {
     if (existing === undefined) {
-        return [`there is no ${INDEX_FILE} in this repository yet`];
+        return [`there is no published data in ${label} yet`];
     }
 
     const lines: string[] = [];
@@ -629,7 +647,9 @@ async function rebuildTaggedVersion(
 
     // The manifests are read from the git object store; only the recipe's own folder is checked out, to hash it.
     try {
-        snapshot = await tools.published.readSnapshot(await tools.published.treeAt(git.rootDir, tag.tag));
+        const configName = tools.configName();
+
+        snapshot = await tools.published.readSnapshot(await tools.published.treeAt(git.rootDir, tag.tag), configName === undefined ? {} : { configName });
         tagged = snapshot.recipes.find((entry) => entry.key === key);
     } catch (error) {
         reason = describeError(error);

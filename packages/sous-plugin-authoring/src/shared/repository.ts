@@ -1,8 +1,8 @@
 /**
  * Reading and checking a recipe repository before a release or a submission does anything: every
- * folder the repository manifest lists exists and holds a recipe manifest, every recipe belongs to a
- * declared namespace, no two recipes share a key, no recipe publishes a symbolic link, and no two
- * variable definitions quietly claim the same environment variable.
+ * folder the repository manifest lists exists and holds a recipe manifest, no two recipes share a
+ * key, no namespace is described twice, no recipe publishes a symbolic link, and no two variable
+ * definitions quietly claim the same environment variable.
  *
  * The files are read by `recipes.published` (`readSnapshot`), which a client reading a repository at a
  * tag shares; the checks a release adds are here. Nothing here runs git or touches the network.
@@ -12,8 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { possibleContentKinds, RECOMMENDATION_REASON_MAX_LENGTH, recommendationsOf } from "@sous-io/sous-plugin-formats";
-import type { PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
-import type { RepoManifest } from "@sous-io/sous-plugin-formats/types";
+import type { FoundNamespaceFile, NamespaceSource, PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
+import type { PublishedDataLocation, RepoManifest, RepoManifestLocation } from "@sous-io/sous-plugin-formats/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
 
@@ -23,8 +23,21 @@ export const REPO_MANIFEST_FILE = "sous.repo.yaml";
 /** The file name of a recipe manifest, as messages name it. */
 export const RECIPE_MANIFEST_FILE = "sous.recipe.yaml";
 
-/** The index file at a repository's root. */
+/** The index file a repository keeps beside its manifest, unless the manifest names another. */
 export const INDEX_FILE = "sous.index.json";
+
+/** The file name of a namespace manifest, as messages name it. */
+export const NAMESPACE_MANIFEST_FILE = "sous.namespace.yaml";
+
+/** The version a recipe is first published at when its manifest names none. */
+export const FIRST_VERSION = "1.0.0";
+
+/**
+ * Where a namespace came from when a release has to write it down before publishing, so the
+ * published key can never change: the config's name, a `package.json`, the git remote or the
+ * folder's name all change with the project around the recipe.
+ */
+export const NAMESPACE_SOURCES_TO_RECORD: readonly NamespaceSource[] = ["config-name", "package-json", "git-origin", "project-folder"];
 
 /** Every name a manifest may have, in the order they are looked for. */
 export const MANIFEST_EXTENSIONS = [".yaml", ".yml", ".json", ".jsonc"] as const;
@@ -35,31 +48,46 @@ export const MANIFEST_EXTENSIONS = [".yaml", ".yml", ".json", ".jsonc"] as const
  */
 export type { PublishableRecipeManifest };
 
-/** A repository manifest a release can work from: it names the repository. */
-export type ReleasableRepoManifest = RepoManifest & { name: string };
-
 /** One recipe folder that was found, read and checked. */
 export interface ValidatedRecipe {
-    /** The folder, relative to the repository root, as the repository manifest lists it. */
+    /** The folder, relative to the repository root. */
     readonly path: string;
     /** The folder, absolute. */
     readonly dir: string;
     /** The recipe manifest inside it, absolute. */
     readonly manifestPath: string;
+    /**
+     * The manifest, with the namespace worked out for it and, when it names no version, the first
+     * version (`FIRST_VERSION`) a release writes into it.
+     */
     readonly manifest: PublishableRecipeManifest;
     /** `namespace/name`. */
     readonly key: string;
     /** The manifest exactly as it was parsed, `x-` keys included. */
     readonly raw: unknown;
+    /** True when the manifest names no version, so a release writes `FIRST_VERSION` into it. */
+    readonly versionMissing: boolean;
+    /** Where its namespace came from. */
+    readonly namespaceFrom: NamespaceSource;
 }
 
 /** Everything one pass over a repository found. */
 export interface RepoValidation {
     readonly rootDir: string;
     readonly manifestPath: string;
-    readonly manifest: ReleasableRepoManifest;
-    /** Every recipe that could be read, in the order the repository manifest lists them. */
+    /** Where the repository manifest is: at the root, or in `.sous/`. */
+    readonly location: RepoManifestLocation;
+    readonly manifest: RepoManifest;
+    /** The name the published data gives the repository: the manifest's, else the root folder's. */
+    readonly name: string;
+    /** Where the published data lives, by the manifest's `index` setting and what sits beside it. */
+    readonly published: PublishedDataLocation;
+    /** Every recipe that could be read, bytewise by key. */
     readonly recipes: ValidatedRecipe[];
+    /** Every `sous.namespace.yaml` between a recipe and the root. */
+    readonly namespaceFiles: FoundNamespaceFile[];
+    /** Each namespace's description, from the repository manifest or a namespace file. */
+    readonly namespaceDescriptions: ReadonlyMap<string, string>;
     /** Errors and warnings together. */
     readonly problems: ReleaseProblem[];
 }
@@ -132,69 +160,118 @@ export function repoRootAround(tools: AuthoringTools, startDir: string): string 
  * Reading is `recipes.published`'s (`readSnapshot`); the checks a release adds are here.
  */
 export async function validateRepo(tools: AuthoringTools, rootDir: string): Promise<RepoValidation> {
-    const snapshot = await tools.published.readSnapshot(tools.published.workingTree(rootDir));
+    const configName = tools.configName();
+    const snapshot = await tools.published.readSnapshot(tools.published.workingTree(rootDir), configName === undefined ? {} : { configName });
     const manifestPath = snapshot.manifestPath;
-
-    if (snapshot.manifest.name === undefined) {
-        throw new ConfigError(
-            `The repository manifest at ${manifestPath} names no 'name'.\n` +
-                `  A repository this version of sous releases names itself; add a 'name', such as 'team-recipes'.`,
-        );
-    }
-
-    const manifest = snapshot.manifest as ReleasableRepoManifest;
+    const manifest = snapshot.manifest;
     const problems: ReleaseProblem[] = [...snapshot.problems];
     const recipes: ValidatedRecipe[] = [];
-    const seenKeys = new Map<string, string>();
-    const manifestName = path.basename(manifestPath);
 
     for (const read of snapshot.recipes) {
-        if (read.manifest.version === undefined) {
-            problems.push({
-                level: "error",
-                where: relative(rootDir, read.manifestPath),
-                message: `the recipe manifest names no 'version'. A recipe this repository publishes has a version; add one, such as '1.0.0'.`,
-            });
-            continue;
-        }
-
-        const found: ValidatedRecipe = { ...read, manifest: read.manifest as PublishableRecipeManifest };
-
-        if (!Object.hasOwn(manifest.namespaces ?? {}, found.manifest.namespace)) {
-            problems.push({
-                level: "error",
-                recipe: found.key,
-                where: `${relative(rootDir, found.manifestPath)} namespace`,
-                message:
-                    `the recipe is in the namespace '${found.manifest.namespace}', which ${manifestName} does not ` +
-                    `declare under 'namespaces'. Declare the namespace, or move the recipe into one that exists.`,
-            });
-        }
-
-        const firstPath = seenKeys.get(found.key);
-
-        if (firstPath !== undefined) {
-            problems.push({
-                level: "error",
-                recipe: found.key,
-                where: relative(rootDir, found.manifestPath),
-                message:
-                    `the recipe '${found.key}' is also published by ${firstPath}. A namespace and a name together ` +
-                    `name exactly one recipe, so rename one of the two.`,
-            });
-        } else {
-            seenKeys.set(found.key, relative(rootDir, found.manifestPath));
-        }
+        const versionMissing = read.manifest.version === undefined;
+        const found: ValidatedRecipe = {
+            path: read.path,
+            dir: read.dir,
+            manifestPath: read.manifestPath,
+            key: read.key,
+            raw: read.raw,
+            manifest: { ...read.manifest, version: read.manifest.version ?? FIRST_VERSION },
+            versionMissing,
+            namespaceFrom: read.namespaceFrom,
+        };
 
         problems.push(...checkSymlinks(found.path, found.dir));
         recipes.push(found);
     }
 
+    const described = describedNamespaces(rootDir, manifestPath, manifest, snapshot.namespaceFiles);
+
+    problems.push(...described.problems);
     problems.push(...checkVariableEnvNames(tools, rootDir, recipes));
     problems.push(...checkContentKinds(tools, rootDir, recipes));
     problems.push(...checkRecommendations(rootDir, recipes));
 
-    return { rootDir: snapshot.rootDir, manifestPath, manifest, recipes, problems };
+    return {
+        rootDir: snapshot.rootDir,
+        manifestPath,
+        location: snapshot.location,
+        manifest,
+        name: manifest.name ?? repositoryNameOf(snapshot.rootDir),
+        published: tools.repoLocation.publishedData(manifest, snapshot.location),
+        recipes,
+        namespaceFiles: snapshot.namespaceFiles,
+        namespaceDescriptions: described.descriptions,
+        problems,
+    };
+}
+
+/**
+ * The name a repository's published data gives it when its manifest names none: its root folder's
+ * name, lowercase, with every run of other characters made one hyphen.
+ *
+ * ```ts
+ * repositoryNameOf("/work/Team Recipes"); // "team-recipes"
+ * ```
+ */
+export function repositoryNameOf(rootDir: string): string {
+    const name = path
+        .basename(path.resolve(rootDir))
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^[^a-z0-9]+|-+$/g, "");
+
+    return name === "" ? "recipes" : name;
+}
+
+/**
+ * Every namespace description, from the repository manifest's `namespaces` and from each
+ * `sous.namespace.yaml` that gives one. A namespace file describes the namespace its `name` gives,
+ * or its folder's name. The same namespace described in two places is an error naming both, since
+ * neither could be said to win.
+ */
+export function describedNamespaces(
+    rootDir: string,
+    manifestPath: string,
+    manifest: RepoManifest,
+    namespaceFiles: readonly FoundNamespaceFile[],
+): { descriptions: Map<string, string>; problems: ReleaseProblem[] } {
+    const descriptions = new Map<string, string>();
+    const describedIn = new Map<string, string>();
+    const problems: ReleaseProblem[] = [];
+    const describe = (namespace: string, description: string | undefined, where: string) => {
+        if (description === undefined) {
+            return;
+        }
+
+        const earlier = describedIn.get(namespace);
+
+        if (earlier !== undefined) {
+            problems.push({
+                level: "error",
+                where,
+                message:
+                    `this describes the namespace '${namespace}', which ${earlier} describes too. Keep one description, ` +
+                    `and remove the other.`,
+            });
+
+            return;
+        }
+
+        describedIn.set(namespace, where);
+        descriptions.set(namespace, description);
+    };
+
+    for (const [name, declaration] of Object.entries(manifest.namespaces ?? {})) {
+        describe(name, declaration.description, `${relative(rootDir, manifestPath)} namespaces.${name}`);
+    }
+
+    for (const file of namespaceFiles) {
+        if (file.namespace !== undefined) {
+            describe(file.namespace, file.manifest.description, relative(rootDir, file.file));
+        }
+    }
+
+    return { descriptions, problems };
 }
 
 /**
