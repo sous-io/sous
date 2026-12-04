@@ -1,6 +1,6 @@
 /**
- * Holds every workspace package, the packaged core recipe, and this
- * repository's own lockfile at the sous package's own version.
+ * Holds every workspace package and the core recipe at the sous package's own
+ * version.
  *
  * The version comes from `packages/sous/package.json`, the package published
  * as `@sous-io/sous`. Every other `packages/<name>/package.json` shares that
@@ -13,30 +13,21 @@
  *
  * VERSION PARITY is a hard rule of the repositories design: every project's
  * implicit `core` subscription asks for exactly the running sous version, so
- * `recipes/core/sous-skills/sous.recipe.yaml` must declare exactly that
+ * `.sous/recipes/core/sous-skills/sous.recipe.yaml` must declare exactly that
  * version too. The script writes it there, leaving the rest of the
- * hand-written manifest as it was.
- *
- * The same rule reaches this repository's committed `.sous/sous.lock.json`,
- * because sous builds itself with its own checkout: the moment the version
- * moves, the checkout asks for the new core version, and a lockfile still
- * pinning the old one is rewritten by the next build on whoever's machine runs
- * it. So the script also moves the lockfile's `core/sous-skills` entry to the
- * package version, with the hash of the packaged recipe as it now stands (the
- * hash a fresh seed computes), so the release commit leaves main consistent
- * with itself. A repository with no lockfile, or one that pins no core entry,
- * has nothing to move there and is left alone.
+ * hand-written manifest as it was. This repository publishes that recipe itself
+ * (tags only), and uses it live as one of its own recipes, so its lockfile pins
+ * no core entry and has nothing to move.
  *
  * The release workflow (`.github/workflows/publish.yml`) runs it right after it
- * settles on the version a merge publishes, so the packages, the recipe and the
- * lockfile are bumped in the same release commit. Run it by hand the same way
- * after editing the version in `packages/sous/package.json` in a pull request:
+ * settles on the version a merge publishes, so the packages and the recipe are
+ * bumped in the same release commit. Run it by hand the same way after editing
+ * the version in `packages/sous/package.json` in a pull request:
  *
  *     pnpm version:sync
  *
  * It is idempotent. A file already at the package version is left untouched,
- * byte for byte, a lockfile already pinning that version and hash is not
- * rewritten, and the script reports that it had nothing to do.
+ * byte for byte, and the script reports that it had nothing to do.
  *
  * It reads the workspace packages from their TypeScript source, so nothing has
  * to be built first (see `lib/from-source.mts`).
@@ -53,14 +44,8 @@ import { runFromSource } from "./lib/from-source.mts";
 /** The published package, whose package.json holds the version everything follows. */
 const SOUS_PACKAGE_DIR = path.join("packages", "sous");
 
-/** Where the packaged core recipe lives, relative to the repository root. */
-const CORE_RECIPE_PATH = path.join("recipes", "core", "sous-skills");
-
-/** The core recipe's key in a lockfile. */
-const CORE_RECIPE_KEY = "core/sous-skills";
-
-/** The lockfile, relative to the repository root. */
-const LOCKFILE_PATH = path.join(".sous", "sous.lock.json");
+/** Where the core recipe lives, relative to the repository root. */
+const CORE_RECIPE_PATH = path.join(".sous", "recipes", "core", "sous-skills");
 
 /** What one synchronization did to one workspace package's package.json. */
 export type PackageSyncResult = {
@@ -69,16 +54,6 @@ export type PackageSyncResult = {
   /** The version it declared before. */
   from: string;
   /** Whether it had to be rewritten. */
-  changed: boolean;
-};
-
-/** What one synchronization did to the lockfile, when there was one to do it to. */
-export type LockSyncResult = {
-  /** The lockfile that was inspected. */
-  lockfilePath: string;
-  /** The version the core entry pinned before. */
-  from: string;
-  /** Whether the entry had to be rewritten (a new version, or a new hash). */
   changed: boolean;
 };
 
@@ -94,8 +69,6 @@ export type SyncResult = {
   changed: boolean;
   /** Every other workspace package, in directory order. */
   packages: PackageSyncResult[];
-  /** The lockfile step; absent when the repository holds no lockfile pinning core. */
-  lockfile?: LockSyncResult;
 };
 
 /** Reads the version `packages/sous/package.json` declares, or says why there is none. */
@@ -157,49 +130,12 @@ async function syncPackageVersions(repoRoot: string, version: string): Promise<P
 }
 
 /**
- * Moves the lockfile's core entry to the given version and hash. Returns
- * undefined when there is no lockfile, or it pins no core entry.
- */
-async function syncLockedCore(
-  repoRoot: string,
-  version: string,
-  hash: string
-): Promise<LockSyncResult | undefined> {
-  const { lockfileFormat } = await import("../packages/sous-plugin-formats/src/index.js");
-  const lockfilePath = path.join(repoRoot, LOCKFILE_PATH);
-  if (!fs.existsSync(lockfilePath)) return undefined;
-
-  const lockfile = lockfileFormat.parse(JSON.parse(fs.readFileSync(lockfilePath, "utf8")), lockfilePath);
-  const entry = lockfile.recipes[CORE_RECIPE_KEY];
-  if (entry === undefined) return undefined;
-
-  const result: LockSyncResult = {
-    lockfilePath,
-    from: entry.version,
-    changed: entry.version !== version || entry.hash !== hash,
-  };
-  if (result.changed) {
-    const updated = {
-      ...lockfile,
-      recipes: { ...lockfile.recipes, [CORE_RECIPE_KEY]: { ...entry, version, hash } },
-    };
-    // Through a temporary file, so a reader never sees half a lockfile.
-    const temporary = `${lockfilePath}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, lockfileFormat.stringify(updated as typeof lockfile), "utf8");
-    fs.renameSync(temporary, lockfilePath);
-  }
-  return result;
-}
-
-/**
  * Reads the sous package's version and writes it into every other workspace
- * package, into the packaged core recipe, then into the repository's own
- * lockfile when that pins a core entry.
+ * package and into the core recipe.
  *
  * @param repoRoot - The root of the sous repository to work on.
  */
 export async function syncCoreVersion(repoRoot: string): Promise<SyncResult> {
-  const { hashDirectory } = await import("../packages/sous-plugin-formats/src/index.js");
   const { findRecipeManifest } = await import("../packages/sous-plugin-formats/src/manifests.js");
   const { setRecipeVersion } = await import("../packages/sous-plugin-authoring/src/release/bump.js");
 
@@ -210,7 +146,7 @@ export async function syncCoreVersion(repoRoot: string): Promise<SyncResult> {
   if (manifestPath === undefined) {
     throw new Error(
       `There is no core recipe manifest in ${recipeDir}.\n` +
-        `  The packaged core recipe is the offline seed every install ships; restore it, ` +
+        `  The core recipe is the offline seed every install ships; restore it, ` +
         `then run this script again.`
     );
   }
@@ -218,17 +154,12 @@ export async function syncCoreVersion(repoRoot: string): Promise<SyncResult> {
   const written = setRecipeVersion(manifestPath, version);
   const packages = await syncPackageVersions(repoRoot, version);
 
-  // The hash is taken after the manifest moved, because the manifest is part
-  // of the content and this is the hash a fresh seed will compute.
-  const lockfile = await syncLockedCore(repoRoot, version, await hashDirectory(recipeDir));
-
   return {
     manifestPath,
     version,
     from: written.from,
     changed: written.from !== written.to,
     packages,
-    ...(lockfile === undefined ? {} : { lockfile }),
   };
 }
 
@@ -264,18 +195,6 @@ async function main(): Promise<void> {
     );
   } else {
     console.log(`The core recipe in ${shown(result.manifestPath)} already declares version ${result.version}.`);
-  }
-
-  if (result.lockfile !== undefined) {
-    const lockShown = shown(result.lockfile.lockfilePath);
-    if (result.lockfile.changed) {
-      console.log(
-        `Pinned core in ${lockShown} at version ${result.version}, from ${result.lockfile.from}, ` +
-          `with the packaged recipe's hash.`
-      );
-    } else {
-      console.log(`The lockfile ${lockShown} already pins core at version ${result.version}.`);
-    }
   }
 }
 

@@ -1,0 +1,13 @@
+# Note: Comments are systematically removed from this file.
+formatVersion: 1
+name: sous
+description: The recipes published from the sous repository itself.
+index: tags
+namespaces:
+  core:
+    description: >-
+      Skills that teach an agent about sous itself: what sous manages, how its configuration works, how
+      templates render, and how skills are written. Auto-subscribed in every project, with opt-out-only
+      semantics.
+recipes:
+  - .sous/recipes/core/sous-skills

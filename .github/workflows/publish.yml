@@ -3,7 +3,8 @@ name: Release
 # WHAT THIS IS
 #
 # One workflow, three jobs, run in order: work out the version, publish it to
-# npm, then publish the matching core recipe to the recipe repository.
+# npm, then publish the matching core recipe from this repository, by tagging
+# it here.
 #
 # The repository is a pnpm workspace. Its root package.json is private and is
 # never published; what ships is `packages/sous` (`@sous-io/sous`, a bundled
@@ -13,9 +14,8 @@ name: Release
 #
 # Every merge to main releases. There is no separate "cut a release" step and
 # nothing to remember: the version job raises the patch number in
-# packages/sous/package.json, writes it into every other workspace package,
-# the packaged core recipe and the core entry of this repository's own
-# lockfile, commits that as
+# packages/sous/package.json, writes it into every other workspace package and
+# the core recipe, commits that as
 # "chore: release v<version> [skip ci]", and creates the annotated tag
 # v<version>. The tag is a RECORD of what was published. Nothing triggers on it.
 #
@@ -33,18 +33,21 @@ name: Release
 # this file breaks publishing until someone updates that setting by hand. The display name above is free to change; the file name
 # is not.
 #
-# WHAT YOU HAVE TO SET UP BY HAND
+# THE CORE RECIPE IS PUBLISHED FROM HERE
 #
-# One repository secret, `SOUS_RECIPES_DEPLOY_KEY`: the PRIVATE half of an SSH
-# key pair whose public half is installed on `sous-io/sous-recipes` as a deploy
-# key WITH write access. Nothing here can create that for you.
+# This repository is a recipe repository (`.sous/sous.repo.yaml`, tags only):
+# it publishes `core/sous-skills` from `.sous/recipes/core/sous-skills/`, and
+# every project trusts it as the built-in repository `sous`. Publishing a
+# version is one annotated tag, `core/sous-skills@<version>`, which the core
+# job below cuts and pushes with the workflow's own token. Nothing has to be
+# set up by hand for it.
 
 on:
   push:
     branches:
       - main
   # A manual re-run. With a tag, the version job is skipped and the publish and
-  # recipes jobs run again for a version that was already committed and tagged,
+  # core jobs run again for a version that was already committed and tagged,
   # which is how a run that failed after tagging is finished off. With no tag,
   # this releases whatever main holds now, exactly as a merge would.
   workflow_dispatch:
@@ -153,14 +156,12 @@ jobs:
       # a sous-plugin-api left behind would make the published sous ask for an
       # older sous-plugin-api.
       #
-      # Version parity: the packaged core recipe's version is always exactly the
+      # Version parity: the core recipe's version is always exactly the
       # package's version, because every project's implicit `core` subscription
       # asks for exactly the running sous version, so the script writes it into
-      # the recipe in the same commit. It also moves the core entry of this
-      # repository's own lockfile, because sous builds itself with its own
-      # checkout: left behind, the next build on anyone's machine would rewrite
-      # the lockfile to the version this commit sets.
-      - name: Put every package, the packaged core recipe and the lockfile at the same version
+      # the recipe in the same commit. This repository uses its core recipe live,
+      # as one of its own recipes, so its lockfile pins no copy to move.
+      - name: Put every package and the core recipe at the same version
         run: pnpm version:sync
 
       - name: Commit the release and cut its tag
@@ -174,7 +175,7 @@ jobs:
 
           # pnpm-lock.yaml records workspace packages as links, not versions,
           # so it normally does not change; it is added in case it ever does.
-          git add packages/*/package.json pnpm-lock.yaml recipes/core/sous-skills/sous.recipe.yaml .sous/sous.lock.json
+          git add packages/*/package.json pnpm-lock.yaml .sous/recipes/core/sous-skills/sous.recipe.yaml
 
           if git diff --cached --quiet; then
             echo "Nothing changed; this version was already written into the tree."
@@ -274,8 +275,9 @@ jobs:
       # packing: only pnpm turns the `workspace:*` dependency sous has on
       # sous-plugin-api into a real version range, and `pnpm pack` also runs
       # packages/sous's prepack and postpack scripts, which bundle the bin and
-      # copy recipes/, docs/markdown/*.md and sous.config.schema.json in from
-      # the repository root for the duration of the pack. npm has to do the
+      # copy .sous/recipes/core/ (as recipes/core/), docs/markdown/*.md and
+      # sous.config.schema.json in from the repository for the duration of the
+      # pack. npm has to do the
       # upload: trusted publishing (the OIDC exchange `id-token: write` above
       # allows) is implemented by the npm CLI, from 11.5.1 on, so `npm publish`
       # of the packed tarball uses it with no token stored anywhere, and
@@ -326,7 +328,7 @@ jobs:
           publish @sous-io/sous-plugin-api packages/sous-plugin-api
           publish @sous-io/sous packages/sous
 
-  recipes:
+  core:
     name: Publish the core recipe
     needs: publish
     # On a manual re-run for an existing tag the version job is skipped, and
@@ -336,12 +338,11 @@ jobs:
     if: always() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
 
-    # This job only reads its own repository; everything it writes goes to the
-    # other repository over SSH, using the deploy key. It never needs an OIDC
-    # token, and it must not have one: the recipe repository's write key and the
-    # npm publishing token stay in separate jobs.
+    # The core recipe's tag is pushed to this repository with the workflow's
+    # own token. This job never needs an OIDC token, and must not have one: the
+    # npm publishing rights stay in the publish job.
     permissions:
-      contents: read
+      contents: write
 
     env:
       TAG: ${{ needs.publish.outputs.tag }}
@@ -350,30 +351,30 @@ jobs:
     steps:
       # THE RULE THIS JOB EXISTS FOR
       #
-      # The `core` namespace lives in two places, and they must never disagree.
-      #
-      #   1. Inside this package, at `recipes/core/sous-skills/`. That copy is
-      #      the source of truth, and it seeds a machine's store so a fresh,
-      #      offline install still has the core skills.
-      #   2. In `sous-io/sous-recipes`, which is machine-written distribution
-      #      output, and what an online project resolves and pins like any other
-      #      recipe.
-      #
       # The core recipe's version is always exactly the version of the sous
       # package that ships it, and every project's implicit `core` subscription
-      # asks for exactly the running sous version. So the moment a version of
-      # sous reaches npm, the same version of the core recipe has to appear in
-      # the recipe repository, or a project on the new sous has nothing to
-      # resolve.
+      # asks for exactly the running sous version. A copy inside the package
+      # seeds a machine's store, so a fresh, offline install still has it; a
+      # project online resolves and pins it from this repository like any other
+      # recipe. So the moment a version of sous reaches npm, the same version of
+      # the core recipe has to be published here, as the tag
+      # `core/sous-skills@<version>`.
+      #
+      # The release tag, not the branch, so the recipe tagged is exactly the one
+      # the package was built from even if main has moved on. Every tag, so the
+      # release can tell which versions are already published.
       - name: Check out sous at the published tag
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.publish.outputs.tag }}
-          path: sous
+          fetch-depth: 0
 
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
 
       # Version parity is a hard rule, and this is the last place it can be
       # caught. A mismatch means the package was released without its core
@@ -383,7 +384,7 @@ jobs:
       - name: Check that the core recipe matches the published version
         run: |
           set -euo pipefail
-          manifest="sous/recipes/core/sous-skills/sous.recipe.yaml"
+          manifest=".sous/recipes/core/sous-skills/sous.recipe.yaml"
           # The `xargs` with no command is the usual shell way to trim spaces and
           # strip any surrounding quotes from a single value.
           recipe_version="$(sed -n 's/^version:[[:space:]]*//p' "$manifest" | head -1 | xargs)"
@@ -395,97 +396,21 @@ jobs:
           fi
           echo "The core recipe is at $recipe_version, which matches."
 
-      # The deploy key is written to a file rather than loaded into an ssh-agent,
-      # because an agent's environment does not survive from one step to the
-      # next; GIT_SSH_COMMAND does. The host key is pinned by scanning it once,
-      # so git never has to be told to trust an unknown host.
-      - name: Give git the deploy key for the recipe repository
-        env:
-          DEPLOY_KEY: ${{ secrets.SOUS_RECIPES_DEPLOY_KEY }}
+      # An annotated tag records who made it.
+      - name: Give git an identity for the tag
         run: |
-          set -euo pipefail
-          if [ -z "${DEPLOY_KEY:-}" ]; then
-            echo "The secret SOUS_RECIPES_DEPLOY_KEY is not set on this repository."
-            echo "It must hold the private half of an SSH key whose public half is installed"
-            echo "on sous-io/sous-recipes as a deploy key with write access."
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/sous_recipes_deploy_key
-          chmod 600 ~/.ssh/sous_recipes_deploy_key
-          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-          echo "GIT_SSH_COMMAND=ssh -i ~/.ssh/sous_recipes_deploy_key -o IdentitiesOnly=yes" >> "$GITHUB_ENV"
-
-      - name: Check out the recipe repository
-        run: |
-          set -euo pipefail
-          git clone --branch main git@github.com:sous-io/sous-recipes.git recipes
-          cd recipes
           git config user.name "sous release"
           git config user.email "sous-release@users.noreply.github.com"
 
-      # The packaged copy wins outright. Anything that was in the repository's
-      # copy and is not in the package's is distribution output that no longer
-      # belongs there, so the folder is replaced rather than merged.
-      #
-      # The copy is committed HERE, before the release runs, because a release
-      # refuses to run against a dirty working tree: a tag names one commit, so
-      # everything it publishes has to be in one. When the recipe is unchanged
-      # this is a re-run of a release that already happened, and there is simply
-      # nothing to commit.
-      - name: Copy the packaged core recipe over the published one and commit it
-        working-directory: recipes
-        run: |
-          set -euo pipefail
-          rm -rf recipes/core/sous-skills
-          mkdir -p recipes/core
-          cp -R ../sous/recipes/core/sous-skills recipes/core/sous-skills
-          git add recipes/core/sous-skills
-          if git diff --cached --quiet; then
-            echo "The repository already holds this version of the core recipe."
-          else
-            git commit -m "Publish core/sous-skills $VERSION
-
-          Machine-written by the sous release pipeline, from the copy inside
-          @sous-io/sous@$VERSION."
-            echo "Committed the new version of the core recipe."
-          fi
-
-      # npm can take a moment to serve a version it has just accepted, and the
-      # next step installs exactly that version on purpose: the index has to be
-      # regenerated by the sous that shipped the recipe, so the generator field
-      # it records is true.
-      #
-      # The check is the install itself, not `npm view`: the registry can answer
-      # a metadata query with the new version while the package listing an
-      # install fetches still lacks it, and a release once failed in exactly
-      # that gap. `--prefer-online` keeps a listing cached by an earlier attempt
-      # from answering for the registry.
-      - name: Wait for the published version to be installable
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 20); do
-            if npx --yes --prefer-online "@sous-io/sous@$VERSION" --version > /dev/null 2>&1; then
-              echo "@sous-io/sous@$VERSION installs from npm."
-              exit 0
-            fi
-            echo "Attempt $attempt: @sous-io/sous@$VERSION does not install from npm yet; waiting 30 seconds."
-            sleep 30
-          done
-          echo "@sous-io/sous@$VERSION never became installable from npm."
-          exit 1
-
-      # `--ci` is the form a merge runs: it never bumps a version, accepts the
-      # plan it prints, never asks a question, and fails on a recipe that
-      # changed without being raised. `--ci` implies `--yes`, which is passed
-      # here as well so this job also works with a published CLI old enough
-      # that it did not. The
-      # copy above already carries the new version, so there is nothing to bump.
-      # It regenerates the index, commits it, cuts one annotated tag per version,
-      # and `--push` sends the commit and those tags to the repository. Running
-      # it twice is safe: a version that is already tagged is reported and
-      # skipped.
-      - name: Release the core recipe in the recipe repository
-        working-directory: recipes
-        run: npx --yes --prefer-online "@sous-io/sous@$VERSION" repo release --ci --push --yes
+      # The sous this tag was built from publishes it: `./bin/sous` builds the
+      # bundle from this checkout first. `--ci` is the form a merge runs: it
+      # never raises a version, accepts the plan it prints and never asks a
+      # question; with `index: tags` in `.sous/sous.repo.yaml` it writes and
+      # commits nothing, and only cuts the annotated tag (carrying the
+      # `Sous-Hash` line) for each version not tagged yet. `--push` sends those
+      # tags here. Running it twice is safe: a version already tagged is
+      # reported and skipped. `--skip-failed-migrations` keeps a migration this
+      # checkout has not run (one that needs the network, say) from stopping the
+      # release; the release publishes nothing a migration writes.
+      - name: Tag the core recipe in this repository
+        run: ./bin/sous repo release --ci --push --yes --skip-failed-migrations
