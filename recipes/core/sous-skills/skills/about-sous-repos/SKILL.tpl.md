@@ -35,15 +35,26 @@ For one recipe (its manifest, version, variables, contents and dependencies), YO
 A recipe repository holds three kinds of file that sous reads:
 
 - `sous.repo.yaml`, the **repo manifest**, written by hand, at the repository root or in its
-  `.sous/` directory (the root's wins when both exist): the repository's suggested short name, an
-  optional description, its namespaces, and the list of recipe folders it publishes. A folder
-  is a recipe because this list names it; a new recipe folder MUST be added to the list, or it is
-  not published. Only `recipes` is required for the file to be valid, but `sous repo release`
-  needs a `name`, a plain folder path per recipe (it refuses a glob pattern), and every recipe's
-  namespace declared here.
+  `.sous/` directory (the root's wins when both exist): the repository's optional suggested short
+  name (the root folder's name when missing), an optional description, optional namespace
+  descriptions, and `recipes`, the recipe folders or glob patterns it publishes (expanded the way a
+  project expands `projectRecipes.paths`). A folder is a recipe because this list covers it; a new
+  recipe folder no pattern matches MUST be added to the list, or it is not published. Only
+  `recipes` is required, for the file and for a release. A pattern matching no recipe yet is a
+  warning; a listed folder that is missing or holds no recipe is an error.
 - `sous.recipe.yaml`, one **recipe manifest** in each recipe folder; see `about-sous-recipes`.
-- `sous.index.json`, the **index**: the catalog projects read, written only by `sous repo release`.
-  NEVER edit it by hand.
+- `sous.namespace.yaml`, optional, in a folder above recipes: names the namespace of the recipes
+  below it that name none, and may describe it. One namespace described in two places (here and
+  `namespaces` in `sous.repo.yaml`, or two namespace files) stops a release, naming both.
+- The **published data**: the catalog projects read, written only by `sous repo release`. NEVER
+  edit it by hand. It lives where `index` in `sous.repo.yaml` says:
+  - embedded, in a `published:` block at the end of `sous.repo.yaml`: the default for a repository
+    that has published nothing (no `published:` block and no `sous.index.json` beside the
+    manifest). A release then rewrites `sous.repo.yaml` whole, comments removed, hand-edited fields
+    first, then a marker line, then `published:`;
+  - a file: `sous.index.json` beside the manifest (an existing one keeps being used), or
+    `index: <path>.json`;
+  - the release tags alone: `index: tags`; no index is written.
 
 A project reads `sous.repo.yaml` first (the root's, then `.sous/`'s) and follows its `index` setting:
 a `published` block or `index: embedded` holds the index in the manifest; `index: <path>.json` names
@@ -69,7 +80,7 @@ namespaces:
   review:
     description: Recipes about reviewing code.
 recipes:
-  - recipes/review/checklist
+  - recipes/review/*
 contribute: https://github.com/harbor-labs/team-recipes/blob/main/CONTRIBUTING.md
 ```
 
@@ -81,7 +92,7 @@ contribute: https://github.com/harbor-labs/team-recipes/blob/main/CONTRIBUTING.m
 A recipe's version lives in its manifest, which is the source of truth. A version is **published**
 once a git tag shaped `namespace/recipe@version` exists for it (for example
 `review/checklist@1.2.0`). The index records each published version with its content hash, its
-tag, the range each of its dependencies may take (the declared range, or `^<version at release>`
+tag (an annotated tag whose message carries the same hash as a `Sous-Hash: sha256-...` line), the range each of its dependencies may take (the declared range, or `^<version at release>`
 for a sibling named with no range; each with the manifest entry that brought it in and whether it
 is a co-subscription or a build dependency), its `recommends` list (settled the same way, each
 `reason` included) and the variable definitions it publishes, which is how a project lists what a recipe installs and asks before
@@ -108,25 +119,43 @@ retired:
 Zero or more replacements, each a recipe ref as `depends` takes one. A recipe that **moved** to another
 repository is retired here, naming its new home as a replacement. A `retired` entry for a recipe still
 listed under `recipes` is a release error. Subscribers' builds warn about the retired recipe, name the
-replacements and, in a terminal, offer to swap the subscription. The retirement reaches the index with
-the next release that publishes a version.
+replacements and, in a terminal, offer to swap the subscription. The next release writes the retirement
+into the published data, even one that publishes no new version.
 
 ## Releasing
 
-`sous repo release` publishes. It refuses to run while a recipe folder, the repository manifest or
-the index has uncommitted changes, or while git cannot say who is committing. Uncommitted changes
-to other files (a project file a sous migration rewrote, for example) do not stop it, and its
-commit leaves them out. In one run it:
+`sous repo release` publishes. It refuses to run while anything it publishes or writes has
+uncommitted changes (every recipe folder it publishes, the repository manifest, the index file when
+the published data is one, and any `sous.namespace.yaml` it is about to write; files the same run
+wrote earlier do not count), or while git cannot say who is committing. Uncommitted changes to
+other files (a project file a sous migration rewrote, for example) do not stop it, and its commit
+leaves them out. In one run it:
 
 1. validates every manifest, warning about each recipe that uses `recommends` (subscribers need
    sous 1.2.0 or later to read it);
 2. finds the recipes whose files changed since the tag that last published them (a recipe never
-   tagged is released at the version its manifest declares);
+   tagged is released at the version its manifest declares, or at `1.0.0`, written into the
+   manifest, when it declares none);
 3. raises the version of each changed recipe whose version still equals that tag (a patch step by
    default; `--bump minor` or `--bump major` for more);
-4. regenerates `sous.index.json`;
-5. commits the manifests and the index together;
-6. cuts one annotated tag per new version, dependencies first.
+4. writes a `sous.namespace.yaml` (`name: <namespace>`) in the folder holding each recipe it
+   publishes whose namespace came from the config's `name`, a `package.json`, the git `origin` or
+   the project folder, so the published key never changes; if that would change another recipe's
+   key, it takes the file back and stops, asking for `namespace:` in the manifests;
+5. writes the published data;
+6. commits what changed;
+7. cuts one annotated tag per new version, dependencies first.
+
+A run with no new version still rewrites and commits the published data when it differs (a retired
+or moved recipe, a namespace description, data an older sous wrote), as
+`Update the published data of <name>`, asking first unless `--yes` or `--ci`.
+
+With no `sous.repo.yaml` anywhere above, it lists the project's recipe paths and offers to create
+one at the project root (`--create-manifest` answers yes). When a recipe it publishes depends, with
+no location, on a project recipe `sous.repo.yaml` does not list, it asks whether to publish that one
+too (`--publish-dependencies` answers yes; declining stops the release). `--yes` answers neither;
+without a terminal and without the switch, each fails naming the switch. With `index: tags`, `--ci`
+changes no file and makes no commit, so anything that needs a file written is an error there.
 
 It prints that plan and asks once. `--yes` answers ahead, `--dry-run` stops after the plan, and
 `--push` pushes the commit and the tags. `--namespace` and `--recipe` narrow the scope, and
@@ -134,8 +163,8 @@ It prints that plan and asks once. `--yes` answers ahead, `--dry-run` stops afte
 raises and commits but cuts no tags, because tags are cut after the merge; `--tag` overrides that.
 Two presets matter most:
 
-- `--check` only reads. It validates every manifest, reports how a merge would rewrite the index
-  (as information, never as a failure), lists the versions that publish on merge, and fails a
+- `--check` only reads. It validates every manifest, reports how a merge would rewrite the
+  published data (as information, never as a failure), lists the versions that publish on merge, and fails a
   change to a recipe whose `submissions` block refuses proposals.
 - `--ci` is for automation after a merge. It raises no versions, accepts the plan without asking,
   and fails on any changed recipe whose version still equals its last tag. It does NOT push; pass
@@ -149,17 +178,19 @@ A repository made by `sous repo init` carries `.github/workflows/sous-release.ym
 
 - on every pull or merge request, `sous repo release --check`;
 - on every push to the default branch, `sous repo release --ci --push --yes`, which tags every
-  version that has no tag yet, commits the regenerated index when it changed, and pushes both.
+  version that has no tag yet, commits the published data when it changed, and pushes both.
+
+A project with its own release pipeline adds that one step, `sous repo release --ci --push --yes`.
 
 So a change to a recipe MUST raise that recipe's version in the pull request itself, by editing
 `version` in its `sous.recipe.yaml`: after the merge, `--ci` refuses a recipe whose files changed
 while its version stayed the same. A contributor NEVER runs `sous repo release` on a proposal
-branch (`--check` and `--dry-run` excepted), because it commits a regenerated index and
-`sous repo submit` refuses a change that edits the index.
+branch (`--check` and `--dry-run` excepted), because it commits the published data and
+`sous repo submit` refuses a change that edits it.
 
 Example: a contributor fixes a typo in `review/checklist`, which is at `1.2.0`, its last tag. The
 pull request changes the skill file and sets `version: 1.2.1`; `--check` passes and lists
-`review/checklist@1.2.1` as publishing on merge; after the merge, `--ci` regenerates the index,
+`review/checklist@1.2.1` as publishing on merge; after the merge, `--ci` writes the published data,
 commits it and cuts the tag `review/checklist@1.2.1`.
 
 ## Proposing a Change
@@ -173,8 +204,10 @@ submit <repo>`). Run on the default branch, it first creates a branch named
 
 Before sending anything it checks that everything is committed (`--commit` commits it, after
 listing the changes and asking once), validates the repository, and confirms the change leaves
-`sous.index.json` alone. It pushes through a fork on the contributor's own account when the
-contributor cannot push to the repository, and NEVER forces a push. The title and the description
+the published data alone: an index file may not be edited; for embedded data only the
+`published:` block is compared, so the rest of `sous.repo.yaml` may change (to list a new recipe);
+with `index: tags` there is nothing to check. It pushes through a fork on the contributor's own
+account when the contributor cannot push to the repository, and NEVER forces a push. The title and the description
 come from the user (`--title` and `--body`, or asked); sous never borrows a commit message, and
 adds a changelog it builds by comparing the manifests with the default branch.
 
@@ -216,8 +249,8 @@ file is left as it is and named in a note, and `.gitignore` gains a block betwee
 comments. `--overwrite` replaces existing files; `--force` is `--yes`, not overwrite.
 `sous-io/sous-recipes` is the model a scaffold follows: a new repository is as complete as it, minus
 its recipes. It does not run git: run `git init`, commit, and add a remote before the first release,
-because `sous repo release` reads and writes tags. Every new recipe folder is then listed under
-`recipes` in `sous.repo.yaml`.
+because `sous repo release` reads and writes tags. Every new recipe folder is then covered by
+`recipes` in `sous.repo.yaml`, by its own path or by a glob pattern.
 
 After the scaffold it runs `sous init` in the same directory, so the repository is also a sous
 project. Init imports any `CLAUDE.md`, `AGENTS.md` or `.claude/skills/` already there; with nothing

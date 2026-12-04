@@ -44,7 +44,8 @@ sous build
 The skill is written to `.claude/skills/review-helpers/SKILL.md`, as a subscribed recipe's skill
 would be. There was nothing to subscribe to: every recipe the project's recipe paths cover is in
 use. The manifest needs no `namespace` and no `version`. The namespace, `tooling`, came from the
-folder holding the recipe (see [Namespaces](#namespaces)), and a version is needed only to publish.
+folder holding the recipe (see [Namespaces](#namespaces)), and a version matters only once it is
+published (see [Publishing](#publishing)).
 
 Sous lists project recipes under the reserved repository name `project`, so the full ref of this
 one is `project:tooling/review-helpers`:
@@ -181,9 +182,19 @@ character, so `.sous/recipes/*` watches all of `.sous/recipes/`.
 
 ## Publishing
 
-A project recipe is never published by being there. A project that is also a recipe repository
-publishes the recipes its own `sous.repo.yaml` lists, through `sous repo release`; see
-[Authoring a repository](repositories-authoring.md).
+A project recipe is never published by being there. A project publishes the recipes its own
+`sous.repo.yaml` lists (folders or glob patterns, such as `.sous/recipes/*`), through
+`sous repo release`. Run in a project with no `sous.repo.yaml`, the release lists the project's
+recipe paths and offers to create one listing them (`--create-manifest` answers yes).
+
+A project recipe needs nothing more to be published. Its namespace is worked out the same way as for
+a build (see [Namespaces](#namespaces)), and when it came from step 3 or later (the config, a
+`package.json`, git or the folder's name), the release first writes a `sous.namespace.yaml` naming it
+in the folder holding the recipe, so its published key never changes. A recipe with no `version` is
+published as `1.0.0`, which the release writes into its manifest. A published recipe that depends on a
+project recipe the manifest does not list makes the release ask whether to publish that one too
+(`--publish-dependencies` answers yes). See
+[What a release writes for you](repositories-authoring.md#what-a-release-writes-for-you).
 
 ## Where to go next
 

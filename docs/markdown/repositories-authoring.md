@@ -26,8 +26,8 @@ $ sous repo init ./my-recipes --name my-recipes --namespace workflow
 // then sous init sets the repository up as a sous project, and runs its first build
 ```
 
-`--name` is the repository's short name (default: the directory's own name), `--namespace` the one namespace to
-declare (default: the repository's name), and `--dry-run` lists the files without writing them. `--host` names the repository host whose release automation to add:
+`--name` is the repository's short name (default: the directory's own name), `--namespace` the example recipe's
+namespace, described in `sous.repo.yaml` (default: the repository's name), and `--dry-run` lists the files without writing them. `--host` names the repository host whose release automation to add:
 `github` writes `.github/workflows/sous-release.yml`, and `gitlab` writes `.gitlab-ci.yml`. Without it, the host is
 read from the directory's `origin` remote, and is `github` when there is none. Names are lowercase kebab-case, so `My-Recipes` yields `my-recipes`. Every
 file is read back through the schemas sous uses on published repositories, so the scaffold validates. The scaffold
@@ -90,12 +90,18 @@ recipes. `--workflow`, `--example` and `--readme` answer yes ahead of time; `--n
 README section sits between sous's marker comments, so the rest of the file is never touched. `--in-sous-directory`
 writes the manifest into `.sous/` instead, where sous also looks for it. `--for-project` does not run
 `sous init`; run it first if the project has no `.sous/` yet. A project with its own release pipeline adds one
-step to it, `sous repo release --ci --push`, instead of the workflow.
+step to it, `sous repo release --ci --push --yes`, instead of the workflow.
+
+`--for-project` is optional: `sous repo release`, run in a project with no `sous.repo.yaml`, lists the
+project's recipe paths and offers to create one at the project root listing them (`--create-manifest` answers
+yes; see [Cut a release](#cut-a-release)).
 
 ## Write a recipe
 
-Copy the example folder, edit its manifest, and add its path to the `recipes` list in `sous.repo.yaml`, which is a
-plain list of folder paths (`recipes:`, then `- recipes/workflow/task-files` under it):
+Copy the example folder, edit its manifest, and make sure the `recipes` list in `sous.repo.yaml` covers its
+folder: list the folder (`recipes:`, then `- recipes/workflow/task-files` under it), or a glob pattern that
+matches it, such as `recipes/*/*`. A pattern is expanded the way a project expands its own recipe paths, so a
+new folder under it is published with no edit to the list.
 
 ```yaml
 formatVersion: 1
@@ -115,7 +121,14 @@ relative to the recipe folder (and optional `exclude` patterns). Sous registers 
 `prompts` and `config`, and a sous plugin may register more; the kind decides what happens to them in the subscriber's project, which the subscriber shapes with
 [`recipes`](repositories-file-formats.md#recipes-what-each-content-kind-does). Field tables are in the
 [recipe manifest](repositories-file-formats.md#sousrecipeyaml-the-recipe-manifest) reference, and recipe
-metadata is the source of truth for the version: never edit `sous.index.json` by hand.
+metadata is the source of truth for the version: never edit the published data (the `published:` block of
+`sous.repo.yaml`, or `sous.index.json`) by hand.
+
+`namespace` and `version` may be left out. A recipe with no `namespace` gets one worked out from where it sits,
+as a project's own recipe does (see [Namespaces](project-recipes.md#namespaces)): the nearest
+`sous.namespace.yaml` above it that sets a `name`, then the first folder under the `recipes` path that found
+it, then the project's names. A recipe with no `version` is released as `1.0.0` the first time, and the release
+writes that version into its manifest.
 
 ?> To write a recipe for one project only, or to try one out before it is published, put it under that
 project's `.sous/recipes/` instead: every build uses it from the working tree, with no release. See
@@ -348,8 +361,8 @@ instructions so they still read correctly without it ("if the task-files skill i
 
 ## Cut a release
 
-`sous repo release` publishes new versions: one run raises versions, regenerates `sous.index.json`, commits both,
-and cuts the tags. Run it inside the repository, with your recipe changes committed.
+`sous repo release` publishes new versions: one run raises versions, writes the published data, commits what
+changed, and cuts the tags. Run it inside the repository, with your recipe changes committed.
 
 ```term
 $ sous repo release
@@ -363,9 +376,9 @@ $ sous repo release
 
   This run would:
     Raise the versions listed above, in the manifests that declare them.
-    Regenerate sous.index.json, with each version's dependencies resolved.
-    Commit the manifests and the index together.
-    Cut one annotated tag per version, dependency-first.
+    Write the published data into sous.repo.yaml published, with each version's dependencies resolved.
+    Commit the changed files and the published data together.
+    Cut one annotated tag per version, dependency-first, each carrying its content hash.
     Push nothing; pass '--push' to push what it makes.
 
 Publish these versions? yes
@@ -373,7 +386,7 @@ Publish these versions? yes
 ▶ Publishing:
 
   workflow/qa-helper: 0.1.0 becomes 0.1.1.
-  Wrote sous.index.json.
+  written  sous.repo.yaml
   Committed: Release workflow/qa-helper@0.1.1
   Created the tag workflow/qa-helper@0.1.1.
 ```
@@ -384,13 +397,21 @@ stops. Three facts about each recipe decide that plan and nothing else does: whe
 files changed since the tag that last published it, and whether its version was already raised past that tag. The
 third case is what a merge looks like to continuous integration: the bump is done, so the run only publishes it.
 
+Where the published data goes is the repository's choice: embedded in `sous.repo.yaml` under `published:`
+(where a repository that has published nothing puts it), in `sous.index.json` or another `.json` file, or
+nowhere but the release tags (`index: tags`). Each form, and what a release writes in it, is in
+[Where the published data lives](repositories-file-formats.md#where-the-published-data-lives). Every annotated
+release tag's message carries the version's content hash on a line of its own, `Sous-Hash: sha256-...`, in every
+form.
+
 `--namespace <ns>` and `--recipe <ns/name>` narrow the run and both repeat; `--bump <level>` is `patch` (the
 default), `minor`, `major` or `prerelease`; `--no-bump` raises nothing; `--include-unchanged` releases every
 recipe in scope, changed or not; `--check` only reads, validating, failing on any problem the release would
 refuse and on a change to a recipe whose [`submissions`](repositories-file-formats.md#the-submissions-block)
-block says it takes no proposals, and reporting how merging would rewrite the committed index without failing
-on it, since that index is the release's output; and `--ci` is the merge preset: never bump, accept the plan, never ask, fail on anything unbumped. Every flag
-this command takes, `--tag`, `--push` and `--non-interactive` among them, is in the
+block says it takes no proposals, and reporting how merging would rewrite the committed published data without
+failing on it (`Merging rewrites <file>, because:`, then each reason), since that data is the release's output;
+and `--ci` is the merge preset: never bump, accept the plan, never ask, fail on anything unbumped. Every flag
+this command takes, `--tag`, `--push`, `--publish-dependencies` and `--create-manifest` among them, is in the
 [command reference](commands.md#sous-repo-release).
 
 `--bump` and `--no-bump` contradict each other, and so do `--check` and `--ci`; sous refuses the combination and
@@ -398,10 +419,53 @@ says which one to keep. `--ci` implies `--no-bump` and `--yes`, accepting the pl
 but it deliberately does not imply `--push`, so what a workflow pushes stays visible in the workflow file. Under
 either, a recipe whose files changed without a bump is an error naming its manifest and the colliding tag.
 
-`--push` pushes the branch to `origin`, plus every release tag that `sous.index.json` publishes, that this checkout
-holds and that `origin` lacks. That includes tags an earlier run cut without `--push`, so the pushed index never
-names a tag subscribers cannot fetch. The tags go first, then the branch. A `--push` run with nothing new to
-release still pushes them, which is how to send a release you made without `--push`.
+`--push` pushes the branch to `origin`, plus every release tag that the published data names, that this checkout
+holds and that `origin` lacks (with `index: tags`, every release tag the checkout holds that `origin` lacks).
+That includes tags an earlier run cut without `--push`, so the pushed published data never names a tag
+subscribers cannot fetch. The tags go first, then the branch. A `--push` run with nothing new to release still
+pushes them, which is how to send a release you made without `--push`.
+
+A run with no new version still rewrites the published data when it differs from what the repository publishes
+(a recipe retired or moved, a namespace description changed, data written by an older sous), lists why, and
+commits it as `Update the published data of <name>`. It asks first, unless `--yes` or `--ci` is given.
+
+### What a release writes for you
+
+A release fills in what a repository left out, so the first release of a project's own recipes needs nothing
+written by hand:
+
+- **No `sous.repo.yaml`.** When there is none in the directory, its `.sous/` directory or any directory above,
+  the release lists the project's recipe paths (`projectRecipes.paths`, `.sous/recipes/*` by default) and asks
+  whether to create `sous.repo.yaml` at the project root, listing them. `--create-manifest` answers yes; without
+  a terminal and without it, the release fails naming the switch. The new manifest holds only `recipes`, so its
+  published data is embedded. `--check` and `--dry-run` never create it: their error says to run the release
+  without them, or to run `sous repo init --for-project`.
+- **No `version`.** A recipe whose manifest names none is released as `1.0.0`, and the release writes
+  `version: 1.0.0` into the manifest, in place, keeping its comments. A recipe that already has release tags but
+  names no version is an error.
+- **A namespace worked out from outside the recipe.** When a recipe's namespace came from the project's sous
+  config `name`, its `package.json`, its git `origin` or its folder's name, a later change to any of them would
+  change the recipe's published key. So before publishing it, the release writes a `sous.namespace.yaml` holding
+  `name: <namespace>` in the folder holding the recipe (or sets `name` in the one already there, in place). If
+  that file would change the key of another recipe, the release takes it back and stops, asking you to add
+  `namespace:` to the manifests instead.
+- **A dependency the repository does not publish.** When a recipe it publishes depends, with no location, on one
+  of the project's own recipes that `sous.repo.yaml` does not list, subscribers could never install it. The
+  release lists those recipes and asks whether to publish them too; `--publish-dependencies` answers yes, and
+  declining stops the release. Yes adds their folders to `recipes` (and writes a `sous.namespace.yaml` for one
+  whose namespace came from its folder, so its key stays the same). Without a terminal and without the switch
+  the release fails naming it. `--check` and `--dry-run` report it as an error.
+
+`--yes` answers neither of the two questions above; only their own switches do. A first release that should
+ask nothing passes all three:
+
+```bash
+sous repo release --create-manifest --publish-dependencies --yes
+```
+
+The release commits every one of these changes before it cuts the tags. A repository that keeps its published
+data in its tags alone (`index: tags`) is the exception under `--ci`, which changes no file there: each of these
+changes is an error saying to commit it first, or to run the release on a machine.
 
 ### The branch rule
 
@@ -434,13 +498,16 @@ hash, its dependencies and its variable definitions are carried forward exactly 
 disagreement is an error telling you to bump rather than republish
 ([what is checked](repositories-file-formats.md#sousindexjson)). A version counts
 as published once its tag exists, and the tags are the backstop, so a tagged version missing from the index is
-rebuilt from it, dependencies included, whenever the index is regenerated, which only happens on a run that
-publishes something. A bump edits the manifest in place, so comments, field order and layout survive; a folded
+rebuilt from it, dependencies included, whenever the index is regenerated. A bump edits the manifest in place, so comments, field order and layout survive; a folded
 block of YAML prose may be re-wrapped and the space before a trailing comment collapsed to one.
 
-!> A release commits the version bumps and the index, and nothing else; the only other commit sous ever makes
-for you is `sous repo submit --commit`. It refuses to run while a recipe folder, `sous.repo.yaml` or the index has
-uncommitted changes, because a tag names one commit and the index records what each recipe folder holds right now.
+!> A release commits the files it changed (version bumps, a first version, a namespace file, the repository
+manifest, the published data), and nothing else; the only other commit sous ever makes for you is
+`sous repo submit --commit`. It refuses to run while anything it publishes or writes has uncommitted changes:
+every recipe folder it publishes, `sous.repo.yaml`, the index file when the published data is one, and any
+`sous.namespace.yaml` it is about to write, because a tag names one commit and the published data records what
+each recipe folder holds right now. A file the same run wrote earlier (a `sous.repo.yaml` it just created, for
+example) does not count.
 Uncommitted changes to any other file (such as the project files a newer sous rewrites when it runs its
 migrations in a continuous integration checkout) do not stop it, and its commit leaves them out. It also
 refuses when git does not know who is committing: set `git config user.name` and `git config user.email` first, or
@@ -460,8 +527,8 @@ retired:
       - github://other/recipes/tools/widget # a recipe in another repository
 ```
 
-A recipe that moved to another repository is retired the same way, naming its new home. Like every index
-change, a retirement reaches the index with the next release that publishes a version. The fields and what
+A recipe that moved to another repository is retired the same way, naming its new home. The next release
+writes the retirement into the published data, even when it publishes no new version. The fields and what
 the release checks are in [Retired recipes](repositories-file-formats.md#retired-recipes); what a
 subscriber sees is in [Retired recipes](repositories-consuming.md#retired-recipes).
 
@@ -471,7 +538,7 @@ On GitHub, `sous repo init` writes `.github/workflows/sous-release.yml`, which r
 calling the CLI from npm so nothing is installed into the repository. On a **pull request** it runs
 `npx --yes @sous-io/sous repo release --check`, which only reads, so it is safe on an untrusted branch and
 fails the pull request when a manifest is wrong or a published version changed, and notes how the merge will
-rewrite the index. On a **push to `main`** it
+rewrite the published data. On a **push to `main`** it
 runs `npx --yes @sous-io/sous repo release --ci --push --yes`; edit the workflow's `branches` list if your
 default branch has another name. `--ci` accepts the plan on its own, the redundant `--yes` keeping the file
 working with an older published sous. Both jobs check out with `fetch-depth: 0`, so existing tags are visible
@@ -623,9 +690,12 @@ It prints each step as it runs them:
    (`gh` or `glab`) is installed and signed in, and everything is committed. `--commit` lifts that last rule:
    sous lists what is uncommitted, asks once (`--yes` answers), checks git knows who is committing before
    writing anything, and commits it all with the proposal's title, description and changelog as the message.
-2. **Validation.** The repository validates, and your change leaves `sous.index.json` as it found it, so a
-   proposal never fails the maintainer's own checks and wastes their review. The index is written by the
-   repository's own release after a merge; whether it agrees with the release tags is checked there, by
+2. **Validation.** The repository validates, and your change leaves the published data as it found it, so a
+   proposal never fails the maintainer's own checks and wastes their review. Where the repository keeps it in an
+   index file, the change may not edit that file; where it is embedded in `sous.repo.yaml`, only the
+   `published:` block is compared, so a proposal may edit the rest of the manifest (to list a new recipe, for
+   example); a repository that publishes through its tags alone has nothing to compare. The published data is
+   written by the repository's own release after a merge; whether it agrees with the release tags is checked there, by
    `sous repo release --check` on a full clone, not by `submit`. That is what lets `submit` run from the shallow
    checkout `sous repo link` makes, which holds almost none of the tags. The comparison is made against the
    copy of the default branch your checkout holds (`origin/main`, for example); when it holds none, `submit`

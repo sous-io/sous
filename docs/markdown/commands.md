@@ -677,17 +677,25 @@ sous repo init --for-project --workflow --no-example --readme
 
 ### `sous repo release`
 
-Publishes new versions of the repository's recipes: raises their versions, regenerates the index, commits and
-tags. It plans first and asks once, and it needs a git commit identity (`user.name` and `user.email`) in the
-repository. `--check` only validates, and `--ci` is the setting for a merge job. A recipe the repository no
-longer lists keeps its published versions in the index, marked retired, with any replacements `sous.repo.yaml`
-names (see [Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)). It warns about every
-recipe that uses `recommends`, which needs sous 1.2.0 or later in every subscribing project (see
+Publishes new versions of the repository's recipes: raises their versions, writes the published data where
+`sous.repo.yaml` keeps it (embedded under `published:`, in an index file, or nowhere for `index: tags`), commits
+what changed and tags each version. It plans first and asks once, and it needs a git commit identity
+(`user.name` and `user.email`) in the repository. `--check` only validates, and `--ci` is the setting for a
+merge job. A recipe the repository no longer lists keeps its published versions, marked retired, with any
+replacements `sous.repo.yaml` names (see
+[Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)). It warns about every recipe that
+uses `recommends`, which needs sous 1.2.0 or later in every subscribing project (see
 [Recommend other recipes](repositories-authoring.md#recommend-other-recipes)).
+
+`--create-manifest` creates `sous.repo.yaml` at the project root, listing the project's recipe paths, when there
+is none, without asking. `--publish-dependencies` also publishes the project's own recipes that a published
+recipe depends on, without asking. `--yes` answers neither question; see
+[What a release writes for you](repositories-authoring.md#what-a-release-writes-for-you).
 
 ```bash
 sous repo release --recipe workflow/task-files --bump minor --push
-sous repo release --ci --yes --push
+sous repo release --ci --push
+sous repo release --create-manifest --publish-dependencies --yes
 ```
 
 ### `sous repo submit [REPO]`

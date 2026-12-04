@@ -43,9 +43,13 @@ contents:
 The fields in that example:
 
 - `formatVersion` is always `1`.
-- `namespace` MUST be declared in the repo manifest, and `name` is unique inside it. Both are
-  lowercase kebab-case, and together (`review/checklist`) they are the recipe's identity.
-- `version` is an exact semantic version (see "Raising the Version").
+- `namespace` is optional; one left out is worked out as for a project's own recipe (below), and
+  the first release may write a `sous.namespace.yaml` to keep it fixed (`about-sous-repos`). `name`
+  is unique inside the namespace. Both are lowercase kebab-case, and together (`review/checklist`)
+  they are the recipe's identity.
+- `version` is an exact semantic version (see "Raising the Version"). It is optional until the
+  recipe is published: a recipe with none is released as `1.0.0`, which the release writes into
+  the manifest. A recipe with release tags but no version is an error.
 - `description` is optional; it is copied into the index, and shown by `sous recipe list` and
   `sous repo search`.
 - `contents` is what a subscriber receives: one group per kind (`skills`, `memories`, `prompts` or
@@ -84,8 +88,9 @@ subscription, release, version raise or lockfile entry, under the reserved repos
   them in the lockfile with the project recipe as their holder. A bare `namespace/recipe` means a
   project recipe first.
 - Its plugin and handlers run with no trust question.
-- It is published only when the project's own `sous.repo.yaml` lists it, through
-  `sous repo release`.
+- It is published only when the project's own `sous.repo.yaml` lists it (a folder or a glob
+  such as `.sous/recipes/*`), through `sous repo release`, which offers to create that file when
+  there is none (`--create-manifest`).
 
 The rest of this skill applies to it as to any recipe, except "Raising the Version", which applies
 only once it is published.
@@ -107,9 +112,9 @@ A contributor proposing a change edits `version` by hand. A maintainer releasing
 repository itself may instead commit the change and run
 `sous repo release --recipe <namespace>/<recipe> --bump <level>` (`patch` by default, `minor`,
 `major` or `prerelease`), which raises every changed recipe in scope whose version still equals its
-last tag and commits the raise together with the regenerated index. A proposal MUST NOT carry that
-index change, because `sous repo submit` refuses one that edits `sous.index.json`;
-`about-sous-repos` describes the rest of that run.
+last tag and commits the raise together with the published data. A proposal MUST NOT carry that
+published data change, because `sous repo submit` refuses one that edits it (`sous.index.json`, or
+the `published:` block of `sous.repo.yaml`); `about-sous-repos` describes the rest of that run.
 
 Example: `review/checklist` is at `1.2.0`, its last tag. One pull request fixes a typo (a patch) and
 adds a command (a minor). The manifest goes to `1.3.0`, once.

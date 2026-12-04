@@ -182,7 +182,7 @@ On GitLab (an `origin` remote on GitLab, or `--host gitlab`) the scaffold writes
 `SOUS_RELEASE_TOKEN`; see [the scaffolded workflow](repositories-authoring.md#the-scaffolded-workflow). The
 output goes on with what `sous init` writes and with its first build, which compiles the
 memories file. The scaffold validates as written, and never replaces a file that already exists
-(`--overwrite` does). `sous.repo.yaml` declares the namespaces and lists every recipe folder; each folder's
+(`--overwrite` does). `sous.repo.yaml` describes the namespaces and lists the recipe folders; each folder's
 `sous.recipe.yaml` is one recipe, with its own version, and is heavily commented. To publish recipes from a
 project you already have instead, run `sous repo init --for-project` in it; see
 [Publish a project's own recipes](repositories-authoring.md#publish-a-projects-own-recipes).
@@ -211,8 +211,9 @@ second recipe; its path goes in the `recipes` list at the root.
 
 ## 8. Release it
 
-Releasing reads versions from the recipe manifests, regenerates the index, commits and tags, so
-the repository has to be a git repository with your work committed:
+Releasing reads versions from the recipe manifests, writes the published data (the catalog of
+versions projects read), commits and tags, so the repository has to be a git repository with your
+work committed:
 
 ```bash
 cd ~/projects/my-recipes
@@ -228,15 +229,18 @@ the run would do, and asks once.
   ...
 ▶ Publishing:
   workflow/example: publishing version 0.1.0.
-  Wrote sous.index.json.
+  written  sous.repo.yaml
   Committed: Release workflow/example@0.1.0
   Created the tag workflow/example@0.1.0.
 ```
 
-Add `--push` to push the commit and the tags in the same run, and `--yes` to accept the plan
-without being asked, which is what the scaffolded workflow does. Never edit `sous.index.json` by
-hand; the recipe manifests are the source of truth for versions, and this command regenerates the
-catalog from them. `sous repo release --check` validates without publishing, and runs on a pull
+The published data goes into a `published:` block at the end of `sous.repo.yaml`, because the
+repository has published nothing before; see
+[Where the published data lives](repositories-file-formats.md#where-the-published-data-lives) for
+the other places it can go. Add `--push` to push the commit and the tags in the same run, and
+`--yes` to accept the plan without being asked, which is what the scaffolded workflow does. Never
+edit the `published:` block by hand; the recipe manifests are the source of truth for versions, and
+this command writes the catalog from them. `sous repo release --check` validates without publishing, and runs on a pull
 request.
 
 ## 9. Add your repository to the project

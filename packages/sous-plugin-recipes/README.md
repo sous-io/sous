@@ -21,11 +21,16 @@ import type {} from "@sous-io/sous-plugin-recipes/types";
 
 const active = ctx.services.get("recipes.active").list();
 const published = ctx.services.get("recipes.published");
-const atTag = await published.readSnapshot(await published.treeAt(repoDir, "review/checklist@1.2.0"));
+// Reads sous.repo.yaml and expands its `recipes` (folders or globs) through the finder; configName
+// is the sous config's `name`, for a recipe whose namespace is worked out from it.
+const atTag = await published.readSnapshot(await published.treeAt(repoDir, "review/checklist@1.2.0"), { configName: "harbor-web" });
 await ctx.run("subscription.add", { ref: "workflow/task-files" });
 
 // Expand recipe paths and work out each recipe's namespace, as for the project's own recipes.
-const { recipes } = await ctx.services.get("recipes.finder").find({ root, paths: [".sous/recipes/*"] });
+const finder = ctx.services.get("recipes.finder");
+const { recipes } = await finder.find({ root, paths: [".sous/recipes/*"] });
+// The same in any tree, such as a repository at a tag.
+const atTagFound = await finder.findIn(await published.treeAt(repoDir, "review/checklist@1.2.0"), { paths: ["recipes/*"] });
 ```
 
 ## Where things are
@@ -33,8 +38,8 @@ const { recipes } = await ctx.services.get("recipes.finder").find({ root, paths:
 - `src/part-a/`: subscriptions, trust, the lockfile and the store.
 - `src/part-b/`: fetching, resolving, links and the core recipe.
 - `src/part-b/index-cache/`: the `recipes.index-cache` service, which reads what a repository publishes and keeps a copy under `$SOUS_HOME/cache/_indexes/`. `published-read.ts` reads `sous.repo.yaml` first and follows it to an embedded index, an index file or the tags (shared with linked checkouts and `recipes.published` `readIndex`); `from-tags.ts` builds the index of a tags-only repository, kept under `$SOUS_HOME/cache/_tags/`; `read-chain.ts` tries a host's read strategies in order.
-- `src/part-b/published/`: the `recipes.published` service, the one implementation of what a repository publishes about each version, used by `sous repo release` and by clients reading a repository. `tree-reader.ts` reads a working tree or a commit in the git object store; `snapshot.ts` reads a repository from either; `describe.ts` and `settle.ts` work out each version's facts.
-- `src/part-b/project/`: the project's own recipes: the `recipes.finder` service (`finder.ts`: expanding recipe paths, working out namespaces) and the `recipes.project` contributor (`project-contributor.ts`).
+- `src/part-b/published/`: the `recipes.published` service, the one implementation of what a repository publishes about each version, used by `sous repo release` and by clients reading a repository. `tree-reader.ts` reads a working tree or a commit in the git object store (a `TreeReader`, whose optional `childDirectories` lists the folders in a directory); `snapshot.ts` reads a repository from either, expanding its `recipes` through the finder; `describe.ts` and `settle.ts` work out each version's facts.
+- `src/part-b/project/`: the project's own recipes: the `recipes.finder` service (`finder.ts`: expanding recipe paths and working out namespaces, through a `TreeReader`, so a working tree and a repository at a tag read the same) and the `recipes.project` contributor (`project-contributor.ts`).
 - `src/part-b/plugins/recipe-plugins.ts`: loading recipe plugins, and `mayRunCode`, which decides whether a recipe's code may run (shared with sous-plugin-handlers).
 - `src/part-a/intents/`, `src/part-b/index.ts`: the commands. Each intent returns `IntentOutputs`: the work is done by a data function, and a `*-outputs.ts` file beside it (and `src/part-a/outputs.ts`, the pieces they share) builds the Command Variables, tables, lists, notes and follow-up outputs that command shows. `toPlain()` of the outputs is the declared result in `types.ts`, an object (a list is `{ subscriptions: [...] }`, `{ repos: [...] }`, and so on).
 - `src/types.ts`: every service and intent.

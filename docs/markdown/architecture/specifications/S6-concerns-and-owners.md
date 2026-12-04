@@ -450,7 +450,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 | The lockfile | `recipes.lock` | service, config; `lock.rebuild` intent |
 | Downloading what subscribed recipes need, during config building, cached | `recipes.fetch` | contributor |
 | The project's own recipes, read from its working tree on every build as active recipes of the reserved repository `project`; the project's `sous.repo.yaml` and `sous.namespace.yaml` files added to the config as `recipes.repository` and `recipes.namespaces` (law L8) | `recipes.project` | contributor, before `recipes.fetch` |
-| Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none; used for the project's own recipes and linked checkouts | `recipes.finder` | service, singleton |
+| Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none, in any tree it is handed (a working tree, or a commit in the git object store); used for the project's own recipes, linked checkouts, and a repository's `recipes` list wherever `recipes.published` reads one | `recipes.finder` | service, singleton |
 | The machine-wide recipe store | `recipes.store` | service, singleton |
 | Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, and making sure a pinned recipe version is in the store | `recipes.index-cache` | service, singleton |
 | The core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
@@ -678,8 +678,8 @@ A tool written under `tools` in the config launches with no plugin at all (G8, w
 
 | Concern | Owner | Kind |
 | --- | --- | --- |
-| Releasing a recipe repository: validate, plan, tag, bump, changelog, build the index | `repo.release` | intent; reads the repository and describes each version through `recipes.published` |
-| Proposing changes to a recipe repository | `repo.submit` | intent |
+| Releasing a recipe repository: validate, plan, tag, bump, changelog, build the published data and write it where the repository manifest keeps it (embedded, an index file, or nowhere for tags alone), and the files a first release needs (the repository manifest, a first version, a namespace file, a private dependency listed) | `repo.release` | intent; reads the repository and describes each version through `recipes.published` |
+| Proposing changes to a recipe repository, checking the published data where the manifest keeps it | `repo.submit` | intent |
 | Contributing: link, submit and unlink in one go | `repo.contribute` | intent; runs `repo.link`, `repo.submit`, `repo.unlink` |
 | Scaffolding a recipe repository (`sous repo init`), then setting it up as a sous project; or writing a project's `sous.repo.yaml` (`--for-project`) | `repo.init` | intent; runs `init` (not with `--for-project`) |
 
@@ -1064,6 +1064,15 @@ The rows for `recipes.index-cache`, `recipes.published`, `formats.repo-location`
 `repository-host` now name what a client reads: the repository manifest first (`candidates()`), then
 the embedded index, an index file or the index built from the release tags, through each host's `tags`
 source and the tag cache.
+
+### 2026-12-03: Release writes the published data where the manifest keeps it
+
+`recipes.finder` reads through a tree reader (`findIn`), so `recipes.published` expands a repository's
+`recipes` globs and works out missing namespaces with the code a project uses for its own recipes, in a
+working tree and at a tag alike. `repo.release` writes the published data embedded, to an index file or
+nowhere (`index: tags`), creates the repository manifest and lists private dependencies when asked, and
+writes first versions and namespace files; `repo.submit` checks the published data in the form the
+manifest chose. No owner changes. From gh-207 ("The sous repository publishes its own recipes, and any project can easily be a recipe repository").
 
 ### 2026-12-03: The project's own recipes
 
