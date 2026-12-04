@@ -95,3 +95,18 @@ describe("reachability, narrower entries", () => {
         expect(result.skipped.map((entry) => [entry.key, entry.reason])).toEqual([["workflow/beta", "subscription-disabled"]]);
     });
 });
+
+describe("reachability() with the project's own recipes", () => {
+    /**
+     * reachability should reach what one of the project's own recipes holds, and what that holds in
+     * turn, as it reaches a subscription's recipes.
+     *
+     * lockfile: y/orphan held by gone/recipe; projectRecipes: ["gone/recipe"]
+     * // -> reached includes y/orphan
+     */
+    it("should reach the recipes the project's own recipes hold", () => {
+        const result = reachability({ lockfile, repos, subscriptions: {}, projectRecipes: ["gone/recipe"] });
+
+        expect(result.reached).toEqual(["y/orphan"]);
+    });
+});
