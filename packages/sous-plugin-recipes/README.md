@@ -32,6 +32,7 @@ const { recipes } = await ctx.services.get("recipes.finder").find({ root, paths:
 
 - `src/part-a/`: subscriptions, trust, the lockfile and the store.
 - `src/part-b/`: fetching, resolving, links and the core recipe.
+- `src/part-b/index-cache/`: the `recipes.index-cache` service, which reads what a repository publishes and keeps a copy under `$SOUS_HOME/cache/_indexes/`. `published-read.ts` reads `sous.repo.yaml` first and follows it to an embedded index, an index file or the tags (shared with linked checkouts and `recipes.published` `readIndex`); `from-tags.ts` builds the index of a tags-only repository, kept under `$SOUS_HOME/cache/_tags/`; `read-chain.ts` tries a host's read strategies in order.
 - `src/part-b/published/`: the `recipes.published` service, the one implementation of what a repository publishes about each version, used by `sous repo release` and by clients reading a repository. `tree-reader.ts` reads a working tree or a commit in the git object store; `snapshot.ts` reads a repository from either; `describe.ts` and `settle.ts` work out each version's facts.
 - `src/part-b/project/`: the project's own recipes: the `recipes.finder` service (`finder.ts`: expanding recipe paths, working out namespaces) and the `recipes.project` contributor (`project-contributor.ts`).
 - `src/part-b/plugins/recipe-plugins.ts`: loading recipe plugins, and `mayRunCode`, which decides whether a recipe's code may run (shared with sous-plugin-handlers).

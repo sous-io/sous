@@ -68,7 +68,7 @@ recipe's namespace under `namespaces`.
 | `name` | to release | A suggestion only; `sous repo add --name` decides what a project calls it |
 | `namespaces` | to release | Keyed by namespace name; each entry takes an optional `description`. A release refuses a recipe whose namespace is not listed here |
 | `description`, `contribute` | no | A summary for anyone reading the repository, and where to send a contribution when a provider cannot support `sous repo submit` |
-| `index`, `published` | no | Where the published data lives: `index` is `embedded`, `tags`, or the path of a `.json` file relative to the repository root, and `published` holds the same data as `sous.index.json` apart from `formatVersion` and `name`. A `published` block beside an `index` of `tags` or a path is an error. This version of sous accepts both and still publishes and reads `sous.index.json` |
+| `index`, `published` | no | Where the published data lives: `index` is `embedded`, `tags`, or the path of a `.json` file relative to the repository root, and `published` holds the same data as `sous.index.json` apart from `formatVersion` and `name`. A `published` block beside an `index` of `tags` or a path is an error. A project reads every form; see [How a project reads a repository](#how-a-project-reads-a-repository). `sous repo release` writes only `sous.index.json`, at the repository root |
 | `submissions` | no | Whether the repository's recipes take proposed changes; see [The submissions block](#the-submissions-block) |
 | `retired` | no | Keyed `namespace/recipe`; see [Retired recipes](#retired-recipes) |
 
@@ -387,7 +387,9 @@ description: Helpers for the team's own tools.   # optional; shown by sous names
 ## `sous.index.json`
 
 Machine-written by `sous repo release` and committed beside the recipes it describes. Adding a repository
-fetches only this file; nothing more is downloaded until a project subscribes.
+reads only the repository manifest and this file; nothing more is downloaded until a project subscribes.
+The same data may instead be embedded in the manifest, kept at another path, or built from the release
+tags; see [How a project reads a repository](#how-a-project-reads-a-repository).
 
 ```json
 {
@@ -495,6 +497,57 @@ any other, marked `seeded: true`; if the repository already publishes it, the pu
 never writes `seeded` onto a fetched index, and when it writes the placeholder into the index cache it
 stamps a fixed `$comment`, so a later run can tell its own placeholder from a real index and replace it.
 
+## How a project reads a repository
+
+A project that adds a repository (the built-in ones included) reads what it publishes, the manifest
+first. Sous looks for `sous.repo.yaml` at the repository root, then in `.sous/`, trying `.yaml`, `.yml`,
+`.json` and `.jsonc` in each, and the first file found is the manifest. What it says decides what is
+read next:
+
+| The manifest has | Sous reads |
+|------------------|------------|
+| a `published` block, or `index: embedded` | nothing more: the index is in the manifest |
+| `index: <path>.json` | the index file at that path, relative to the repository root. A missing file is an error naming the setting, for the repository's maintainers to fix |
+| `index: tags` | the repository's tags, from which it builds the index; see [A repository that publishes through its tags](#a-repository-that-publishes-through-its-tags) |
+| none of these | a `sous.index.json` beside the manifest; with none there, the repository has published nothing yet, and its index is empty |
+
+Only when neither place holds a manifest is a `sous.index.json` at the repository root read. With none
+there either, the read fails:
+
+```text
+Error: https://github.com/acme/recipes has no 'sous.repo.yaml' (at its root or in '.sous/') and no
+  'sous.index.json', so it is not a sous recipe repository, or nothing in it has been released yet.
+```
+
+A [linked working copy](repositories-authoring.md#edit-a-repository-in-place) is read the same way, from
+disk; a linked repository that publishes through its tags is read from upstream, like any other. How each
+file travels from a host is in [Private repositories](repositories-providers.md#private-repositories).
+
+### A repository that publishes through its tags
+
+With `index: tags`, a repository commits no index: a project builds it from the release tags
+(`namespace/recipe@version`) with the same code `sous repo release` uses, so it gets the index a release
+would write for the same repository.
+
+- One `git ls-remote` lists the tags and `HEAD`.
+- Only the commits and trees of tags not seen before are fetched, one commit deep and with no file
+  contents, then the repository manifests at them and then the recipe manifests, one fetch each. They
+  are kept in a bare repository under `$SOUS_HOME/cache/_tags/<repository identity>.git`.
+- Each tag's entry is kept for good in `$SOUS_HOME/cache/_tags/<repository identity>.json`, checked against
+  the object the tag points at. A published tag never changes, so each version's manifest is read once;
+  a tag moved to another object is read again.
+- A version's content hash is the `Sous-Hash: sha256-...` line of its annotated tag's message. A tag made
+  by hand without that line has its recipe folder fetched and hashed once, and the hash is kept.
+- Each recipe's folder, description and namespace come from the manifests at `HEAD`. A recipe `HEAD` no
+  longer lists is retired, with the replacements its `sous.repo.yaml` names.
+- A dependency that could be read more than one way is settled once, by reading the candidate
+  repositories' indexes, and kept in the same file.
+
+A fresh machine that downloads a pinned recipe while the config is still being built reads the tags
+without each version's dependencies; that read serves the download only and is never cached, and the
+next read completes it from the local copy without fetching again. Measured with 50 recipes and 500
+tags, a first read takes about 3 seconds and a read from the local copy about a tenth of a second.
+
 ## `.sous/sous.lock.json`
 
 Machine-written, committed, and the reason a fresh clone restores with no prompts and no drift.
@@ -550,12 +603,18 @@ lockfile's pins); every entry carries a `.sous.entry.json` marker. It sits under
 $SOUS_HOME/
   cache/<repository identity>/<namespace>/<name>/<version>/   .sous.entry.json, then the files
   cache/_indexes/<repository identity>.json                   the cached index
-  cache/_indexes/<repository identity>.meta.json              etag, fetchedAt, lastCheckedAt, ref
+  cache/_indexes/<repository identity>.meta.json              etag, fetchedAt, lastCheckedAt, readFrom
+  cache/_tags/<repository identity>.git                       a tags-only repository's tags and manifests
+  cache/_tags/<repository identity>.json                      each tag's entry, and the dependencies settled
   cache/read-strategies.json   per repository: the read strategy and clone URL that worked, and since when
   cache/gitlab-instances.json  per GitLab host: the sub-path GitLab is installed under ("" at the root)
   repos/            checkouts cloned by 'sous repo link --global'
   sous.links.json   the machine-wide links map
 ```
+
+A cached index's `readFrom` names the file the copy was read from (`sous.repo.yaml`, `.sous/sous.repo.yaml`,
+`sous.index.json`, or the path an `index` setting names), or `tags` for an index built from the tags; its
+`etag` is sent only when that same file is read again.
 
 The marker makes an entry self-describing, so the store is sweepable without consulting a project:
 

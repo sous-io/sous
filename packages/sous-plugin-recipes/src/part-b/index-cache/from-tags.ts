@@ -156,8 +156,9 @@ export class TagsIndexBuilder {
             throw new ConfigError(`${target.identity} publishes through its tags alone, and the '${target.host.id}' host cannot read tags.`);
         }
 
-        const cache = this.readCache(target.identity);
         const gitDir = this.gitDirOf(target.identity);
+        // The entries describe what the local repository holds; without it, everything is read again.
+        const cache = fs.existsSync(gitDir) ? this.readCache(target.identity) : emptyCache();
         const listing = await source.list(target.repository, target.context, this.gitOptions(target, target.first));
         let url = listing.url;
         const head = listing.head;
@@ -546,7 +547,7 @@ export class TagsIndexBuilder {
             // Read again from the repository.
         }
 
-        return { formatVersion: 1, loaded: [], tags: {}, settled: {} };
+        return emptyCache();
     }
 
     private writeCache(identity: string, cache: TagCacheFile): void {
@@ -566,6 +567,11 @@ export class TagsIndexBuilder {
 
         return path.join(this.options.directory, ...segments, `${last}${suffix}`);
     }
+}
+
+/** A cache with nothing in it. */
+function emptyCache(): TagCacheFile {
+    return { formatVersion: 1, loaded: [], tags: {}, settled: {} };
 }
 
 /** Whether the refs services describing a version needs exist yet (only once the config is built). */

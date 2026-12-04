@@ -14,7 +14,10 @@ Every provider answers the **read path**, which is deliberately small:
 
 - recognize a repository URL as its own;
 - take that URL apart into a host, an owner and a name;
-- hand back the repository's `sous.index.json`;
+- hand back one file of the repository at `HEAD`, which is how sous reads its `sous.repo.yaml` and the
+  index it leads to ([How a project reads a repository](repositories-file-formats.md#how-a-project-reads-a-repository));
+- list the repository's tags and fetch what a reader asks for at them, for a repository that publishes
+  through its tags alone;
 - fetch **one** recipe's subtree at one tag.
 
 Nothing there clones a whole repository. A provider that can also carry a contribution answers
@@ -117,6 +120,7 @@ every machine-wide thing keys by:
 | the store entry | `~/.sous/cache/github.com/sous-io/sous-recipes/<namespace>/<recipe>/<version>/` |
 | the cached index | `~/.sous/cache/_indexes/github.com/sous-io/sous-recipes.json` |
 | the index sidecar | `~/.sous/cache/_indexes/github.com/sous-io/sous-recipes.meta.json` |
+| the tags of a repository that publishes through them | `~/.sous/cache/_tags/github.com/sous-io/sous-recipes.git` and `.json` |
 | the lockfile's `identity` field | `github.com/sous-io/sous-recipes` |
 
 A repository's **short name** (`sous-recipes`) is something your project chose, and it keys
@@ -143,12 +147,13 @@ because a path on your disk is not a published location. Every form is in
 
 Sous reads a repository in two very different ways, and they authenticate differently.
 
-**The index** is read by trying three ways in order, so reading works with whatever access you have.
+**What a repository publishes** (its `sous.repo.yaml`, then the index it leads to) is read by trying three
+ways in order, so reading works with whatever access you have.
 Neither `gh` nor `glab` is ever required to read a repository; they are needed only for
 `sous repo contribute` and `sous repo submit`.
 
 ```text
-Reading sous.index.json from a repository
+Reading a file a repository publishes
   1. HTTP with a token     if a token is found (see below)
   2. HTTP with no token    public repositories
   3. git                   a shallow, sparse fetch of the one file, using your own git
@@ -159,14 +164,21 @@ For GitLab, the HTTP requests use the API address, with the whole project path e
 group's `/` becomes `%2F`:
 
 ```text
-https://raw.githubusercontent.com/<owner>/<name>/HEAD/sous.index.json
-https://<gitlab host>/api/v4/projects/<owner>%2F<name>/repository/files/sous.index.json/raw?ref=HEAD
+https://raw.githubusercontent.com/<owner>/<name>/HEAD/sous.repo.yaml
+https://<gitlab host>/api/v4/projects/<owner>%2F<name>/repository/files/sous.repo.yaml/raw?ref=HEAD
 ```
+
+The first file read walks those ways in order. A way that reached the repository and found a file missing
+(a `404`, or git's "does not exist") reads the rest of the files for that read, and the other places a
+manifest may be are read together, so a repository whose manifest is in `.sous/` costs a few small extra
+requests. When every way agrees a file is missing, that is an answer rather than a failure: sous moves on to
+the next file, and the error, if any, is the one under
+[How a project reads a repository](repositories-file-formats.md#how-a-project-reads-a-repository).
 
 GitHub's raw host can answer with a copy it cached for up to five minutes. When sous must see the
 current index (a `--latest` read, or a recipe missing from its cached copy, which is how a recipe
 released moments ago looks), it reads GitHub's contents API without a token instead
-(`https://api.github.com/repos/<owner>/<name>/contents/sous.index.json`), and tries the raw host only
+(`https://api.github.com/repos/<owner>/<name>/contents/<path>`), and tries the raw host only
 if nothing else answers. GitHub allows 60 such requests an hour from one address, so ordinary reads
 never use it. GitLab's API always answers with the current file.
 
@@ -197,7 +209,7 @@ first for the next seven days, counted from when it became first. After that, th
 tried first again, so a repository read through git while its token was broken goes back to HTTP once the
 token works. `store.strategyMemorySeconds` sets the time (`604800`, seven days, by default; `0` always
 tries the usual order first). After a failure sous forgets the remembered way and walks the whole list
-again. When every way fails, one error lists each attempt and why it failed, then names the fixes:
+again; a missing file is not a failure, so it keeps the way that found it missing. When every way fails, one error lists each attempt and why it failed, then names the fixes:
 
 ```text
 Error: could not read gitlab.com/acme/private-recipes.
@@ -213,8 +225,8 @@ The fixes depend on what the attempts said:
 
 - Every attempt could not connect (DNS, a refused connection, a timeout): the only fix is to check
   that the machine can reach the host, or to set `HTTPS_PROXY`. No token is offered.
-- git reached the repository and said it has no `sous.index.json`: the fix is to check the URL. No
-  token is offered, since the repository is not private.
+- git reached the repository and said the file is not there: the fix is to check the URL. No token is
+  offered, since the repository is not private.
 - A token was found and refused: the attempt and the fix name where it came from (`GITLAB_TOKEN`,
   `git credential fill`, `glab`) instead of asking you to set it.
 - `gh` or `glab` is installed but printed no token: the fixes include `gh auth login` or
@@ -226,10 +238,16 @@ once, and the error is told once, naming every recipe it stopped.
 The HTTP reads honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (or their lowercase spellings), as
 git does.
 
-A cached index is checked again once its freshness window lapses. GitHub answers that check with
-"not modified" through the index's `ETag`. GitLab sends no `ETag` for a file, so sous keeps the
+A cached index is checked again once its freshness window lapses, by reading the manifest again and the
+file the copy came from. GitHub answers that check with "not modified" through the file's `ETag`, which
+sous sends only when it reads the same file the copy came from. GitLab sends no `ETag` for a file, so sous keeps the
 `X-Gitlab-Content-Sha256` header GitLab sends instead, asks for that header alone with one `HEAD`
 request, and downloads the index again only when the hash changed.
+
+**A repository that publishes through its tags** (`index: tags`) is read with git too: `git ls-remote`
+lists the tags, and fetches bring only the commits, trees and manifests a reader needs, as
+[A repository that publishes through its tags](repositories-file-formats.md#a-repository-that-publishes-through-its-tags)
+describes. These commands use the same credentials, clone URLs and token as a recipe's files, below.
 
 **A recipe's files** come from git itself: a shallow, blobless, sparse clone at the version's
 tag, fetching only the blobs inside that one recipe folder. That means git's own credentials
@@ -378,8 +396,10 @@ It exists for local development and for tests: authoring a repository, trying a 
 publishing it, or running a whole workflow with no network at all. Two details make it behave
 like a host rather than like a shortcut.
 
-- The index is read from the **working tree** when `sous.index.json` is there, so an index you are
-  still writing is picked up without a commit, and from `git show HEAD:sous.index.json` otherwise.
+- Each file sous reads (the manifest, then the index it leads to) is read from the **working tree** when
+  it is there, so an index you are still writing is picked up without a commit, and from
+  `git show HEAD:<path>` otherwise. A repository that publishes through its tags has them read through
+  its `file://` URL, the way git reads any remote.
 - A recipe's files come from a clone of the local repository at the version's **tag**, exactly as
   a hosted repository would be fetched, so a version really is the version its tag points at. A
   directory that is not a git repository, or one missing that tag, has no versions to honor, so

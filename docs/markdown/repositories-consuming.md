@@ -6,12 +6,13 @@ and [Repository file formats](repositories-file-formats.md) holds every schema.
 ## Add a repository
 
 Adding a repository is how you trust it, so it is the one step that asks a question, and what that
-decision covers is [Trust](repositories.md#trust). Exactly one file is fetched, its
-`sous.index.json`, which is all sous needs to resolve refs and list versions:
+decision covers is [Trust](repositories.md#trust). Only what the repository publishes is read: its
+`sous.repo.yaml`, then the index it leads to, which is all sous needs to resolve refs and list versions
+([How a project reads a repository](repositories-file-formats.md#how-a-project-reads-a-repository)):
 
 ```term
 $ sous repo add https://github.com/sous-io/sous-recipes
-// the trust question, then one small download
+// the trust question, then a small download
 ▶ Adding a repository:
     Repository: sous-recipes
     Location  : https://github.com/sous-io/sous-recipes
