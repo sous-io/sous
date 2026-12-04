@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BufferedReporter, nonInteractivePrompter, scriptedPrompter, type Prompter } from "@sous-io/sous-plugin-api";
+import { createRecipeManifestFormat } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { commitAll, git, initRepo, makeTmpDir, writeFile, type TmpDir } from "../../test/support/git-repo.js";
 import { testTools } from "../../test/support/standins.js";
@@ -444,6 +445,60 @@ describe("runRelease()", () => {
         expect(readIndex().recipes["core/user"]!.versions["1.0.0"]!.dependencies).toEqual({
             "core/base": { range: "^2.0.0", declared: "core/base", kind: "depends" },
         });
+    });
+
+    /**
+     * A recipe using `recommends` releases with its list settled into the index, and the run warns,
+     * once, that every subscriber needs sous 1.2.0 or later; a reason that is too long or holds a
+     * terminal escape sequence is warned about and published as written.
+     *
+     * recommends [core/base, { ref: core/base-two, reason: <300 characters> }, { ref: ..., reason: "\u001b[31mred" }]
+     * // -> warnings: needs sous 1.2.0; reason is 300 characters long; holds control characters
+     */
+    it("should publish recommendations and warn about what they ask of subscribers", async () => {
+        const long = "a".repeat(300);
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n");
+        writeRecipe(
+            "user",
+            "1.0.0",
+            `recommends:\n  - core/base\n  - ref: github://o/r/tools/lint@^2\n    reason: ${long}\n  - ref: github://o/r/tools\n    reason: "\\u001b[31mred"\n`,
+        );
+        writeRecipe("base", "2.0.0");
+        fs.rmSync(path.join(repo, "recipes/core/example"), { recursive: true });
+        commitAll(repo, "a recipe that recommends others");
+
+        const result = await release({ yes: true });
+
+        expect(result.tagged).toEqual(["core/base@2.0.0", "core/user@1.0.0"]);
+        expect(readIndex().recipes["core/user"]!.versions["1.0.0"]!.recommends).toEqual([
+            { key: "core/base", declared: "core/base", range: "^2.0.0" },
+            { key: "tools/lint", repo: "github.com/o/r", declared: "github://o/r/tools/lint@^2", range: "^2", reason: long },
+            { key: "tools", repo: "github.com/o/r", declared: "github://o/r/tools", reason: "\u001b[31mred" },
+        ]);
+
+        const warnings = reporter.at("warning");
+        const needs = warnings.filter((line) => line.includes("only sous 1.2.0 or later can read"));
+        expect(needs).toHaveLength(1);
+        expect(needs[0]).toContain("'core/user' uses 'recommends'");
+        expect(warnings.join("\n")).toContain("the reason is 300 characters long, and sous shows only the first 280");
+        expect(warnings.join("\n")).toContain("the reason holds control characters or terminal escape sequences");
+    });
+
+    /**
+     * A recipe manifest key this sous does not know is dropped by the manifest format, and the
+     * release prints the format's warning about it. The real format is used here, since the
+     * stand-in parser drops nothing.
+     */
+    it("should warn about a recipe manifest key it does not know", async () => {
+        writeRecipe("example", "0.1.0", "laterKey: true\n");
+        commitAll(repo, "a key from a later sous");
+        lastTools = testTools({ reporter, prompter: nonInteractivePrompter, sousVersion: "1.2.3", recipeManifest: createRecipeManifestFormat() });
+
+        await runRelease(lastTools, { yes: true }, { cwd: repo, now: new Date("2026-10-29T12:00:00.000Z") });
+
+        const warnings = reporter.at("warning").filter((line) => line.includes("laterKey"));
+        expect(warnings).toHaveLength(1);
+        expect(tags()).toEqual(["core/example@0.1.0"]);
     });
 
     /** A sibling never published, outside the scope, stops the release. */

@@ -118,7 +118,13 @@ project subscribes to it, directly or through its namespace, or when an active r
 lists it under `subscribes`. Only an active recipe adds anything to the project: output files,
 skills, tool hooks, tool plugins (such as a Claude Code plugin) and Sous plugins (code that
 extends sous itself). A recipe held only through `depends` is a library: an active recipe may
-include, call or import its files, but it adds nothing to the project itself.
+include, call or import its files, but it adds nothing to the project itself. A recipe an active
+recipe lists under `recommends` is only offered: `sous subscription add` and `sous update` ask about
+it, and a yes makes it one of the project's own subscriptions. A no is recorded under
+`declinedRecommendations` in `.sous/conf.d/510-subscriptions.jsonc`; `sous subscription add` with
+that ref, or deleting the entry, undoes it. `--yes` never accepts a recommendation;
+`--accept-recommendations` and `--decline-recommendations` answer every one, and without a
+terminal and without either, each stays pending and is listed in the output.
 
 The project's own recipes (under `.sous/recipes/` by default; `projectRecipes.paths` in the config
 sets where) are active with no subscription and no trust question, since they are files in the

@@ -1,8 +1,11 @@
-import type { IndexFile, Lockfile } from "@sous-io/sous-plugin-formats/types";
+import { RECOMMENDATION_REASON_MAX_LENGTH } from "@sous-io/sous-plugin-formats";
+import type { IndexFile, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import { describe, expect, it } from "vitest";
 import { shortRefs } from "../../test/part-a/helpers.js";
 import {
     describedLocation,
+    displayReason,
+    recommendationListings,
     describeNamespace,
     describeRecipe,
     findInCatalog,
@@ -166,5 +169,42 @@ describe("findInCatalog", () => {
         const located = [{ kind: "namespace" as const, name: "tools", repo: { kind: "repo" as const, location: { provider: "github", host: "github.com", repoPath: "acme/recipes", identity: "github.com/acme/recipes", url: acme.url! } } }];
 
         expect(findInCatalog(inputs, located, ["namespace"]).map((match) => match.repo.name)).toEqual(["acme"]);
+    });
+});
+
+describe("displayReason()", () => {
+    /**
+     * A reason is shown as one plain line: escape sequences removed, control characters read as
+     * spaces, and shortened to the cap with "..." at the end.
+     *
+     * displayReason("\u001b[31mFinds\u001b[0m untested\nchanges.") // -> "Finds untested changes."
+     */
+    it("should remove escapes and control characters and cap the length", () => {
+        expect(displayReason("\u001b[31mFinds\u001b[0m untested\nchanges.\u0007")).toBe("Finds untested changes.");
+        expect(displayReason("\u001b]8;;https://x\u0007link\u001b]8;;\u0007 text")).toBe("link text");
+        expect(displayReason(" \n\t ")).toBeUndefined();
+        expect(displayReason(undefined)).toBeUndefined();
+
+        const long = displayReason("word ".repeat(100))!;
+
+        expect(Array.from(long).length).toBeLessThanOrEqual(RECOMMENDATION_REASON_MAX_LENGTH);
+        expect(long.endsWith("...")).toBe(true);
+    });
+});
+
+describe("recommendationListings()", () => {
+    /**
+     * The index's settled list is shown when it is recorded; otherwise the manifest's entries, under
+     * what they were written as.
+     */
+    it("should list the index's recommendations, else the manifest's", () => {
+        expect(recommendationListings([{ key: "quality/cov", declared: "quality/cov", range: "^1.0.0", reason: "Finds\ngaps." }], undefined)).toEqual([
+            { key: "quality/cov", declared: "quality/cov", range: "^1.0.0", reason: "Finds gaps." },
+        ]);
+        expect(recommendationListings(undefined, { recommends: ["workflow", { ref: "quality/cov@^1", reason: "Pairs well." }] } as unknown as RecipeManifest)).toEqual([
+            { key: "workflow", declared: "workflow" },
+            { key: "quality/cov", declared: "quality/cov@^1", reason: "Pairs well." },
+        ]);
+        expect(recommendationListings(undefined, undefined)).toEqual([]);
     });
 });

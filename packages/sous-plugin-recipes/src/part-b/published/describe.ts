@@ -1,12 +1,14 @@
 /**
  * What a recipe version publishes beyond its hash, tag and date: the range each dependency may take
  * (the declared range, or the same major as a sibling named with no range), how each was declared,
- * the lists its manifest declares and the variables it publishes; and the replacements a repository
+ * the lists its manifest declares, its recommendations (settled the same way, each with its reason,
+ * and never counted as dependencies) and the variables it publishes; and the replacements a repository
  * names for a recipe it retired. A release records these in the index, and a client reading a
  * repository's tags builds the same facts from the manifests at each tag.
  */
 
-import type { DependencyKind, IndexDependency, IndexReplacement } from "@sous-io/sous-plugin-formats/types";
+import { recommendationsOf } from "@sous-io/sous-plugin-formats";
+import type { DependencyKind, IndexDependency, IndexRecommendation, IndexReplacement } from "@sous-io/sous-plugin-formats/types";
 import type {
     DeclaredDependencies,
     DeclaredDependency,
@@ -15,6 +17,7 @@ import type {
     PublishedRecipe,
     PublishedRepo,
     SettledDependency,
+    SettledRecommendation,
     VersionDescription,
 } from "../../types.js";
 import {
@@ -171,13 +174,96 @@ function siblingRange(version: string | undefined): string {
 }
 
 /** What a version records beyond its hash, tag and date; recorded even when empty. */
-export function describeVersion(recipe: PublishedRecipe, declared: DeclaredDependencies, siblings: SiblingState): VersionDescription {
+export function describeVersion(
+    recipe: PublishedRecipe,
+    declared: DeclaredDependencies,
+    siblings: SiblingState,
+    recommendations: readonly SettledRecommendation[],
+): VersionDescription {
     return {
         dependencies: resolveIndexDependencies(declared, siblings),
         depends: (recipe.manifest.depends ?? []).map((written) => written.trim()),
         subscribes: (recipe.manifest.subscribes ?? []).map((written) => written.trim()),
+        recommends: recommendations.map((recommendation) => recommendation.entry),
         variables: recipe.manifest.variables ?? [],
     };
+}
+
+/**
+ * A recipe's `recommends` list as the index records it, in the manifest's order: one entry per
+ * manifest entry (one per recipe when a browser URL settled to several). A recipe records its key,
+ * and its range: the one written, `*` for one in another repository written with none, or
+ * `^<version at release>` for a sibling written with none. A namespace records its bare name and no
+ * range. Another repository is recorded by its identity. The reason is kept exactly as written.
+ * Recommendations are never dependencies: nothing here enters `dependencies`.
+ */
+export function resolveRecommendations(
+    tools: PublishedTools,
+    recipe: PublishedRecipe,
+    siblings: SiblingState,
+    settled: Map<string, SettledDependency> = new Map(),
+): SettledRecommendation[] {
+    const resolved: SettledRecommendation[] = [];
+
+    for (const { ref, reason } of recommendationsOf(recipe.manifest)) {
+        const how = { declared: ref, ...(reason === undefined ? {} : { reason }) };
+        const add = (key: string, where: { repo?: string; range?: string }, siblingDefault = false): void => {
+            const entry: IndexRecommendation = {
+                key,
+                ...(where.repo === undefined ? {} : { repo: where.repo }),
+                ...how,
+                ...(where.range === undefined ? {} : { range: where.range }),
+            };
+
+            resolved.push({ entry, siblingDefault });
+        };
+        const answer = settled.get(ref);
+
+        if (answer !== undefined) {
+            if (answer.namespace !== undefined) {
+                add(answer.namespace, { repo: answer.identity });
+            } else {
+                for (const key of answer.keys) {
+                    add(key, { repo: answer.identity, range: answer.range ?? "*" });
+                }
+            }
+
+            continue;
+        }
+
+        const readings = readingsOf(tools, ref);
+        const parsed = readings?.[0];
+
+        // Several readings, or a browser path, are settled above or reported by settling.
+        if (readings === undefined || readings.length !== 1 || parsed === undefined || !isNamedRef(parsed)) {
+            continue;
+        }
+
+        const location = locationOf(tools, parsed);
+        const range = rangeOf(tools, parsed);
+
+        if (parsed.kind === "namespace") {
+            const namespace = namespaceNameOf(tools, parsed);
+
+            if (namespace !== undefined) {
+                add(namespace, location === undefined ? {} : { repo: location.identity });
+            }
+
+            continue;
+        }
+
+        const key = keyOf(tools, parsed);
+
+        if (location !== undefined) {
+            add(key, { repo: location.identity, range: range ?? "*" });
+        } else if (range !== undefined) {
+            add(key, { range });
+        } else {
+            add(key, { range: siblingRange(siblings.settled.get(key)) }, true);
+        }
+    }
+
+    return resolved;
 }
 
 
@@ -266,8 +352,9 @@ export function settleReplacements(
 
 
 /**
- * The keys of the recipes in this repository a recipe depends on. A dependency written with a
- * location lives somewhere else and has nothing to do with the order tags are cut in here.
+ * The keys of the recipes in this repository a recipe depends on or recommends. A dependency written
+ * with a location lives somewhere else and has nothing to do with the order tags are cut in here. A
+ * recommendation counts too: a subscriber who accepts it needs it published.
  */
 export function siblingKeysOf(tools: PublishedTools, validation: PublishedRepo, key: string): string[] {
     const recipe = validation.recipes.find((entry) => entry.key === key);
@@ -276,10 +363,30 @@ export function siblingKeysOf(tools: PublishedTools, validation: PublishedRepo, 
         return [];
     }
 
+    return [...new Set([...siblingsNamedBy(tools, validation, recipe, dependencyRefsOf(recipe)), ...siblingsNamedBy(tools, validation, recipe, recommendedRefsOf(recipe))])];
+}
+
+/** The keys of the recipes in this repository a recipe depends on, its recommendations left out. */
+export function dependencySiblingKeysOf(tools: PublishedTools, validation: PublishedRepo, key: string): string[] {
+    const recipe = validation.recipes.find((entry) => entry.key === key);
+
+    return recipe === undefined ? [] : [...new Set(siblingsNamedBy(tools, validation, recipe, dependencyRefsOf(recipe)))];
+}
+
+function dependencyRefsOf(recipe: PublishedRecipe): string[] {
+    return [...(recipe.manifest.depends ?? []), ...(recipe.manifest.subscribes ?? [])];
+}
+
+function recommendedRefsOf(recipe: PublishedRecipe): string[] {
+    return recommendationsOf(recipe.manifest).map((entry) => entry.ref);
+}
+
+/** The keys of the recipes in this repository that a list of manifest entries names. */
+function siblingsNamedBy(tools: PublishedTools, validation: PublishedRepo, recipe: PublishedRecipe, written: readonly string[]): string[] {
     const keys: string[] = [];
 
-    for (const written of [...(recipe.manifest.depends ?? []), ...(recipe.manifest.subscribes ?? [])]) {
-        const parsed = readingsOf(tools, written)?.[0];
+    for (const entry of written) {
+        const parsed = readingsOf(tools, entry)?.[0];
 
         if (parsed === undefined || !isNamedRef(parsed) || locationOf(tools, parsed) !== undefined) {
             continue;
@@ -290,16 +397,16 @@ export function siblingKeysOf(tools: PublishedTools, validation: PublishedRepo, 
             continue;
         }
 
-        // A whole-namespace dependency means every recipe in it.
+        // A whole-namespace entry means every recipe in it.
         const namespace = namespaceNameOf(tools, parsed);
 
-        for (const entry of validation.recipes) {
-            if (entry.manifest.namespace === namespace && entry.key !== key) {
-                keys.push(entry.key);
+        for (const sibling of validation.recipes) {
+            if (sibling.manifest.namespace === namespace && sibling.key !== recipe.key) {
+                keys.push(sibling.key);
             }
         }
     }
 
-    return [...new Set(keys)];
+    return keys;
 }
 

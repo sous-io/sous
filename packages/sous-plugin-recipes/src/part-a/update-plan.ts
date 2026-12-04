@@ -18,6 +18,7 @@ import { isBuiltInEntry } from "./defaults.js";
 import { applyResolution, builtInMoves, keysHeldBySubscription, lockedClosure, PROJECT_HOLDER, releaseDroppedHolds, type LockRepoInput } from "./lock-holds.js";
 import { definedVariables, plannedQuestionsOf } from "./questions.js";
 import { configuredSubscriptions, enabledSubscriptions, trustedRepos } from "./project.js";
+import { markNew, outstandingRecommendations } from "./recommendations.js";
 import { compareBytewise, describeError, sortBytewise } from "./util.js";
 import { NoVersionSatisfiesError } from "../part-b/resolver/resolve.js";
 import { IndexReadError, readFailureSentence } from "../part-b/index-cache/read-chain.js";
@@ -316,6 +317,7 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
         ),
         failed,
         cycles: result.cycles,
+        recommendations: markNew(ctx, outstandingRecommendations(ctx, { lock: after, indexOf: (repo) => indexes.get(repo) }), before, (repo) => indexes.get(repo)),
     };
 }
 

@@ -76,6 +76,10 @@ How refs are read and matched is written down in "Ref forms" in
   instead, naming both the question that could not be asked and the flag that would have answered
   it, and print the command's help under the error. All of it goes to stderr, so piped stdout
   stays clean.
+  The one exception is an optional offer, which the command does not need in order to do what was
+  asked: a recipe's recommendations (ADR 0044) and a retired recipe's replacements (ADR 0042).
+  Without a terminal and without the switch that answers it, such an offer is neither accepted nor
+  declined; the command finishes and its output lists what is pending.
 - **A question has room around it**: two blank lines above the "Question N of M" header, and two
   blank lines under the input line, so a question never sits on the terminal's last row
   (`TerminalPrompter`, `packages/sous-plugin-cli/src/terminal-prompter.ts`). The keys a prompt answers to

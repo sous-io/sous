@@ -12,9 +12,15 @@ import { SousError, type Context, type IntentOutputs } from "@sous-io/sous-plugi
 import type { AnswerFlags, ResolvedRecipe } from "../types.js";
 import { definedVariables, type DefinedLike } from "./questions.js";
 
+/** One answer given up front (`recipe-answers`'s `ProvidedAnswer`), by shape. */
+interface ProvidedLike {
+    readonly name: string;
+    readonly value: string;
+}
+
 /** The part of `recipe-answers.preanswers` read here, by shape. */
 interface PreanswersLike {
-    read(inputs: { answer?: readonly string[]; answersFile?: string }): Promise<unknown[]>;
+    read(inputs: { answer?: readonly string[]; answersFile?: string }): Promise<ProvidedLike[]>;
     match(answers: readonly unknown[], variables: readonly unknown[]): unknown[];
 }
 
@@ -77,6 +83,52 @@ export async function checkProvidedAnswers(ctx: Context, resolved: readonly Reso
     }
 }
 
+/** Whether an answer's name, bare (`apiUrl`) or qualified (`acme/widget.apiUrl`), names a variable. */
+function namesDefined(name: string, variable: DefinedLike): boolean {
+    const bare = variable.definition.name;
+
+    return name === bare || name === `${variable.recipe.namespace}/${variable.recipe.name}.${bare}` || name.endsWith(`:${variable.recipe.namespace}/${variable.recipe.name}.${bare}`);
+}
+
+/** Every variable the given recipes and the project's active recipes define. */
+async function variablesInPlay(ctx: Context, resolved: readonly ResolvedRecipe[], download: boolean): Promise<DefinedLike[]> {
+    const { defined } = await definedVariables(ctx, resolved, download);
+    let existing: DefinedLike[] = [];
+
+    try {
+        existing = ctx.services.has("recipe-answers.definitions") ? (ctx.services.get("recipe-answers.definitions" as never) as DefinitionsLike).listSync() : [];
+    } catch {
+        existing = [];
+    }
+
+    return [...defined, ...existing];
+}
+
+/**
+ * The answers given up front that name a variable of the given recipes or of this project's active
+ * recipes, as `--answer` values; the rest are left for another subscription (ADR 0044: answers given
+ * with `--accept-recommendations` may be meant for a recommended recipe). Returns the flags
+ * unchanged when no answer was given or no plugin reads them.
+ *
+ * ```ts
+ * // the closure defines apiUrl; a recommended recipe defines region
+ * await answersInPlay(ctx, resolved, { answer: ["apiUrl=https://x", "region=eu"] }, false);
+ * // -> { flags: { answer: ["apiUrl=https://x"] }, left: ["region"] }
+ * ```
+ */
+export async function answersInPlay(ctx: Context, resolved: readonly ResolvedRecipe[], flags: AnswerFlags, download: boolean): Promise<{ flags: AnswerFlags; left: string[] }> {
+    if (((flags.answer === undefined || flags.answer.length === 0) && flags.answersFile === undefined) || !ctx.services.has("recipe-answers.preanswers")) {
+        return { flags, left: [] };
+    }
+
+    const preanswers = ctx.services.get("recipe-answers.preanswers" as never) as PreanswersLike;
+    const provided = await preanswers.read({ ...(flags.answer === undefined ? {} : { answer: flags.answer }), ...(flags.answersFile === undefined ? {} : { answersFile: flags.answersFile }) });
+    const variables = await variablesInPlay(ctx, resolved, download);
+    const kept = provided.filter((answer) => variables.some((variable) => namesDefined(answer.name, variable)));
+    const left = provided.filter((answer) => !kept.includes(answer)).map((answer) => answer.name);
+
+    return { flags: { answer: kept.map((answer) => `${answer.name}=${answer.value}`) }, left };
+}
 
 /**
  * Asks the questions of a subscription's recipes now, before anything is written, as `vars.ask`

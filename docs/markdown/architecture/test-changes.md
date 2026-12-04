@@ -2155,3 +2155,24 @@ All in `packages/sous-plugin-recipes/`. Ruling by the user, 2026-10-30 (ADR 0022
 - **Changed** the stand-in active recipes in `sous-plugin-recipes/src/part-b/namespaces/namespace-resolver.spec.ts` (typed `LockedActiveRecipe`), `sous-plugin-skills/test/helpers.ts` and `sous-plugin-recipe-answers/test/stand-ins.ts` (cast to `ActiveRecipeEntity`). No expectation changed.
   - **Why:** `ActiveRecipeEntity` is now a union of a locked recipe and one of the project's own recipes, whose `version` and `hash` are optional, so a stand-in built from overrides names which one it is.
 - **New** `sous-plugin-recipes/src/part-b/project/finder.spec.ts` (path expansion and namespace inference), `project-contributor.spec.ts` (the `projectRecipes` defaults and `exclude`), `fetch/fetch-contributor.spec.ts` (`replacedByProject()`); in `lock/reachable.spec.ts`, reaching what a project recipe holds; in `resolver/resolve.spec.ts`, a project recipe as a holder; in `plugins/recipe-plugins.spec.ts`, `mayRunCode()`; `sous-plugin-build/src/prepare.spec.ts` (`projectHoldsMatch()`); `sous/test/integration/project-recipes.test.ts` (a real build of a project with `.sous/recipes/`).
+
+### A recipe manifest drops a key it does not know with a warning, and takes `recommends` (sous-plugin-formats)
+
+- **Replaced** "should reject an unknown top-level key", "should reject an unknown key inside a variable definition", "should refuse an unknown key inside plugin" and "should refuse a purpose that does not exist" (`sous-plugin-formats/src/formats/recipe-manifest.spec.ts`) with "should drop an unknown top-level key with a warning", "should drop an unknown key inside a variable definition with a warning", "should drop an unknown key inside plugin with a warning" and "should drop a purpose that does not exist with a warning".
+  - **Before:** each unknown key failed the parse with "unknown key '...'. This is likely a typo".
+  - **Now:** the key is dropped from the result, and one warning naming the file, the key and its path is handed to the caller.
+  - **Why:** recipe manifests now accept keys they do not know, with a warning, so a manifest written for a newer sous still reads in an older one. Ruling by the user, choosing "manifests from now on accept keys they don't know, with a warning" (2026-12-03).
+- **New** in `recipe-manifest.spec.ts`: a real problem beside an unknown key, an unknown key in a content group, no warning callback, the `recommends` list (both entry forms, namespace refs, bad refs, a bad entry, a duplicate across forms, an unknown key in an object entry) and `recommendationsOf()`; in `index-file.spec.ts`, a version's `recommends`; in `parsers.spec.ts` and `manifests.spec.ts`, warnings from `formats.recipe-manifest` and `formats.manifests`.
+
+### A release settles and records `recommends` (sous-plugin-recipes, sous-plugin-authoring)
+
+- **Changed** "should keep the reading whose index publishes what it names" (`sous-plugin-recipes/src/part-b/published/settle.spec.ts`): the settled answer now also carries `namespace: "d"`.
+  - **Why:** a recommendation of a whole namespace is recorded in the index under the namespace's bare name, so settling says when the reading it kept named a namespace.
+- **Changed** `sous-plugin-authoring/test/support/standins.ts`: `testTools()` takes `recipeManifest`, the recipe manifest format both authoring and its `recipes.published` use.
+  - **Why:** the recipe manifests are read by `recipes.published` (`readSnapshot`), so a test that needs the real format (one that drops an unknown key with a warning) hands it to both.
+
+### Recommendations are offered by `subscription add` and `update` (sous-plugin-recipes)
+
+- **Changed** the plan fixtures in "the update plan outputs" and "the subscription update outputs" (`sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`): each plan now carries `recommendations: []`.
+  - **Why:** an update plan lists the recommendations still outstanding, so `RecipeUpdatePlan` has a `recommendations` field.
+- **New** `sous-plugin-recipes/src/part-a/recommendations.spec.ts`; "the recommendation outputs" in `outputs.spec.ts`; "recommendations on subscription.add and update" in `intents.spec.ts`; `displayReason()` and `recommendationListings()` in `catalog.spec.ts`; the `declinedRecommendations` key in `config-keys.spec.ts`; dropping `declinedRecommendations` from a recipe's layer in `config-layers.spec.ts`; "recommended recipes" in `sous/test/integration/subscription-update.test.ts`, with `buildFixtureRepo` (`sous/test/utils/fixture-repo.ts`) taking a recipe's `recommends`.

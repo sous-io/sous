@@ -122,7 +122,8 @@ major version; with one, it stays in that range. The plan shown before the quest
 both name the range recorded (`any version`, or `^1.2.0`).
 
 A few flags change how it runs: `--yes` answers yes to the subscribe confirmation and the trust
-question, `--answer <name>=<value>` answers a recipe's question ahead of time, `--dry-run` prints what
+question (but not to [recommendations](#recommended-recipes)), `--accept-recommendations` and
+`--decline-recommendations` answer every recommendation, `--answer <name>=<value>` answers a recipe's question ahead of time, `--dry-run` prints what
 would be installed without writing or downloading anything, and `--non-interactive` fails instead of
 asking, naming the flag that would have answered. `sous subscription add --help` lists every flag.
 
@@ -185,6 +186,50 @@ the new skills are on disk when it returns; `--no-build` defers that, and a fail
 like `workflow/qa-helper` above, is fetched and pinned but stays out of your output. Recipes under both
 lists have their questions asked. See
 [Dependencies](repositories.md#dependencies).
+
+### Recommended recipes
+
+A recipe may recommend other recipes: ones that make it work better but that it does not need. Sous asks
+about each one, showing the recipe author's reason, and subscribes to it only when you say yes. It asks:
+
+- when `sous subscription add` subscribes to a recipe that recommends others;
+- when `sous update` runs, for every recommendation not answered yet: one a newer version brings, and one an
+  earlier run left pending ([Moving to newer versions](#moving-to-newer-versions)).
+
+It never asks during `sous build`. The recommendations of a recipe you subscribe to, or that one of your
+recipes lists under `subscribes`, are offered; those of a recipe held only through `depends` are not. A recipe
+your project already subscribes to or holds is not offered. This
+shows the flow; the exact wording is the command's own:
+
+```text
+  'quality/code-review' recommends 'quality/test-coverage':
+    /review flags untested changes much more precisely when the coverage skill is present. Skip it
+    if your project has no test suite.
+? Subscribe to 'quality/test-coverage' too? (y/N)
+```
+
+What each answer does:
+
+- **Yes** makes the recommended recipe a subscription of your project's own, exactly as if you had run
+  `sous subscription add` with it: removing the recipe that recommended it later leaves it in place. Its own
+  recommendations are offered in turn.
+- **No** declines it. The ref is added to `declinedRecommendations` in `.sous/conf.d/510-subscriptions.jsonc`,
+  so sous does not ask about it again, whichever recipe recommends it.
+
+Two switches answer every recommendation ahead of time: `--accept-recommendations` subscribes to each one,
+and `--decline-recommendations` declines each one. `--yes` does neither, so a scripted run never subscribes
+to something you did not name. With `--yes` (or `--trust`), `--accept-recommendations` also trusts a
+repository a recommended recipe lives in that the project has not added. With `--accept-recommendations`, an
+`--answer` may also answer a question of a recipe it subscribes to; one that names nothing any subscribed
+recipe asks is reported as unused.
+
+Without a terminal and without either switch, sous neither accepts nor declines: each recommendation stays
+**pending**, the command finishes, and its output lists every pending one with the recipe that recommends it.
+Nothing is recorded for a pending recommendation; to take one, run `sous subscription add` with its ref.
+
+To change your mind about a declined one, run `sous subscription add` with its ref: that subscribes to it and
+removes it from `declinedRecommendations`. To be asked again instead, delete its entry from
+`declinedRecommendations` in `.sous/conf.d/510-subscriptions.jsonc` by hand.
 
 ## Choose where the files land
 
@@ -345,6 +390,11 @@ What it will and will not do:
   fails naming the flag. With nothing to update it says so and asks nothing.
 - A repository a newer version needs that the project does not trust goes through the usual trust
   question, and new questions the newer versions ask are asked the way subscribing asks them.
+- Every recommendation the project has not answered yet is offered, as subscribing offers it
+  ([Recommended recipes](#recommended-recipes)): one a newer version brings, and one an earlier run
+  left pending. A declined one is not. The plan lists them, marking the ones a new version brings.
+  `--yes` accepts the plan but not the recommendations; `--accept-recommendations` and
+  `--decline-recommendations` answer them.
 - A repository whose index cannot be fetched is skipped and named, and its pins stay put.
 - A linked repository's pins move too, and the plan notes that builds keep reading the checkout
   until it is unlinked.
@@ -579,6 +629,10 @@ An unanswered variable fails the same way, naming every environment variable tha
 So a pipeline or an agent needs three things and nothing else: `--yes` for the confirmations,
 `--accept-first` for an ambiguous one-word ref, and either `--answer` or those environment
 variables. The command's help prints under the error, on stderr, and the error itself on stdout.
+
+A [recommendation](#recommended-recipes) does not fail such a run. It is an offer, not something the command
+needs, so it stays pending and the output lists it. Pass `--accept-recommendations` or
+`--decline-recommendations` to answer every recommendation instead.
 
 ## Where to go next
 

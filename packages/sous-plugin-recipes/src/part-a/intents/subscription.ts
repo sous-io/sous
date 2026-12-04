@@ -21,6 +21,7 @@ import type {
     LockDiff,
     MissingRepo,
     RecipeRequest,
+    RecommendationOutcome,
     RecipeUpdateInput,
     RecipeUpdatePlan,
     ResolvedRecipe,
@@ -48,13 +49,16 @@ import {
     contributorLabel,
     managedContributor,
     managedEntries,
+    setRecommendationDeclined,
     setSubscriptionEnabled,
     SUBSCRIPTIONS_LAYER,
     trustedRepos,
     writeSubscriptionEntry,
 } from "../project.js";
 import { isShortNamed, planSubscriptionRemoval, subscriptionKeyFor, writeSubscriptionRemoval } from "../subscriptions.js";
-import { checkProvidedAnswers, holdAnswers } from "../provided-answers.js";
+import { answersInPlay, checkProvidedAnswers, holdAnswers } from "../provided-answers.js";
+import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
+import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
 import { lockDiffLines, type RanFollowUp } from "../outputs.js";
 import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
@@ -63,7 +67,22 @@ import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, re
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
 import { publishedOrRetired } from "../../part-b/support.js";
 import { subscriptionListOutputs } from "./catalog-outputs.js";
-import { acceptFirst, answer, answersFile, browsing, dryRun, inputSchema, latestFlag, noBuild, yes, yesFlag, yesFlagNoTrust } from "./schema.js";
+import {
+    acceptFirst,
+    acceptRecommendations,
+    answer,
+    answersFile,
+    browsing,
+    declineRecommendations,
+    dryRun,
+    inputSchema,
+    latestFlag,
+    noBuild,
+    recommendedBy,
+    yesFlag,
+    yesFlagNoTrust,
+    yesNotRecommendations,
+} from "./schema.js";
 import { builtInMoveNote, recipeUpdateOutputs, subscriptionAddOutputs, subscriptionRemoveOutputs, subscriptionToggleOutputs, subscriptionUpdateOutputs } from "./subscription-outputs.js";
 
 /** The most rounds of "resolve, trust what is missing, resolve again" one command runs. */
@@ -404,6 +423,8 @@ async function resolveClosure(
 
 /** `subscription.add`. */
 export async function addSubscription(input: SubscriptionAddInput, ctx: Context): Promise<SubscriptionAddResult> {
+    checkRecommendationFlags(input);
+
     const pending: PendingTrust = [];
     const written = await resolveWrittenRef(input, ctx, pending);
     const format = ctx.services.get("refs.format");
@@ -419,7 +440,8 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
 
     reportSubscriptionPlan(ctx.reporter, key, written.ref, moves, range);
 
-    if (input.dryRun !== true && input.yes !== true) {
+    // Accepting a recommendation answered the subscribe question already.
+    if (input.dryRun !== true && input.yes !== true && input.recommendedBy === undefined) {
         const proceed = await ctx.prompter.confirm({ message: `Subscribe to '${canonical}'?`, answeredBy: "--yes", default: true });
 
         if (!proceed) {
@@ -455,20 +477,30 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
         await requireDownloaded(current, closure.resolved, canonical);
     }
 
-    await checkProvidedAnswers(current, closure.resolved, input, input.dryRun !== true);
+    // An answer given while accepting recommendations may be meant for a recommended recipe, which
+    // is subscribed afterwards: those this subscription cannot use are left for it.
+    const tolerant = input.recommendedBy !== undefined || input.acceptRecommendations === true;
+    const answers = tolerant ? (await answersInPlay(current, closure.resolved, input, input.dryRun !== true)).flags : input;
 
-    const held = input.dryRun === true ? undefined : await holdAnswers(current, closure.resolved, input);
+    await checkProvidedAnswers(current, closure.resolved, answers, input.dryRun !== true);
+
+    const held = input.dryRun === true ? undefined : await holdAnswers(current, closure.resolved, answers);
 
     // A recipe requiring a plugin that is not installed is refused, unless it is installed now.
     const installed = await ensureRequiredPlugins(current, closure.resolved, input, input.ref.trim());
     const installFollowUp = installed === undefined ? [] : [installed];
 
+    const brought = new Set(closure.resolved.map((recipe) => recipe.key));
+
     if (input.dryRun === true) {
+        const offered = outstandingRecommendations(current, { lock: after, from: brought, subscriptions: [key] });
+
         return {
             ...result,
             diff: lockService.diff(before, after),
             followUps: [...installFollowUp, { intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }],
             questions: await planQuestions(current, closure.resolved),
+            recommendations: { ...NO_RECOMMENDATIONS, pending: offered },
         };
     }
 
@@ -489,6 +521,9 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
         });
     }
 
+    // Subscribing to a target declined earlier is changing one's mind: the decline goes.
+    await setRecommendationDeclined(current.services.get("confd.managed"), key, false);
+
     const diff = await writeLock(current, after);
 
     await held?.write();
@@ -500,7 +535,21 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
             ? { intent: "vars.ask", skipped: "no plugin provides vars.ask" }
             : { intent: "vars.ask", result: held.outputs.toPlain(), outputs: held.outputs as IntentOutputs<object> };
 
-    return { ...result, diff, followUps: [...installFollowUp, asked, await buildFollowUp(ctx, input)] };
+    // The recipes this subscription brought may recommend others: each is offered now, before the build.
+    const recommendations = await offerRecommendations(ctx, input, outstandingRecommendations(ctx, { lock: ctx.services.get("recipes.lock").read(), from: brought, subscriptions: [key] }));
+    const unusedAnswers = input.recommendedBy === undefined && input.acceptRecommendations === true ? (await answersInPlay(ctx, [], input, false)).left : [];
+
+    if (unusedAnswers.length > 0) {
+        ctx.reporter.warning(`Nothing subscribed defines a variable called ${unusedAnswers.map((name) => `'${name}'`).join(", ")}, so the answer given for it was not used.`);
+    }
+
+    return {
+        ...result,
+        diff,
+        followUps: [...installFollowUp, asked, await buildFollowUp(ctx, input)],
+        recommendations,
+        ...(unusedAnswers.length === 0 ? {} : { unusedAnswers }),
+    };
 }
 
 /**
@@ -782,6 +831,10 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
         );
     }
 
+    if (plan.recommendations.length > 0) {
+        reporter.list(plan.recommendations.map(recommendationPlanLine), { title: RECOMMENDATIONS_PLAN_TITLE }, LogLevel.Notice);
+    }
+
     if (plan.newVariables.length > 0 || plan.unreadable.length > 0) {
         const questions = plan.newVariables.map((variable) => `${variable.recipe} asks ${variable.definition.name}: answer it with --answer ${variable.definition.name}=<value>`);
 
@@ -832,8 +885,18 @@ function firstLine(text: string): string {
     return (text.split("\n")[0] ?? "").trim();
 }
 
+/**
+ * Offers every recommendation still outstanding once an update is written (or found nothing to
+ * update), so one left pending by an earlier run is offered again.
+ */
+async function offerAfterUpdate(ctx: Context, input: SubscriptionUpdateInput, lock: Lockfile): Promise<RecommendationOutcome> {
+    return offerRecommendations(ctx, input, outstandingRecommendations(ctx, { lock }));
+}
+
 /** `update` (`sous update`): plans with `recipe.plan-update`, asks once, trusts what a newer version needs, then writes the lockfile. */
 export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: Context): Promise<SubscriptionUpdateResult> {
+    checkRecommendationFlags(input);
+
     const planInput: RecipeUpdateInput = { ...(input.ref === undefined ? {} : { ref: input.ref }), ...(input.acceptFirst === undefined ? {} : { acceptFirst: input.acceptFirst }) };
     let plan = (await ctx.run("recipe.plan-update", planInput)).toPlain();
     const base = { trusted: [] as string[], dryRun: input.dryRun === true };
@@ -846,12 +909,31 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
 
     reportUpdatePlan(ctx.reporter, plan);
 
-    if (isEmptyUpdate(plan)) {
-        return { ...base, plan, applied: false, nothingToUpdate: true, followUps: [] };
-    }
+    const dryRunRecommendations = { ...NO_RECOMMENDATIONS, pending: plan.recommendations };
 
     if (input.dryRun === true) {
-        return { ...base, plan, applied: false, nothingToUpdate: false, followUps: [{ intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }] };
+        return {
+            ...base,
+            plan,
+            applied: false,
+            nothingToUpdate: isEmptyUpdate(plan),
+            followUps: isEmptyUpdate(plan) ? [] : [{ intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }],
+            recommendations: dryRunRecommendations,
+        };
+    }
+
+    // With nothing to update, a recommendation left pending earlier is still offered.
+    if (isEmptyUpdate(plan)) {
+        const recommendations = await offerAfterUpdate(ctx, input, plan.lockfile);
+
+        return {
+            ...base,
+            plan,
+            applied: false,
+            nothingToUpdate: true,
+            followUps: recommendations.accepted.length === 0 ? [] : [await buildFollowUp(ctx, input)],
+            recommendations,
+        };
     }
 
     if (input.yes !== true) {
@@ -885,6 +967,8 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
     ctx.configChanged();
     await rebuild(current);
 
+    // Offered before the questions, so an answer given up front for an accepted recipe finds it.
+    const recommendations = await offerAfterUpdate(current, input, plan.lockfile);
     const asking = sortBytewise(new Set(plan.newVariables.map((variable) => variable.recipe)));
 
     return {
@@ -893,6 +977,7 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
         applied: true,
         nothingToUpdate: false,
         followUps: [await askFollowUp(ctx, input, asking), await buildFollowUp(ctx, input)],
+        recommendations,
     };
 }
 
@@ -911,7 +996,10 @@ export function registerSubscriptionIntents(sous: Sous): void {
                 ref,
                 prerelease: { type: "boolean", description: "Let prerelease versions take part in range matching" },
                 alwaysPull: { type: "boolean", description: "Install a newer in-range version whenever one exists" },
-                yes,
+                yes: yesNotRecommendations,
+                acceptRecommendations,
+                declineRecommendations,
+                recommendedBy,
                 acceptFirst,
                 dryRun,
                 noBuild,
@@ -925,10 +1013,17 @@ export function registerSubscriptionIntents(sous: Sous): void {
         cli: {
             aliases: [["subscribe"]],
             positional: ["ref"],
-            flags: { yes: yesFlag },
-            examples: ["sous subscription add workflow/task-files", "sous subscription add workflow/task-files@^1.2.0 --yes --answer apiUrl=https://api.example.com"],
+            flags: { yes: yesFlag, recommendedBy: { hidden: true } },
+            examples: [
+                "sous subscription add workflow/task-files",
+                "sous subscription add workflow/task-files@^1.2.0 --yes --answer apiUrl=https://api.example.com",
+                "sous subscription add quality/code-review --yes --accept-recommendations",
+            ],
         },
-        agent: { usage: "Run with --dry-run first to see what it installs and asks; pass --yes and --answer to subscribe without prompts." },
+        agent: {
+            usage:
+                "Run with --dry-run first to see what it installs, asks and recommends; pass --yes and --answer to subscribe without prompts. --yes does not accept recommendations: pass --accept-recommendations or --decline-recommendations to answer them, or they stay pending and are listed.",
+        },
         handle: async (input, ctx) => subscriptionAddOutputs(ctx, await addSubscription(input, ctx)),
     });
 
@@ -981,7 +1076,17 @@ export function registerSubscriptionIntents(sous: Sous): void {
         requiresProject: true,
         summary: "Move this project's pinned recipe versions to the newest their ranges allow",
         input: inputSchema<SubscriptionUpdateInput>(
-            { ref: { type: "string", description: "Only this repository, namespace or recipe" }, yes, acceptFirst, dryRun, noBuild, answer, answersFile },
+            {
+                ref: { type: "string", description: "Only this repository, namespace or recipe" },
+                yes: yesNotRecommendations,
+                acceptRecommendations,
+                declineRecommendations,
+                acceptFirst,
+                dryRun,
+                noBuild,
+                answer,
+                answersFile,
+            },
         ),
         changesConfig: true,
         cli: {
@@ -991,9 +1096,12 @@ export function registerSubscriptionIntents(sous: Sous): void {
             ],
             positional: ["ref"],
             flags: { yes: yesFlag },
-            examples: ["sous update", "sous update --dry-run", "sous update workflow", "sous update workflow/task-files --yes"],
+            examples: ["sous update", "sous update --dry-run", "sous update workflow", "sous update workflow/task-files --yes", "sous update --yes --decline-recommendations"],
         },
-        agent: { usage: "Run with dryRun first to see the plan; pass yes and answer to update without prompts." },
+        agent: {
+            usage:
+                "Run with dryRun first to see the plan and the recommendations it would offer; pass yes and answer to update without prompts. yes does not accept recommendations: pass acceptRecommendations or declineRecommendations to answer them, or they stay pending and are listed.",
+        },
         handle: async (input, ctx) => subscriptionUpdateOutputs(ctx, await updateSubscriptions(input, ctx)),
     });
 

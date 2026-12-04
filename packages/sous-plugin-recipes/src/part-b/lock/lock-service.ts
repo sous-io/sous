@@ -13,7 +13,7 @@ import type { LockDiff, RecipesLock, RepoEntry, ResolvedRecipe, RestoreReport, R
 import { LOCKFILE_NAME } from "../constants.js";
 import { ensureInStore } from "../fetch/restore.js";
 import type { PartBRuntime } from "../runtime.js";
-import { messageOf, sortKeys, trustedWhileBuilding } from "../support.js";
+import { messageOf, sortKeys, subscribableRef, trustedWhileBuilding } from "../support.js";
 import { applyResolution, diffLockfiles, emptyLockfile, heldVersions, lockedClosure, lockedVersions, keysHeldBySubscription, removeHolder, restoredLabel, sortRecipes, type LockRepoInput } from "./lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "./reachable.js";
 import { projectRecipeKeys } from "../project/project-recipes.js";
@@ -319,15 +319,11 @@ export class LockService implements RecipesLock {
                 continue;
             }
 
-            const home = lockfile.repos[entry.repo]?.identity ?? entry.repo;
-            const replacements = (index.retired[key].replacements ?? []).map((replacement): RetiredReplacement => {
-                const identity = replacement.repo ?? home;
-                const added = replacement.repo === undefined ? entry.repo : byIdentity.get(identity);
-
-                return added === undefined
-                    ? { key: replacement.key, ref: replacement.declared, identity }
-                    : { key: replacement.key, ref: `${added}:${replacement.key}`, repo: added, identity };
-            });
+            const home = { name: entry.repo, identity: lockfile.repos[entry.repo]?.identity ?? entry.repo };
+            const replacements = (index.retired[key].replacements ?? []).map((replacement): RetiredReplacement => ({
+                key: replacement.key,
+                ...subscribableRef(replacement, home, byIdentity),
+            }));
             const subscription = direct.get(key);
 
             found.push({

@@ -9,7 +9,10 @@ change raises that number, so an older sous refuses a file it would otherwise mi
 
 ?> Both hand-written manifests are YAML or JSON, never JavaScript: `.yaml`, `.yml`, `.json` or `.jsonc`
 (both JSON forms allow comments and trailing commas). Two in one directory is an error, not a first-match
-win. Unknown keys are rejected except extension keys starting with `x-`, carried through untouched; [the one
+win. In the recipe manifest, a key sous does not know is skipped with a warning naming the key and the file,
+so a manifest written for a later sous still loads (a sous older than 1.2.0 refuses it instead); the
+repository manifest refuses one. Extension keys starting with `x-` are carried through untouched in both,
+with no warning; [the one
 sous reads](repositories-authoring.md#declare-the-variables-a-recipe-needs) is `x-intentional`. Every path
 in a manifest is checked: absolute paths, backslashes, `.` or `..` segments, empty segments and trailing
 slashes are refused.
@@ -98,6 +101,14 @@ version: 0.1.0
 depends:                            # 'subscribes' takes the same two spellings
   - workflow/qa-helper
   - github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0
+recommends:                         # offered to the subscriber, who decides
+  - quality/lint-rules
+  - ref: quality/test-coverage
+    reason: >-
+      /review flags untested changes much more precisely when the coverage skill is present. Skip it if
+      your project has no test suite.
+  - ref: github://sous-io/sous-recipes/workflow/task-files@^1.2
+    reason: Lets /review attach its findings to the current task file.
 contents:                           # what a subscriber actually receives
   - kind: skills
     include: [skills/**/*.md]       # 'exclude' is the optional counterpart
@@ -110,6 +121,7 @@ contents:                           # what a subscriber actually receives
 | `version` | to release | An exact semantic version; the manifest is the source of truth and the git tag follows it. `sous repo release` refuses a recipe that names none |
 | `description` | no | Copied into the index at release time; shown by `sous recipe list` and `sous repo search` |
 | `depends`, `subscribes` | no | Build dependencies and co-subscriptions; within either list, no entry may repeat |
+| `recommends` | no | Recipes or namespaces the subscriber is offered, and may decline; each entry is a ref, or `{ ref, reason }` with an optional `reason` shown when sous asks. Needs sous 1.2.0 or later; see [Recommendations](#recommendations) |
 | `contents`, `variables` | no | Contents default to an empty list, which is what a curated bundle publishes; a duplicated variable name, or two definitions claiming one `env`, is an error. Any value in `contents` may be an expression; see [Contents are config](#contents-are-config) |
 | `edits` | no | Changes to document files the recipe does not own; see [Edits](#edits) |
 | `submissions` | no | Whether this recipe takes proposed changes, winning over the repository's block; see [The submissions block](#the-submissions-block) |
@@ -254,9 +266,28 @@ proposes it if the contributor carries on. `sous repo release --check` fails a p
 because a pull request can be opened without `submit`, and the check is the one gate every change passes. A
 release itself is never restricted, so whatever publishes the recipe still releases it.
 
+### Recommendations
+
+`recommends` names recipes that work well beside this one but that it does not need. Unlike a `subscribes`
+entry, a recommendation lands nothing on its own: sous asks the subscriber about each one, showing its
+`reason`, and only a yes subscribes to it. What the subscriber sees is in
+[Recommended recipes](repositories-consuming.md#recommended-recipes).
+
+An entry is either a ref, written as a `subscribes` entry is ([Dependencies named by location](#dependencies-named-by-location)),
+or an object:
+
+| Field | Required | Notes |
+|-------|----------|-------|
+| `ref` | yes | The recommended recipe or namespace, in any form a `subscribes` entry accepts |
+| `reason` | no | Why the subscriber may want it, in plain sentences. Sous shows it when it asks, shortened when it is long and with control characters and terminal escape sequences removed; `sous repo release` warns about a long one or one holding such characters, and publishes it as written |
+
+The object form is spelled `ref:` because an entry may name a whole namespace as well as a recipe. No ref may
+repeat within the list. `sous repo release` warns about every recipe that uses `recommends`, because a sous
+older than 1.2.0 refuses a manifest holding it.
+
 ### Dependencies named by location
 
-`depends` and `subscribes` name their targets by where they live: `workflow/qa-helper` is a sibling in this
+`depends`, `subscribes` and `recommends` name their targets by where they live: `workflow/qa-helper` is a sibling in this
 same repository, and `github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0` is a recipe in
 another one. Every spelling in [Ref forms](#ref-forms) that names a namespace or a recipe is accepted here,
 except a `repo:` qualifier (one project's private name for a repository), a local path or `local://`
@@ -303,7 +334,7 @@ end of the project path with `/-/`, so it reads one way.
 | --- | --- |
 | The command line | every form; names in any case |
 | A config file's subscription keys | `namespace` or `namespace/recipe`, lowercase; the repository is recorded in the lockfile and a range in the entry's `range` field |
-| A recipe manifest's `depends` and `subscribes` | every form naming a namespace or a recipe, except `repo:` and a local location |
+| A recipe manifest's `depends`, `subscribes` and `recommends` | every form naming a namespace or a recipe, except `repo:` and a local location |
 | A key sous stores (the lockfile, the index, the store) | `namespace` or `namespace/recipe`, lowercase |
 | An include line, after its `~` | `namespace/recipe/path`, any part a glob, optionally starting with a `repo:` qualifier; see [Include syntax](configuration.md#include-syntax) |
 
@@ -372,6 +403,10 @@ fetches only this file; nothing more is downloaded until a project subscribes.
           "kind": "depends" } },
       "depends": [ "github://sous-io/sous-recipes/workflow/sub-agent-delegation@^1.0" ],
       "subscribes": [ "workflow" ],
+      "recommends": [
+        { "key": "quality/lint-rules", "range": "^0.3.0", "declared": "quality/lint-rules" },
+        { "key": "quality/test-coverage", "range": "^1.4.0", "declared": "quality/test-coverage",
+          "reason": "/review flags untested changes much more precisely when the coverage skill is present." } ],
       "variables": [ { "name": "qaNotesDir", "type": "path", "prompt": "Where should notes go?",
         "description": "The directory QA notes are written to.", "example": "docs/qa",
         "default": ".sous/qa-notes", "required": true, "secret": false, "scope": "shared" } ],
@@ -391,6 +426,7 @@ fetches only this file; nothing more is downloaded until a project subscribes.
 | `dependencies` | per version | The range each dependency may take, keyed `namespace/recipe`; see below |
 | `variables` | per version | The version's variable definitions, exactly as its manifest publishes them (see [Variable definitions](#variable-definitions)), with `required`, `secret` and `scope` filled in; `[]` when it asks nothing |
 | `depends`, `subscribes` | per version | The version's manifest lists, exactly as written; `[]` when empty |
+| `recommends` | per version | The version's recommendations, settled at release, in the manifest's order; `[]` when it has none, and absent on a version released before sous recorded recommendations. Each carries `key` (`namespace/recipe`, or `namespace` for a whole namespace), `range` (worked out as a dependency's is; absent for a namespace), `repo` (the identity of another repository; absent for this one), `declared` (the entry's ref exactly as written) and `reason` when the entry has one. Recommendations are not dependencies and never appear under `dependencies` |
 | `retired` | top level | Recipes the repository published and no longer lists, keyed `namespace/recipe`; absent when there are none. Each entry carries `path`, `description` and `versions` as a recipe under `recipes` does, plus `replacements`; see below |
 | `replacements` | per retired recipe | The recipes offered in its place, in order. Each carries `key` (`namespace/recipe`), `repo` (the identity of another repository; absent for this one) and `declared` (the entry exactly as `sous.repo.yaml` wrote it) |
 
@@ -428,7 +464,7 @@ that the list lacks, a recipe in the list the manifest does not declare, a recor
 declared one (for a sibling named with no range, not a `^<version>` range or `*`), an older entry's `version`
 outside its declared range, or another repository's entry with a different repository is an error naming the
 recipe, the version and each difference; restore the entry if the index was edited, or bump the version to publish
-different dependencies. A version rebuilt from its tag, when the index lost it, has its dependencies recorded
+different dependencies. Its recorded `recommends` is checked against the manifest the same way. A version rebuilt from its tag, when the index lost it, has its dependencies recorded
 from the repository as it stood at that tag, then frozen the same way. An entry written before sous
 recorded dependencies carries none, stays that way, and installs by resolving its manifest's ranges.
 
@@ -568,6 +604,8 @@ subscriptions:
   workflow/task-files:
     range: "^1.2.0"        # defaults to "*"; prerelease, enabled, alwaysPull, addedAt
     prerelease: false      # and addedBy work as they do above
+declinedRecommendations:   # recommendations this project said no to; sous does not offer them again
+  - quality/lint-rules
 store:                     # every value is a default you can change
   maxBytes: 1073741824     # one gigabyte; past it, 'sous repo gc' evicts unpinned entries
   freshnessSeconds: 300    # how long a fetched index stays fresh
@@ -588,6 +626,7 @@ projectRecipes:            # the project's own recipes; both values are the defa
 | `repos` | the short name refs use | Adding a repository IS trusting it, and removing the entry withdraws that trust. The name `project` is reserved for the project's own recipes and is an error here |
 | `subscriptions` | a ref key | A bare namespace (every recipe in it, including ones published later) or `namespace/recipe`. No repo qualifier and no range in the key |
 | `enabled: false` | either of the two above | The opt-out for the entries sous provides itself, the `sous-recipes` repository and the `core` subscription |
+| `declinedRecommendations` | a list | `string[]`, empty by default. Each entry is a recommended recipe or namespace the project declined, in canonical form (`namespace/recipe` or `namespace`); see [Recommended recipes](repositories-consuming.md#recommended-recipes) |
 | `store` | fixed fields | Plain numbers, all optional; the values sous ships are defaults, not assumptions |
 | `recipes` | content kind | What each kind does; see [recipes: what each content kind does](#recipes-what-each-content-kind-does) |
 | `recipes.handlers` | a list | Written by sous while the config is built: one `{ recipe, purpose, file, handler }` entry for each handler a subscribed recipe from a trusted repository, or one of the project's own recipes, lists; see [Handlers](handlers.md) |
@@ -632,7 +671,7 @@ are `.jsonc` so they can carry real comments, and each opens with a header sayin
 | Layer | Holds | Written by |
 |-------|-------|-----------|
 | `500-repos.jsonc` | `repos` | `sous repo add`, `sous repo remove` |
-| `510-subscriptions.jsonc` | `subscriptions` | `sous subscription add`, `remove`, `enable` and `disable` |
+| `510-subscriptions.jsonc` | `subscriptions`, `declinedRecommendations` | `sous subscription add`, `remove`, `enable` and `disable`; `sous subscription add` and `sous update` when a recommendation is declined |
 | `520-var-mappings.jsonc` | `varMappings` | `sous vars ask` |
 
 ```jsonc

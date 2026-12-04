@@ -1,11 +1,12 @@
 import { BufferedReporter, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, Table, TextBlock, VariableSet, type Context } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
 import { lockShowOutputs, storeGcOutputs } from "../../part-b/intents/lock-intents.js";
-import type { LockDiff, LockShowResult, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
+import type { LockDiff, LockShowResult, OutstandingRecommendation, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
 import { describeSize, finish, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
 import { namespaceListOutputs, recipeListOutputs, repoSearchOutputs, subscriptionListOutputs } from "./catalog-outputs.js";
 import { repoAddOutputs } from "./repo-outputs.js";
-import { subscriptionAddOutputs, subscriptionUpdateOutputs, updatePlanOutputs } from "./subscription-outputs.js";
+import { NO_RECOMMENDATIONS } from "../recommendation-offers.js";
+import { recommendationOutputs, subscriptionAddOutputs, subscriptionUpdateOutputs, updatePlanOutputs } from "./subscription-outputs.js";
 import { reportSubscriptionPlan } from "./subscription.js";
 
 /** A context outside any project, with a buffering reporter. */
@@ -278,6 +279,7 @@ describe("the update plan outputs", () => {
         switchedOff: ["workflow/b"],
         failed: [],
         cycles: [],
+        recommendations: [],
     } as unknown as RecipeUpdatePlan;
 
     /** Pin changes first, then repositories to trust, then notes about what the update left alone. */
@@ -338,6 +340,7 @@ describe("the subscription update outputs", () => {
             switchedOff: [],
             failed: [{ key: "acme/retired", reason: "No version of acme/retired is published." }],
             cycles: [],
+            recommendations: [],
         } as unknown as RecipeUpdatePlan;
         const text = subscriptionUpdateOutputs(fakeContext(), { plan, applied: true, nothingToUpdate: false, trusted: [], dryRun: false, followUps: [] })
             .toArray()
@@ -427,5 +430,128 @@ describe("the shared pieces", () => {
         expect(skipped).toMatchObject({ "not-answerable": warning });
         expect(skipped).not.toHaveProperty("answered");
         expect(skipped).not.toHaveProperty("answer-with");
+    });
+});
+
+describe("the recommendation outputs", () => {
+    const coverage: OutstandingRecommendation = {
+        target: "quality/coverage",
+        ref: "acme:quality/coverage",
+        recommendedBy: "quality/review",
+        reason: "Finds untested changes.",
+        repo: "acme",
+        identity: "github.com/acme/recipes",
+    };
+    const workflow: OutstandingRecommendation = { target: "workflow", ref: "acme:workflow", recommendedBy: "quality/review", repo: "acme", identity: "github.com/acme/recipes" };
+
+    /**
+     * A pending recommendation is listed with its recommender, its reason and the ref to subscribe
+     * with, then a note naming the switches that answer it; nothing claims it was recorded.
+     *
+     * recommendationOutputs({ pending: [quality/coverage] }, false)
+     * // -> "'quality/coverage', recommended by 'quality/review': Finds untested changes. Subscribe with 'sous subscription add acme:quality/coverage'."
+     */
+    it("should list a pending recommendation with its reason and the switches that answer it", () => {
+        const outputs = recommendationOutputs({ ...NO_RECOMMENDATIONS, pending: [coverage, workflow] }, false);
+        const list = outputs[0]?.result as ItemList;
+
+        expect(list.title).toBe("Recommendations left pending, because there was no terminal to ask in:");
+        expect(list.items).toEqual([
+            "'quality/coverage', recommended by 'quality/review': Finds untested changes. Subscribe with 'sous subscription add acme:quality/coverage'.",
+            "the whole namespace 'workflow', recommended by 'quality/review'. Subscribe with 'sous subscription add acme:workflow'.",
+        ]);
+        expect(outputs[1]?.result?.toText()).toContain("'--accept-recommendations'");
+        expect(outputs[1]?.result?.toText()).toContain("'--decline-recommendations'");
+    });
+
+    /** Accepted and declined ones are each listed under a title saying what happened and where a decline is recorded. */
+    it("should list accepted and declined recommendations", () => {
+        const outputs = recommendationOutputs({ ...NO_RECOMMENDATIONS, accepted: [coverage], declined: [workflow] }, false);
+
+        expect((outputs[0]?.result as ItemList).items).toEqual(["'quality/coverage', recommended by 'quality/review'"]);
+        expect((outputs[1]?.result as ItemList).title).toContain("'declinedRecommendations' in conf.d/510-subscriptions.jsonc");
+        expect((outputs[1]?.result as ItemList).items).toEqual(["the whole namespace 'workflow', recommended by 'quality/review'"]);
+    });
+
+    /** A dry run says what would be offered, not that anything was left pending. */
+    it("should say what a dry run would offer", () => {
+        const outputs = recommendationOutputs({ ...NO_RECOMMENDATIONS, pending: [coverage] }, true);
+
+        expect(outputs).toHaveLength(1);
+        expect((outputs[0]?.result as ItemList).title).toContain("Recommendations that would be offered.");
+    });
+
+    /** Nothing offered, nothing shown. */
+    it("should show nothing when nothing was offered", () => {
+        expect(recommendationOutputs(NO_RECOMMENDATIONS, false)).toEqual([]);
+        expect(recommendationOutputs(undefined, false)).toEqual([]);
+    });
+
+    /**
+     * An update plan lists every outstanding recommendation, saying which a new version brings.
+     *
+     * // -> "'quality/coverage', recommended by 'quality/review' in its new version: Finds untested changes."
+     */
+    it("should list an update plan's recommendations, marking the new ones", () => {
+        const plan = {
+            scope: { kind: "all" },
+            diff: unchanged,
+            lockfile: {},
+            missingRepos: [],
+            newVariables: [],
+            unreadable: [],
+            unreachable: [],
+            linked: [],
+            builtIn: [],
+            switchedOff: [],
+            failed: [],
+            cycles: [],
+            recommendations: [{ ...coverage, new: true }, workflow],
+        } as unknown as RecipeUpdatePlan;
+        const list = updatePlanOutputs(plan)[1]?.result as ItemList;
+
+        expect(list.items).toEqual([
+            "'quality/coverage', recommended by 'quality/review' in its new version: Finds untested changes.",
+            "the whole namespace 'workflow', recommended by 'quality/review'",
+        ]);
+    });
+
+    /** The subscription's outputs carry what happened to the recommendations it brought. */
+    it("should show a subscription's recommendations among its outputs", () => {
+        const resolved = [{ key: "quality/review", repo: "acme", version: "1.0.0", kind: "subscribes", requestedBy: ["project"] }] as unknown as SubscriptionAddResult["resolved"];
+        const result: SubscriptionAddResult = {
+            ref: "quality/review",
+            key: "quality/review",
+            resolved,
+            trusted: [],
+            unreadable: [],
+            cycles: [],
+            dryRun: false,
+            diff: unchanged,
+            followUps: [],
+            recommendations: { ...NO_RECOMMENDATIONS, pending: [coverage] },
+        };
+        const text = subscriptionAddOutputs(fakeContext(), result)
+            .toArray()
+            .map((output) => output.result?.toText() ?? output.summary ?? "")
+            .join("\n");
+
+        expect(text).toContain("Subscribe with 'sous subscription add acme:quality/coverage'.");
+    });
+
+    /** A search lists what each matched recipe recommends, with its reason. */
+    it("should list what a matched recipe recommends in a search", () => {
+        const match: SearchMatch = {
+            ref: { kind: "recipe" } as SearchMatch["ref"],
+            key: "quality/review",
+            kind: "recipe",
+            repo: "acme",
+            score: 100,
+            recommends: [{ key: "quality/coverage", reason: "Finds untested changes." }, { key: "workflow" }],
+        };
+        const list = repoSearchOutputs(fakeContext(), { text: "review" }, [match]).toArray()[2]?.result as ItemList;
+
+        expect(list.title).toBe("'quality/review' recommends:");
+        expect(list.items).toEqual(["quality/coverage: Finds untested changes.", "the whole namespace 'workflow'"]);
     });
 });

@@ -111,6 +111,21 @@ a recipe made mostly of `subscribes` entries. Because both lists are
 declarative YAML rather than code, sous can read the whole dependency closure before fetching any
 of it, which is what makes the trust decision answerable up front.
 
+A third list, `recommends`, names recipes that work well beside this one but that it does not need. A
+recommendation lands nothing by itself: sous asks the subscriber about each one, showing the author's
+reason, and a yes makes it one of the project's own subscriptions. A no is remembered in the project's
+config, so sous does not ask again. See [Recommended recipes](repositories-consuming.md#recommended-recipes).
+
+```yaml
+recommends:
+  - quality/lint-rules
+  - ref: quality/test-coverage
+    reason: >-
+      /review flags untested changes much more precisely when the coverage skill is present.
+```
+
+A recipe that uses `recommends` needs sous 1.2.0 or later.
+
 ### The lockfile
 
 `.sous/sous.lock.json` records the exact version, content hash and holder of everything the

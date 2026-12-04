@@ -1,4 +1,4 @@
-import { IntentOutputs, isSousErrorOfKind, scriptedPrompter, type BuiltConfig, type JsonObject } from "@sous-io/sous-plugin-api";
+import { IntentOutputs, isSousErrorOfKind, scriptedPrompter, type BuiltConfig, type JsonObject, type Prompter } from "@sous-io/sous-plugin-api";
 import type { IndexFile, Lockfile } from "@sous-io/sous-plugin-formats/types";
 import { describe, expect, it, vi } from "vitest";
 import { builtConfig, context, memoryLock, memoryManaged, serviceReader, shortRefs } from "../../../test/part-a/helpers.js";
@@ -1069,5 +1069,221 @@ describe("the update command's registration", () => {
         expect(intents.get("recipe.plan-update")?.internal).toBe(true);
         expect(intents.has("subscription.update")).toBe(false);
         expect(intents.has("recipe.update")).toBe(false);
+    });
+});
+
+describe("recommendations on subscription.add and update", () => {
+    /** The index `r`, whose workflow/task-files 1.1.0 recommends tools/helper (with a reason) and the whole quality namespace. */
+    function recommendingIndex(): IndexFile {
+        const file = index({ "workflow/task-files": ["1.0.0", "1.1.0"], "tools/helper": ["2.0.0"], "quality/coverage": ["1.0.0"] });
+
+        file.recipes["workflow/task-files"]!.versions["1.1.0"]!.recommends = [
+            { key: "tools/helper", declared: "tools/helper", range: "^2.0.0", reason: "Helps\u001b[1m a lot\u001b[0m." },
+            { key: "quality", declared: "quality" },
+        ];
+
+        return file;
+    }
+
+    /** A context for adding workflow/task-files, with the given prompter and recorded declines. */
+    function adding(options: { prompter?: Prompter; declined?: string[] } = {}) {
+        const managed: Record<string, JsonObject> = options.declined === undefined ? {} : { "510-subscriptions.jsonc": { declinedRecommendations: options.declined } };
+        const data = { repos: { r: { url: "https://github.com/acme/r" } }, subscriptions: {}, ...(options.declined === undefined ? {} : { declinedRecommendations: options.declined }) };
+        const built = setup({ indexes: { r: recommendingIndex() }, data, managed });
+        const ctx = context(built.config, { intents: ["build"], ...(options.prompter === undefined ? {} : { prompter: options.prompter }) });
+
+        return { ...built, ctx };
+    }
+
+    /** The subscription.add runs a context made, other than its build. */
+    const additions = (ctx: ReturnType<typeof context>) => ctx.run.mock.calls.filter(([intent]) => intent === "subscription.add").map(([, input]) => input);
+
+    /**
+     * In a terminal, each recommendation is asked about, default no, with its reason shown. A yes
+     * subscribes to it as the project's own subscription (without its own build); a no records it
+     * under `declinedRecommendations` in conf.d/510.
+     *
+     * // workflow/task-files recommends tools/helper and quality; answers: subscribe yes, helper yes, quality no
+     * // -> subscription.add { ref: "r:tools/helper", recommendedBy: "workflow/task-files", noBuild: true }; 510 declines "quality"
+     */
+    it("should ask about each recommendation and settle it by the answer", async () => {
+        const prompter = scriptedPrompter([true, false]);
+        const { ctx, managed } = adding({ prompter });
+        const result = await addSubscription({ ref: "workflow/task-files", yes: true }, ctx);
+
+        expect(prompter.asked).toEqual(["Subscribe to 'tools/helper' too?", "Subscribe to the whole namespace 'quality' too?"]);
+        expect(ctx.reporter.messages.map((entry) => JSON.stringify(entry.message)).join("\n")).toContain("Helps a lot.");
+        expect(additions(ctx)).toEqual([{ ref: "r:tools/helper", recommendedBy: "workflow/task-files", noBuild: true, yes: true }]);
+        expect((managed.files["510-subscriptions.jsonc"] as { declinedRecommendations?: string[] }).declinedRecommendations).toEqual(["quality"]);
+        expect(result.recommendations?.accepted.map((entry) => entry.target)).toEqual(["tools/helper"]);
+        expect(result.recommendations?.declined.map((entry) => entry.target)).toEqual(["quality"]);
+        expect(ctx.run).toHaveBeenLastCalledWith("build", {});
+    });
+
+    /**
+     * Without a terminal and without a switch, recommendations are neither accepted nor declined:
+     * they are returned as pending, nothing is recorded, and the command does not fail.
+     */
+    it("should leave recommendations pending without a terminal, even with --yes", async () => {
+        const { ctx, managed } = adding();
+        const result = await addSubscription({ ref: "workflow/task-files", yes: true }, ctx);
+
+        expect(result.recommendations?.pending.map((entry) => [entry.target, entry.ref, entry.reason])).toEqual([
+            ["tools/helper", "r:tools/helper", "Helps a lot."],
+            ["quality", "r:quality", undefined],
+        ]);
+        expect(additions(ctx)).toEqual([]);
+        expect((managed.files["510-subscriptions.jsonc"] as { declinedRecommendations?: string[] }).declinedRecommendations).toBeUndefined();
+    });
+
+    /** `--accept-recommendations` subscribes to each one, passing the switch on so their own recommendations are accepted too. */
+    it("should accept every recommendation with --accept-recommendations", async () => {
+        const { ctx } = adding();
+        const result = await addSubscription({ ref: "workflow/task-files", yes: true, acceptRecommendations: true }, ctx);
+
+        expect(additions(ctx)).toEqual([
+            { ref: "r:tools/helper", recommendedBy: "workflow/task-files", noBuild: true, yes: true, acceptRecommendations: true },
+            { ref: "r:quality", recommendedBy: "workflow/task-files", noBuild: true, yes: true, acceptRecommendations: true },
+        ]);
+        expect(result.recommendations?.accepted).toHaveLength(2);
+    });
+
+    /** `--decline-recommendations` records every one, and a target declined before is not offered again. */
+    it("should decline every recommendation with --decline-recommendations, and not offer a declined one again", async () => {
+        const first = adding();
+
+        await addSubscription({ ref: "workflow/task-files", yes: true, declineRecommendations: true }, first.ctx);
+
+        expect((first.managed.files["510-subscriptions.jsonc"] as { declinedRecommendations?: string[] }).declinedRecommendations).toEqual(["tools/helper", "quality"]);
+
+        const again = adding({ declined: ["tools/helper", "quality"] });
+        const result = await addSubscription({ ref: "workflow/task-files", yes: true }, again.ctx);
+
+        expect(result.recommendations).toEqual({ accepted: [], declined: [], pending: [], failed: [] });
+    });
+
+    /**
+     * With --accept-recommendations, an answer given up front for a recommended recipe's variable
+     * does not fail the subscription: it is left out of this subscription's questions and passed on
+     * to the subscription that accepts the recommendation.
+     *
+     * addSubscription({ ref: "workflow/task-files", acceptRecommendations: true, answer: ["apiUrl=https://x", "region=eu"] })
+     * // -> asks within workflow/task-files with apiUrl only; subscription.add of r:tools/helper gets both answers
+     */
+    it("should leave an answer for a recommended recipe to the subscription that accepts it", async () => {
+        const events: string[] = [];
+        const file = recommendingIndex();
+
+        file.recipes["workflow/task-files"]!.versions["1.1.0"]!.variables = index({ "workflow/task-files": ["1.1.0"] }, { "workflow/task-files@1.1.0": ["apiUrl"] }).recipes["workflow/task-files"]!.versions["1.1.0"]!.variables;
+
+        const preanswers = {
+            read: async (inputs: { answer?: string[] }) => (inputs.answer ?? []).map((entry) => ({ name: entry.split("=")[0]!, value: entry.split("=").slice(1).join("="), from: "--answer" })),
+            match: (answers: Array<{ name: string }>, variables: Array<{ definition: { name: string } }>) => {
+                for (const answer of answers) {
+                    if (!variables.some((variable) => variable.definition.name === answer.name)) {
+                        throw new Error(`nothing defines ${answer.name}`);
+                    }
+                }
+
+                return [];
+            },
+        };
+        const { config } = setup({ indexes: { r: file }, services: { ...askingStandIn(events), "recipe-answers.preanswers": preanswers } });
+        const ctx = context(config, { intents: ["build"] });
+
+        await addSubscription({ ref: "workflow/task-files", yes: true, acceptRecommendations: true, answer: ["apiUrl=https://x", "region=eu"] }, ctx);
+
+        expect(events[0]).toBe("ask workflow/task-files.apiUrl within workflow/task-files answer apiUrl=https://x");
+        expect(additions(ctx)[0]).toMatchObject({ ref: "r:tools/helper", answer: ["apiUrl=https://x", "region=eu"] });
+    });
+
+    /** Both switches together are refused before anything runs. */
+    it("should refuse both switches together", async () => {
+        const { ctx, managed } = adding();
+
+        await expect(addSubscription({ ref: "workflow/task-files", yes: true, acceptRecommendations: true, declineRecommendations: true }, ctx)).rejects.toThrow(
+            "'--accept-recommendations' and '--decline-recommendations' cannot be used together.",
+        );
+        expect(managed.files).toEqual({});
+    });
+
+    /** Subscribing to a target declined earlier removes it from `declinedRecommendations`. */
+    it("should clear a decline when the declined target is subscribed to", async () => {
+        const { ctx, managed } = adding({ declined: ["workflow/task-files", "quality"] });
+
+        await addSubscription({ ref: "workflow/task-files", yes: true }, ctx);
+
+        expect((managed.files["510-subscriptions.jsonc"] as { declinedRecommendations?: string[] }).declinedRecommendations).toEqual(["quality"]);
+    });
+
+    /**
+     * Accepting a recommendation answered the subscribe question, so the subscription it runs asks
+     * nothing more, even with no terminal and no --yes.
+     */
+    it("should not ask the subscribe question again for an accepted recommendation", async () => {
+        const { config, lock } = setup();
+        const result = await addSubscription({ ref: "workflow/task-files", recommendedBy: "quality/review", noBuild: true }, context(config));
+
+        expect(result.key).toBe("workflow/task-files");
+        expect(lock.current.recipes["workflow/task-files"]).toBeDefined();
+    });
+
+    /** A dry run lists what would be offered, and asks and writes nothing. */
+    it("should list what a dry run would offer", async () => {
+        const prompter = scriptedPrompter([]);
+        const { ctx, managed } = adding({ prompter });
+        const result = await addSubscription({ ref: "workflow/task-files", dryRun: true }, ctx);
+
+        expect(result.recommendations?.pending.map((entry) => entry.target)).toEqual(["tools/helper", "quality"]);
+        expect(prompter.asked).toEqual([]);
+        expect(managed.files).toEqual({});
+    });
+
+    /**
+     * `sous update` offers every recommendation still outstanding, even when nothing moves, so one
+     * left pending earlier is asked about again; an accepted one is then built.
+     */
+    it("should offer outstanding recommendations during an update with nothing to update", async () => {
+        const lockAt: Lockfile = {
+            formatVersion: 1,
+            repos: { r: { url: "https://github.com/acme/r", identity: "github.com/acme/r" } },
+            recipes: { "workflow/task-files": { repo: "r", version: "1.1.0", hash, requestedBy: ["project"], kind: "subscribes" } },
+        };
+        const data = { repos: { r: { url: "https://github.com/acme/r" } }, subscriptions: { "workflow/task-files": {} } };
+        const { config } = setup({ data, lock: lockAt, indexes: { r: recommendingIndex() } });
+        const prompter = scriptedPrompter([true, false]);
+        const ctx = context(config, { intents: ["build"], prompter });
+
+        ctx.run.mockImplementation(async (intent: string, input: unknown) =>
+            intent === "recipe.plan-update" ? IntentOutputs.of(await planUpdate(input as never, ctx)) : intent === "subscription.add" ? IntentOutputs.of({ recommendations: undefined }) : IntentOutputs.of({ ran: intent }),
+        );
+
+        const result = await updateSubscriptions({}, ctx);
+
+        expect(result.nothingToUpdate).toBe(true);
+        expect(result.plan.recommendations.map((entry) => [entry.target, entry.new === true])).toEqual([
+            ["tools/helper", false],
+            ["quality", false],
+        ]);
+        expect(prompter.asked).toEqual(["Subscribe to 'tools/helper' too?", "Subscribe to the whole namespace 'quality' too?"]);
+        expect(result.recommendations?.accepted.map((entry) => entry.target)).toEqual(["tools/helper"]);
+        expect(ctx.run).toHaveBeenLastCalledWith("build", {});
+    });
+
+    /** Both commands take the two switches; `--yes` says it leaves recommendations pending. */
+    it("should register the switches on subscription add and update", () => {
+        const intents = new Map<string, { input: { "~standard": { jsonSchema: { input: () => unknown } } }; cli?: { flags?: Record<string, unknown> } }>();
+
+        registerSubscriptionIntents({ intents: { add: (definition: { intent: string }) => intents.set(definition.intent, definition as never) } } as never);
+
+        for (const name of ["subscription.add", "update"]) {
+            const schema = JSON.stringify(intents.get(name)?.input["~standard"].jsonSchema.input());
+
+            expect(schema).toContain("acceptRecommendations");
+            expect(schema).toContain("declineRecommendations");
+            expect(schema).toContain("leave recommendations pending");
+        }
+
+        expect(intents.get("subscription.add")?.cli?.flags?.recommendedBy).toEqual({ hidden: true });
     });
 });

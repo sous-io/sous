@@ -118,7 +118,7 @@ describe("settleDependencyLocations()", () => {
    * it names: here project a/b/c publishes the namespace d, and project a/b
    * does not publish c/d.
    *
-   * settle(["gitlab://a/b/c/d"]) // -> gitlab.com/a/b/c, keys d/x and d/y
+   * settle(["gitlab://a/b/c/d"]) // -> gitlab.com/a/b/c, namespace d, keys d/x and d/y
    */
   it("should keep the reading whose index publishes what it names", async () => {
     const { settled, problems } = await settle(["gitlab://a/b/c/d"], {
@@ -129,7 +129,30 @@ describe("settleDependencyLocations()", () => {
     expect(settled.get("gitlab://a/b/c/d")).toEqual({
       identity: "gitlab.com/a/b/c",
       keys: ["d/x", "d/y"],
+      namespace: "d",
     });
+  });
+
+  /**
+   * A `recommends` entry is settled exactly as a dependency is, in either of
+   * its forms: a ref, or `{ ref, reason }`.
+   *
+   * recommends ["https://gitlab.com/a/b/-/tree/main/recipes/d/e@^1", { ref: "gitlab://e/f/g/h" }]
+   * // -> both settled; the first to the recipe d/e, the second to the namespace h
+   */
+  it("should settle recommends entries the way it settles dependencies", async () => {
+    const validation = validationWith([]);
+    validation.recipes[0]!.manifest.recommends = [
+      "https://gitlab.com/a/b/-/tree/main/recipes/d/e@^1",
+      { ref: "gitlab://e/f/g/h", reason: "Pairs well." },
+    ];
+    const { read } = serving({ "a/b": ["d/e"], "e/f": ["other/thing"], "e/f/g": ["h/x"] });
+
+    const { settled, problems } = await settleDependencyLocations(tools, validation, read);
+
+    expect(problems).toEqual([]);
+    expect(settled.get("https://gitlab.com/a/b/-/tree/main/recipes/d/e@^1")).toEqual({ identity: "gitlab.com/a/b", keys: ["d/e"], range: "^1" });
+    expect(settled.get("gitlab://e/f/g/h")).toEqual({ identity: "gitlab.com/e/f/g", keys: ["h/x"], namespace: "h" });
   });
 
   /**

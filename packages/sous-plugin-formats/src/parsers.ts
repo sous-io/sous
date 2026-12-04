@@ -8,7 +8,11 @@ import { checkFormat, parseFormat, stableJsonStringify } from "./formats/common.
 import { indexFileSchema } from "./formats/index-file.js";
 import { linksMapSchema, createEmptyLinksMap } from "./formats/links-map.js";
 import { createEmptyLockfile, lockfileSchema } from "./formats/lockfile.js";
-import { createRecipeManifestSchema, type DependencyRefChecker } from "./formats/recipe-manifest.js";
+import {
+  createRecipeManifestSchema,
+  RECIPE_MANIFEST_LABEL,
+  type DependencyRefChecker,
+} from "./formats/recipe-manifest.js";
 import { embeddedIndexOf, repoManifestSchema, stringifyRepoManifest } from "./formats/repo-manifest.js";
 import { namespaceManifestSchema } from "./formats/namespace-manifest.js";
 import { storeEntrySchema } from "./formats/store-entry.js";
@@ -33,17 +37,30 @@ import type {
   WritableFormatParser,
 } from "./types.js";
 
-/** Wraps a schema as a `FormatParser`; `T` is the contract type the schema's output is read as. */
-function readOnly<T>(label: string, schema: z.ZodType, fileName?: string): FormatParser<T> {
+/**
+ * Wraps a schema as a `FormatParser`; `T` is the contract type the schema's output is read as.
+ * `unknownKeys` says how a key outside the schema is treated (`ParseFormatOptions`).
+ */
+function readOnly<T>(
+  label: string,
+  schema: z.ZodType,
+  fileName?: string,
+  unknownKeys: "refuse" | "warn" = "refuse"
+): FormatParser<T> {
   return {
     label,
     ...(fileName === undefined ? {} : { fileName }),
-    parse: (value, sourceLabel) => parseFormat(schema, value, sourceLabel, label) as T,
+    parse: (value, sourceLabel, onWarning) =>
+      parseFormat(schema, value, sourceLabel, label, {
+        unknownKeys,
+        ...(onWarning === undefined ? {} : { onWarning }),
+      }) as T,
     check: (value, sourceLabel) => {
-      const result = checkFormat(schema, value);
-      return result.issues === undefined
+      const result = checkFormat(schema, value, { unknownKeys, sourceLabel, formatLabel: label });
+      if (result.issues !== undefined) return { issues: [`Invalid ${label} at ${sourceLabel}:`, ...result.issues] };
+      return result.warnings === undefined
         ? { value: result.value as T }
-        : { issues: [`Invalid ${label} at ${sourceLabel}:`, ...result.issues] };
+        : { value: result.value as T, warnings: result.warnings };
     },
   };
 }
@@ -110,9 +127,10 @@ export const variableDefinitionFormat = readOnly<VariableDefinition>(
 );
 
 /**
- * `formats.recipe-manifest`, with the given check for the refs in `depends` and `subscribes`
- * (`refs.resolver`'s manifest parse, when the plugin has it).
+ * `formats.recipe-manifest`, with the given check for the refs in `depends`, `subscribes` and
+ * `recommends` (`refs.resolver`'s manifest parse, when the plugin has it). A key the format does
+ * not know is dropped with a warning, never refused.
  */
 export function createRecipeManifestFormat(checkRef?: DependencyRefChecker): FormatParser<RecipeManifest> {
-  return readOnly<RecipeManifest>("recipe manifest", createRecipeManifestSchema(checkRef));
+  return readOnly<RecipeManifest>(RECIPE_MANIFEST_LABEL, createRecipeManifestSchema(checkRef), undefined, "warn");
 }

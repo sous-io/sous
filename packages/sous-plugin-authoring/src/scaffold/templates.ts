@@ -106,6 +106,14 @@ description: >-
 # subscribes:
 #   - workflow/task-files
 
+# Recommendations: recipes that work well beside this one but that it does not
+# need. Sous asks the subscriber about each one, showing its reason, and only a
+# yes subscribes to it. Needs sous 1.2.0 or later on every subscriber.
+# recommends:
+#   - quality/lint-rules
+#   - ref: quality/test-coverage
+#     reason: Lets this recipe flag untested changes.
+
 # The files this recipe contributes, grouped by what they are. Paths are
 # relative to this folder.
 contents:

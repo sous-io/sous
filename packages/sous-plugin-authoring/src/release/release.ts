@@ -191,7 +191,8 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
 
     // The manifests changed, so everything after this works from what the files now say.
     validation = await validateRepo(tools, rootDir);
-    reportProblems(tools, validation.problems);
+    // What the first check reported is not reported twice.
+    reportProblems(tools, validation.problems.filter((problem) => !scoping.some((seen) => seen.where === problem.where && seen.message === problem.message)));
     stopOnErrors(validation.problems);
 
     const publishing: Record<string, string> = {};

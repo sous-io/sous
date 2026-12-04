@@ -24,7 +24,7 @@ import type {
     VersionStatus,
 } from "../../types.js";
 import { BUILT_IN_ADDED_BY, USER_ADDED_BY } from "../defaults.js";
-import { blockOutput, describeRange, finish, noteOutput, questionPlanOutputs, sentence, tableOutput, underHeading } from "../outputs.js";
+import { blockOutput, describeRange, finish, listOutput, noteOutput, questionPlanOutputs, sentence, tableOutput, underHeading } from "../outputs.js";
 
 // --- Columns ----------------------------------------------------------------------------------------
 
@@ -61,6 +61,18 @@ const DEPENDENCY_COLUMNS: TableColumn[] = [
     { key: "repo", header: "Repository", overflow: "truncate", priority: "low", minWidth: 12 },
     { key: "kind", header: "Kind", overflow: "wrap", priority: "medium", minWidth: 16 },
 ];
+
+const RECOMMENDATION_COLUMNS: TableColumn[] = [
+    { key: "key", header: "Recommends", kind: "path", overflow: "truncate", minWidth: 12 },
+    { key: "reason", header: "Why", overflow: "wrap", flex: 1, minWidth: 16 },
+    { key: "range", header: "Range", overflow: "truncate", priority: "medium", minWidth: 5 },
+    { key: "repo", header: "Repository", overflow: "truncate", priority: "low", minWidth: 12 },
+];
+
+/** What a recommended entry is, for a table cell: a recipe as its key, a namespace said in words. */
+function recommendedCell(key: string): string {
+    return key.includes("/") || key.includes(":") ? key : `the whole namespace '${key}'`;
+}
 
 const INSTALLS_COLUMNS: TableColumn[] = [
     { key: "key", header: "Recipe", kind: "path", overflow: "truncate", minWidth: 12 },
@@ -471,6 +483,19 @@ export function recipeShowOutputs(ctx: Context, input: CatalogShowInput, detail:
                 empty: detail.manifestRead || detail.dependenciesRecorded ? "This recipe depends on nothing else." : "The repository's index records no dependencies for this version.",
             },
         ),
+        tableOutput(
+            RECOMMENDATION_COLUMNS,
+            detail.recommendations.map((entry) => ({
+                key: recommendedCell(entry.key),
+                reason: entry.reason ?? "no reason given",
+                range: entry.range ?? (entry.key.includes("/") ? "not recorded in the index" : "every version"),
+                repo: entry.repo ?? "this repository",
+            })),
+            {
+                tableTitle: "What it recommends, which a subscriber is offered and may decline",
+                empty: "This recipe recommends nothing else.",
+            },
+        ),
     ];
 
     if (detail.origin === "project") {
@@ -528,6 +553,17 @@ export function repoSearchOutputs(ctx: Context, input: RepoSearchInput, result: 
             },
         ),
     ];
+    const recommending = result.filter((match) => (match.recommends ?? []).length > 0);
+
+    for (const match of recommending) {
+        outputs.push(
+            listOutput(
+                match.recommends!.map((entry) => `${recommendedCell(entry.key)}${entry.reason === undefined ? "" : `: ${entry.reason}`}`),
+                { listTitle: `'${match.key}' recommends:` },
+            ),
+        );
+    }
+
     const limit = input.limit ?? 20;
 
     if (result.length > 0 && result.length >= limit) {

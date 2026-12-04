@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { possibleContentKinds } from "@sous-io/sous-plugin-formats";
+import { possibleContentKinds, RECOMMENDATION_REASON_MAX_LENGTH, recommendationsOf } from "@sous-io/sous-plugin-formats";
 import type { PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
 import type { RepoManifest } from "@sous-io/sous-plugin-formats/types";
 import type { ReleaseProblem } from "../types.js";
@@ -73,6 +73,15 @@ export const WELL_KNOWN_ENV_NAMES: readonly string[] = ["PATH", "HOME", "USER", 
 
 /** Prefixes treated the same way. `SOUS_VAR_` is exempt: every name sous derives starts with it. */
 export const WELL_KNOWN_ENV_PREFIXES: readonly string[] = ["AWS_", "SOUS_"];
+
+/** The first sous that reads a recipe manifest holding `recommends`; an older one refuses it. */
+export const RECOMMENDS_SINCE = "1.2.0";
+
+/**
+ * A character a terminal acts on rather than shows: the C0 controls except tab and line feed, DEL,
+ * and the C1 controls. An ANSI escape sequence starts with one (ESC, or CSI).
+ */
+const CONTROL_CHARACTER = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/;
 
 /** The extension key that silences the well-known name warning. */
 export const INTENTIONAL_EXTENSION_KEY = "x-intentional";
@@ -183,6 +192,7 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
 
     problems.push(...checkVariableEnvNames(tools, rootDir, recipes));
     problems.push(...checkContentKinds(tools, rootDir, recipes));
+    problems.push(...checkRecommendations(rootDir, recipes));
 
     return { rootDir: snapshot.rootDir, manifestPath, manifest, recipes, problems };
 }
@@ -280,6 +290,64 @@ export function relative(rootDir: string, target: string): string {
 /** A path with forward slashes, which is what git speaks. */
 export function toPosix(value: string): string {
     return value.split(path.sep).join("/");
+}
+
+/**
+ * What a recipe's `recommends` list asks of its subscribers: a sous that can read it, and reasons a
+ * terminal shows as written. Both are warnings; the release publishes the list as it is.
+ */
+export function checkRecommendations(rootDir: string, recipes: readonly ValidatedRecipe[]): ReleaseProblem[] {
+    const problems: ReleaseProblem[] = [];
+
+    for (const recipe of recipes) {
+        if (recipe.manifest.recommends === undefined) {
+            continue;
+        }
+
+        const where = `${relative(rootDir, recipe.manifestPath)} recommends`;
+
+        problems.push({
+            level: "warning",
+            recipe: recipe.key,
+            where,
+            message:
+                `'${recipe.key}' uses 'recommends', which only sous ${RECOMMENDS_SINCE} or later can read. A subscriber on an ` +
+                `older sous cannot read this recipe's manifest at all, so every subscriber needs sous ${RECOMMENDS_SINCE} or later.`,
+        });
+
+        recommendationsOf(recipe.manifest).forEach((entry, index) => {
+            if (entry.reason === undefined) {
+                return;
+            }
+
+            const at = `${where}[${index}] ('${entry.ref}')`;
+            const length = [...entry.reason].length;
+
+            if (length > RECOMMENDATION_REASON_MAX_LENGTH) {
+                problems.push({
+                    level: "warning",
+                    recipe: recipe.key,
+                    where: at,
+                    message:
+                        `the reason is ${length} characters long, and sous shows only the first ${RECOMMENDATION_REASON_MAX_LENGTH}. ` +
+                        `It is published as written; put the point in its first sentence, or shorten it.`,
+                });
+            }
+
+            if (CONTROL_CHARACTER.test(entry.reason)) {
+                problems.push({
+                    level: "warning",
+                    recipe: recipe.key,
+                    where: at,
+                    message:
+                        `the reason holds control characters or terminal escape sequences, which sous removes before showing it. ` +
+                        `It is published as written; remove them so subscribers see what you wrote.`,
+                });
+            }
+        });
+    }
+
+    return problems;
 }
 
 interface EnvClaim {

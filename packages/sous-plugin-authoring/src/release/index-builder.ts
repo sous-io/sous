@@ -13,21 +13,22 @@
  *    project whose lockfile pins one still restores on a fresh machine.
  *
  * Each new version also records the range each dependency may take (the declared range, or the same
- * major as a sibling named with no range), how each was declared, and the variables it publishes.
+ * major as a sibling named with no range), how each was declared, its recommendations (settled the
+ * same way, each with its reason, and never counted as dependencies) and the variables it publishes.
  * Those are frozen with the entry. The consuming project's lockfile is the only lock (ADR 0023).
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
-import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SnapshotRecipe, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
+import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexRecommendation, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
+import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SettledRecommendation, SnapshotRecipe, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
 import { describeError } from "../shared/problems.js";
 import { INDEX_FILE, toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
-import { tagFor } from "@sous-io/sous-plugin-formats";
+import { recommendationsOf, tagFor } from "@sous-io/sous-plugin-formats";
 import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import { groupTagsByKey, listRecipeTags } from "./tags.js";
 
@@ -187,6 +188,10 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                     problems.push(...checkRecordedDependencies(key, version, published.dependencies, declared));
                 }
 
+                if (sameFiles && published.recommends !== undefined) {
+                    problems.push(...checkRecordedRecommendations(key, version, published.recommends, tools.published.recommendations(validation, recipe, { publishing, ...(options.settled === undefined ? {} : { settled: options.settled }) })));
+                }
+
                 if (sameFiles) {
                     problems.push(...checkRecordedLists(key, version, published, recipe));
                 }
@@ -218,7 +223,7 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                     tag: tagName,
                     prerelease: semver.prerelease(version) !== null,
                     releasedAt: published?.releasedAt ?? now.toISOString(),
-                    ...tools.published.describeVersion(validation, recipe, { declared, publishing }),
+                    ...tools.published.describeVersion(validation, recipe, { declared, publishing, ...(options.settled === undefined ? {} : { settled: options.settled }) }),
                 };
             }
 
@@ -359,6 +364,59 @@ export function describeIndexDrift(existing: IndexFile | undefined, rebuilt: Ind
 
 // --- Dependencies ---------------------------------------------------------------------------
 
+// --- Recommendations ------------------------------------------------------------------------
+
+/**
+ * The settled recommendations of a published version must still match its manifest: the same
+ * entries, each reaching the same key in the same repository with the same range. A sibling written
+ * with no range was recorded as `^<its version then>`, so any such range is accepted for it. The
+ * reasons are compared with the lists, in `checkRecordedLists`.
+ */
+function checkRecordedRecommendations(key: string, version: string, recorded: readonly IndexRecommendation[], resolved: readonly SettledRecommendation[]): ReleaseProblem[] {
+    const differences: string[] = [];
+    const describe = (entry: IndexRecommendation): string =>
+        `'${entry.key}'${entry.range === undefined ? "" : ` at the range '${entry.range}'`}${entry.repo === undefined ? "" : ` from ${entry.repo}`}, through the entry '${entry.declared}'`;
+    const unmatched = [...recorded];
+
+    for (const fresh of resolved) {
+        const at = unmatched.findIndex((entry) => entry.declared === fresh.entry.declared && entry.key === fresh.entry.key);
+        const entry = at === -1 ? undefined : unmatched.splice(at, 1)[0];
+
+        if (entry === undefined) {
+            differences.push(`the manifest recommends ${describe(fresh.entry)}, and the index records nothing for it`);
+            continue;
+        }
+
+        const sameRange = fresh.siblingDefault ? entry.range !== undefined && isSiblingRange(entry.range) : entry.range === fresh.entry.range;
+
+        if (entry.repo !== fresh.entry.repo || !sameRange) {
+            differences.push(`the index records ${describe(entry)}, and the manifest recommends ${describe(fresh.entry)}`);
+        }
+    }
+
+    for (const entry of unmatched) {
+        differences.push(`the index records ${describe(entry)}, and the manifest does not recommend it`);
+    }
+
+    if (differences.length === 0) {
+        return [];
+    }
+
+    return [
+        {
+            level: "error",
+            recipe: key,
+            where: `${INDEX_FILE} recipes['${key}'].versions['${version}'].recommends`,
+            message:
+                `version ${version} of '${key}' is already published, and the recommendations the index records for it ` +
+                `disagree with what its manifest recommends:\n` +
+                differences.map((line) => `    - ${line}\n`).join("") +
+                `  A published version never changes. If the index was edited, restore the entry. To publish different ` +
+                `recommendations, bump the version in this manifest, or with 'sous repo release --bump patch'.`,
+        },
+    ];
+}
+
 /** The lists the index records for a published version must still equal its manifest's. */
 function checkRecordedLists(key: string, version: string, published: IndexVersion, recipe: ValidatedRecipe): ReleaseProblem[] {
     const differences: string[] = [];
@@ -374,6 +432,21 @@ function checkRecordedLists(key: string, version: string, published: IndexVersio
 
         if (JSON.stringify(recorded) !== JSON.stringify(declared)) {
             differences.push(`'${list}': the index records [${recorded.join(", ")}], and the manifest declares [${declared.join(", ")}]`);
+        }
+    }
+
+    if (published.recommends !== undefined) {
+        // Each entry as written, its reason included: a published reason never changes either.
+        const describe = (entry: { declared: string; reason?: string | undefined }): string =>
+            entry.reason === undefined ? `'${entry.declared}'` : `'${entry.declared}' (reason: ${JSON.stringify(entry.reason)})`;
+        // A browser URL settled to several recipes records one entry per recipe, under one entry as written.
+        const recorded = published.recommends
+            .map((entry) => ({ declared: entry.declared, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }))
+            .filter((entry, index, all) => index === 0 || JSON.stringify(entry) !== JSON.stringify(all[index - 1]));
+        const declared = recommendationsOf(recipe.manifest).map((entry) => ({ declared: entry.ref, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }));
+
+        if (JSON.stringify(recorded) !== JSON.stringify(declared)) {
+            differences.push(`'recommends': the index records [${recorded.map(describe).join(", ")}], and the manifest declares [${declared.map(describe).join(", ")}]`);
         }
     }
 

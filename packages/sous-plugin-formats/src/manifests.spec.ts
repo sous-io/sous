@@ -347,6 +347,24 @@ describe("createManifests() (formats.manifests)", () => {
     expect(found?.manifest.name).toBe("task-files");
   });
 
+  /**
+   * A recipe manifest holding a key this sous does not know is still read; the
+   * key is dropped and the found manifest carries a warning for the command
+   * layer to show. A manifest with nothing unknown carries no `warnings`.
+   */
+  it("should read a recipe manifest with an unknown key and carry its warning", async () => {
+    const file = write("w/sous.recipe.yaml", `${recipeYaml}futureKey: true
+`);
+    const found = await createManifests().readRecipe(path.dirname(file));
+
+    expect(found?.manifest).not.toHaveProperty("futureKey");
+    expect(found?.warnings).toHaveLength(1);
+    expect(found?.warnings?.[0]).toContain(`The recipe manifest at ${file} has the key 'futureKey'`);
+
+    const plain = write("p/sous.recipe.yaml", recipeYaml);
+    expect(await createManifests().readRecipe(path.dirname(plain))).not.toHaveProperty("warnings");
+  });
+
   /** A repo manifest is read the same way. */
   it("should read the repo manifest at a root", async () => {
     const file = write("repo/sous.repo.json", JSON.stringify({

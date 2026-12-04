@@ -15,7 +15,19 @@ export const dryRun: JsonSchema = { type: "boolean", description: "Show what wou
 
 export const noBuild: JsonSchema = { type: "boolean", description: "Change it without rebuilding the project afterwards" };
 
-export const yes: JsonSchema = { type: "boolean", description: "Answer yes to every question, trusting new repositories without asking" };
+export const yes: JsonSchema = { type: "boolean", description: "Answer yes to every confirmation, trusting new repositories without asking" };
+
+/** `--yes` on the commands that offer recommendations, which it does not accept. */
+export const yesNotRecommendations: JsonSchema = {
+    type: "boolean",
+    description: "Answer yes to every confirmation, trusting new repositories without asking, but leave recommendations pending",
+};
+
+export const acceptRecommendations: JsonSchema = { type: "boolean", description: "Subscribe to every recipe a subscribed recipe recommends, without asking" };
+
+export const declineRecommendations: JsonSchema = { type: "boolean", description: "Decline every recipe a subscribed recipe recommends, without asking, and remember each one" };
+
+export const recommendedBy: JsonSchema = { type: "string", description: "The recipe whose recommendation this subscription accepts; set by sous itself" };
 
 export const acceptFirst: JsonSchema = { type: "boolean", description: "When a ref matches several things, take the first one listed" };
 

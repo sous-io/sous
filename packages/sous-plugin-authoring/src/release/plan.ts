@@ -279,9 +279,9 @@ export function orderByDependencies(tools: AuthoringTools, releases: readonly Pl
 }
 
 /**
- * The sibling rule: everything a released recipe depends on here must exist once this run's tags
- * count. A sibling never tagged is an error; one tagged and changed since, outside the scope, is a
- * warning, since the release then depends on its last tag.
+ * The sibling rule: everything a released recipe depends on or recommends here must exist once this
+ * run's tags count. A sibling never tagged is an error; one tagged and changed since, outside the
+ * scope, is a warning, since the release then depends on (or recommends) its last tag.
  */
 function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releases: readonly PlannedRelease[], states: readonly RecipeState[]): ReleaseProblem[] {
     const problems: ReleaseProblem[] = [];
@@ -289,6 +289,8 @@ function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releas
     const byKey = new Map(states.map((state) => [state.key, state]));
 
     for (const release of releases) {
+        const dependencies = new Set(tools.published.dependencySiblingKeys(validation, release.key));
+
         for (const siblingKey of tools.published.siblingKeys(validation, release.key)) {
             if (releasing.has(siblingKey)) {
                 continue;
@@ -296,6 +298,8 @@ function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releas
 
             const sibling = byKey.get(siblingKey);
             const where = relativeTo(validation.rootDir, release.manifestPath);
+            const dependency = dependencies.has(siblingKey);
+            const names = dependency ? "depends on" : "recommends";
 
             if (sibling === undefined) {
                 problems.push({
@@ -303,8 +307,8 @@ function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releas
                     recipe: release.key,
                     where,
                     message:
-                        `it depends on '${siblingKey}', which this repository does not publish. A dependency written ` +
-                        `without a location names a recipe in this same repository.`,
+                        `it ${names} '${siblingKey}', which this repository does not publish. A ${dependency ? "dependency" : "recommendation"} ` +
+                        `written without a location names a recipe in this same repository.`,
                 });
             } else if (sibling.lastTagged === undefined) {
                 problems.push({
@@ -312,7 +316,7 @@ function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releas
                     recipe: release.key,
                     where,
                     message:
-                        `it depends on '${siblingKey}', which has never been published: this repository carries no tag ` +
+                        `it ${names} '${siblingKey}', which has never been published: this repository carries no tag ` +
                         `for it. Release it first, which cuts the tag '${tagOfKey(siblingKey, sibling.version)}'.`,
                 });
             } else if (sibling.changed) {
@@ -322,7 +326,7 @@ function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releas
                     where,
                     message:
                         `'${siblingKey}' has changes since '${sibling.lastTag}' that are outside this release's scope; ` +
-                        `'${release.tag}' will depend on '${sibling.lastTag}'.`,
+                        `'${release.tag}' will ${dependency ? "depend on" : "recommend"} '${sibling.lastTag}'.`,
                 });
             }
         }

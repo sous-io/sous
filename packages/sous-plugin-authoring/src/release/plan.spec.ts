@@ -286,6 +286,73 @@ describe("buildReleasePlan()", () => {
   });
 });
 
+describe("buildReleasePlan() and recommendations", () => {
+  /** Writes recipe one's manifest recommending the given entries, as written in YAML. */
+  function writeRecommending(lines: string): void {
+    writeFile(
+      repo,
+      "recipes/core/one/sous.recipe.yaml",
+      "formatVersion: 1\nnamespace: core\nname: one\nversion: 1.0.0\n" +
+        `description: The one recipe.\nrecommends:\n${lines}`
+    );
+  }
+
+  /**
+   * A recommended sibling is tagged before the recipe recommending it, so a
+   * subscriber who accepts the recommendation finds it published. The object
+   * form counts the same as a bare ref.
+   *
+   * one recommends [{ ref: core/two, reason }], both changed // -> two, then one
+   */
+  it("should order a recommended sibling first", async () => {
+    writeRecommending("  - ref: core/two\n    reason: Pairs well.\n");
+    writeFile(repo, "recipes/core/two/skills/two.md", "edited\n");
+    commitAll(repo, "recommend two, and edit it");
+
+    const result = await plan();
+
+    expect(result.releases.map((entry) => entry.key)).toEqual(["core/two", "core/one"]);
+  });
+
+  /**
+   * A recommended sibling that was never published is an error, as a
+   * dependency on one is, and the message says it is a recommendation.
+   *
+   * one recommends [core/three], three never tagged and out of scope // -> error
+   */
+  it("should refuse a recommendation of a sibling that was never published", async () => {
+    writeRepoManifest(["recipes/core/one", "recipes/core/two", "recipes/core/three"]);
+    writeRecipe("three", "1.0.0");
+    writeRecommending("  - core/three\n");
+    commitAll(repo, "add an unpublished sibling and recommend it");
+
+    const result = await plan({ scope: releaseScope([], ["core/one"]) });
+
+    expect(errorsIn(result.problems)[0]!.message).toBe(
+      "it recommends 'core/three', which has never been published: this repository carries no tag for it. " +
+        "Release it first, which cuts the tag 'core/three@1.0.0'."
+    );
+  });
+
+  /**
+   * A changed sibling outside the scope is a warning that says the release
+   * will recommend the sibling's last tag.
+   */
+  it("should warn about a changed recommended sibling outside the scope", async () => {
+    writeRecommending("  - core/two\n");
+    writeFile(repo, "recipes/core/two/skills/two.md", "edited\n");
+    commitAll(repo, "recommend two, and edit it");
+
+    const result = await plan({ scope: releaseScope([], ["core/one"]) });
+
+    expect(errorsIn(result.problems)).toEqual([]);
+    expect(warningsIn(result.problems)[0]!.message).toBe(
+      "'core/two' has changes since 'core/two@2.0.0' that are outside this release's " +
+        "scope; 'core/one@1.0.1' will recommend 'core/two@2.0.0'."
+    );
+  });
+});
+
 describe("releaseScope() and describeScope()", () => {
   /** An empty scope is the whole repository, and says so. */
   it("should describe an empty scope as the whole repository", async () => {

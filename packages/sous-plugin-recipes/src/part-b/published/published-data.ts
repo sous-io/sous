@@ -17,12 +17,21 @@ import type {
     RecipesPublished,
     RepoSnapshot,
     SettledDependency,
+    SettledRecommendation,
     SettleReplacementsInput,
     SettleResult,
     TreeReader,
     VersionDescription,
 } from "../../types.js";
-import { declaredDependencies, describeVersion, settleReplacements, siblingKeysOf, siblingState } from "./describe.js";
+import {
+    declaredDependencies,
+    dependencySiblingKeysOf,
+    describeVersion,
+    resolveRecommendations,
+    settleReplacements,
+    siblingKeysOf,
+    siblingState,
+} from "./describe.js";
 import { needsSettling, readIndexThroughHost, settleDependencyLocations } from "./settle.js";
 import { readRepoSnapshot } from "./snapshot.js";
 import type { PublishedTools } from "./tools.js";
@@ -51,11 +60,21 @@ export class PublishedData implements RecipesPublished {
     describeVersion(repo: PublishedRepo, recipe: PublishedRecipe, options: DescribeVersionOptions = {}): VersionDescription {
         const declared = options.declared ?? declaredDependencies(this.tools, recipe, repo, options.settled);
 
-        return describeVersion(recipe, declared, siblingState(repo, options.publishing));
+        const siblings = siblingState(repo, options.publishing);
+
+        return describeVersion(recipe, declared, siblings, resolveRecommendations(this.tools, recipe, siblings, options.settled));
+    }
+
+    recommendations(repo: PublishedRepo, recipe: PublishedRecipe, options: DescribeVersionOptions = {}): SettledRecommendation[] {
+        return resolveRecommendations(this.tools, recipe, siblingState(repo, options.publishing), options.settled);
     }
 
     siblingKeys(repo: PublishedRepo, key: string): string[] {
         return siblingKeysOf(this.tools, repo, key);
+    }
+
+    dependencySiblingKeys(repo: PublishedRepo, key: string): string[] {
+        return dependencySiblingKeysOf(this.tools, repo, key);
     }
 
     settleReplacements(input: SettleReplacementsInput): { replacements: IndexReplacement[]; problems: PublishedProblem[] } {

@@ -35,6 +35,7 @@ export const RECIPE_CONFIG_ALLOWED_RECIPES_KEYS = ["skills"] as const;
 const REFUSAL_REASONS: Record<string, string> = {
     repos: "only you decide which repositories this project trusts, so a recipe may not add one",
     subscriptions: "only you decide what this project subscribes to, so a recipe may not subscribe on your behalf",
+    declinedRecommendations: "only you decide which recommendations this project declines, so a recipe may not decline one for you",
     tools: "a tool entry names a program sous launches, so a recipe may not add one or change one",
     plugins: "plugins run code, and a recipe ships its plugin through its manifest instead",
     _env: "an _env mapping decides which environment variables reach the build",

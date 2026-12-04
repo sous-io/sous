@@ -27,7 +27,7 @@ import type {
     SearchMatch,
     CachedIndex,
 } from "../../types.js";
-import { latestVersion, publishedNamespaceRef, publishedRecipeRef, splitRecipeKey } from "../catalog.js";
+import { latestVersion, publishedNamespaceRef, publishedRecipeRef, recommendationListings, splitRecipeKey } from "../catalog.js";
 import { identityOf, loadCatalog, readUpstream } from "../catalog-context.js";
 import { isBuiltInEntry, USER_ADDED_BY } from "../defaults.js";
 import { buildFollowUp } from "../followups.js";
@@ -545,6 +545,7 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
 
             const pinned = lock.recipes[key]?.repo === repo.name ? lock.recipes[key]!.version : undefined;
             const version = latestVersion(recipe.versions);
+            const recommends = recommendationListings(version === undefined ? undefined : recipe.versions[version]?.recommends, undefined);
 
             if (score > 0) {
                 matches.push({
@@ -557,6 +558,7 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
                     versions: sortVersions(Object.keys(recipe.versions)),
                     ...(version === undefined ? {} : { latest: version }),
                     ...(pinned === undefined ? {} : { installed: pinned }),
+                    ...(recommends.length === 0 ? {} : { recommends }),
                 });
             }
 

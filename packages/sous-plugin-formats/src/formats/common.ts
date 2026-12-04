@@ -171,6 +171,12 @@ export const recipeKeySchema = z
   );
 
 /**
+ * The most characters of a recommendation's `reason` sous shows. `sous repo release` warns about a
+ * longer one and publishes it as written; display code shortens it to this length.
+ */
+export const RECOMMENDATION_REASON_MAX_LENGTH = 280;
+
+/**
  * The two ways one recipe can bring in another, named after the manifest lists
  * that declare them: `subscribes` is a co-subscription, whose files land in the
  * project and whose questions are asked; `depends` is a build dependency, a
@@ -340,9 +346,10 @@ function stripExtensionKeys(value: unknown): unknown {
 /**
  * Builds a strict object schema for a HAND-WRITTEN format: unknown keys are
  * rejected so typos surface immediately, except keys in the reserved `x-`
- * extension namespace, which are accepted and ignored. Machine-written formats
- * use `z.strictObject` or `forwardCompatibleObject` instead; nothing writes
- * extension keys into them.
+ * extension namespace, which are accepted and ignored. A format read with
+ * `parseFormat`'s `unknownKeys: "warn"` (the recipe manifest) drops an unknown
+ * key with a warning instead. Machine-written formats use `z.strictObject` or
+ * `forwardCompatibleObject` instead; nothing writes extension keys into them.
  */
 export function extensibleObject<Shape extends z.ZodRawShape>(shape: Shape) {
   return z.preprocess(stripExtensionKeys, z.strictObject(shape));
@@ -397,6 +404,21 @@ export function formatIssuePath(parts: ReadonlyArray<PropertyKey>): string {
 }
 
 /**
+ * How a format treats a key it does not know (one outside its schema and outside the `x-`
+ * extension namespace).
+ *
+ * - `refuse` (the default): the key is an error, reported as a likely typo.
+ * - `warn`: the key is dropped from the result and each one is reported through `onWarning`,
+ *   so a manifest written for a newer sous still reads here. Every other problem is still an
+ *   error.
+ */
+export interface ParseFormatOptions {
+  unknownKeys?: "refuse" | "warn";
+  /** Receives one plain-language warning per unknown key dropped in `warn` mode. */
+  onWarning?: (message: string) => void;
+}
+
+/**
  * Validates a value against a format schema, returning it typed. Throws a
  * ConfigError (never a raw ZodError) naming the format, the file it came from
  * and the path of every bad field.
@@ -405,14 +427,16 @@ export function formatIssuePath(parts: ReadonlyArray<PropertyKey>): string {
  * @param value - The already-parsed file contents.
  * @param sourceLabel - The file path (or other label) named in error messages.
  * @param formatLabel - Plain-language name of the format, such as "recipe manifest".
+ * @param options - How unknown keys are treated; see `ParseFormatOptions`.
  */
 export function parseFormat<Schema extends z.ZodType>(
   schema: Schema,
   value: unknown,
   sourceLabel: string,
-  formatLabel: string
+  formatLabel: string,
+  options: ParseFormatOptions = {}
 ): z.output<Schema> {
-  const result = schema.safeParse(value);
+  const result = safeParseWith(schema, value, sourceLabel, formatLabel, options);
   if (result.success) return result.data;
 
   throw new ConfigError(
@@ -422,15 +446,115 @@ export function parseFormat<Schema extends z.ZodType>(
 
 /**
  * Checks a value against a schema, returning the readable problems instead of
- * throwing.
+ * throwing. In `warn` mode a successful result also carries the warnings.
  */
 export function checkFormat<Schema extends z.ZodType>(
   schema: Schema,
-  value: unknown
-): { value: z.output<Schema>; issues?: undefined } | { value?: undefined; issues: string[] } {
-  const result = schema.safeParse(value);
-  if (result.success) return { value: result.data };
-  return { issues: describeIssues(result.error) };
+  value: unknown,
+  options: { unknownKeys?: "refuse" | "warn"; sourceLabel?: string; formatLabel?: string } = {}
+):
+  | { value: z.output<Schema>; issues?: undefined; warnings?: string[] }
+  | { value?: undefined; issues: string[]; warnings?: undefined } {
+  const warnings: string[] = [];
+  const result = safeParseWith(schema, value, options.sourceLabel ?? "(input)", options.formatLabel ?? "file", {
+    unknownKeys: options.unknownKeys ?? "refuse",
+    onWarning: (message) => warnings.push(message),
+  });
+  if (!result.success) return { issues: describeIssues(result.error) };
+  return warnings.length > 0 ? { value: result.data, warnings } : { value: result.data };
+}
+
+/** Runs the schema; in `warn` mode, drops each unknown key and runs it again. */
+function safeParseWith<Schema extends z.ZodType>(
+  schema: Schema,
+  value: unknown,
+  sourceLabel: string,
+  formatLabel: string,
+  options: ParseFormatOptions
+): z.ZodSafeParseResult<z.output<Schema>> {
+  let current = value;
+  let copied = false;
+
+  // Each pass drops the unknown keys zod reported; a key inside an object zod
+  // only reaches once an outer problem is gone shows up on a later pass. A
+  // value is finite, so the passes end; the cap only guards against a schema
+  // that reports a key it then keeps reporting.
+  for (let pass = 0; pass < 32; pass++) {
+    const result = schema.safeParse(current);
+    if (result.success || options.unknownKeys !== "warn") return result;
+
+    const unknown = unknownKeysIn(result.error.issues, []);
+    if (unknown.length === 0) return result;
+
+    if (!copied) {
+      current = structuredClone(current);
+      copied = true;
+    }
+
+    for (const found of unknown) {
+      const holder = valueAt(current, found.path);
+      if (!isPlainObject(holder)) return result;
+      for (const key of found.keys) {
+        delete holder[key];
+        options.onWarning?.(unknownKeyWarning(formatLabel, sourceLabel, found.path, key));
+      }
+    }
+  }
+
+  /* c8 ignore next: the passes end once no unknown key is left */
+  return schema.safeParse(current);
+}
+
+/** Where an unknown key sits, and the keys found there. */
+interface UnknownKeys {
+  path: PropertyKey[];
+  keys: string[];
+}
+
+/**
+ * Every unknown key zod reported, with its full path. Inside a union, only a
+ * branch whose every problem is an unknown key counts, so the value is read as
+ * that branch.
+ */
+function unknownKeysIn(issues: readonly z.core.$ZodIssue[], prefix: PropertyKey[]): UnknownKeys[] {
+  const found: UnknownKeys[] = [];
+  for (const issue of issues) {
+    const path = [...prefix, ...issue.path];
+    if (issue.code === "unrecognized_keys") {
+      found.push({ path, keys: issue.keys });
+    } else if (issue.code === "invalid_union") {
+      for (const branch of issue.errors) {
+        if (!branch.every((inner) => inner.code === "unrecognized_keys" || inner.code === "invalid_union")) continue;
+        const inBranch = unknownKeysIn(branch, path);
+        if (inBranch.length > 0) {
+          found.push(...inBranch);
+          break;
+        }
+      }
+    }
+  }
+  return found;
+}
+
+/** The value at a path inside a parsed file, or `undefined`. */
+function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
+  let current = value;
+  for (const part of path) {
+    if (typeof current !== "object" || current === null) return undefined;
+    current = (current as Record<PropertyKey, unknown>)[part];
+  }
+  return current;
+}
+
+/** The warning for one unknown key dropped in `warn` mode. */
+function unknownKeyWarning(formatLabel: string, sourceLabel: string, path: PropertyKey[], key: string): string {
+  const where = formatIssuePath(path);
+  const location = where.length > 0 ? `under '${where}'` : "at the top level";
+  return (
+    `The ${formatLabel} at ${sourceLabel} has the key '${key}' ${location}, which this version ` +
+    `of sous does not know, so it was ignored. Check its spelling, or update sous if the key ` +
+    `is newer than this version.`
+  );
 }
 
 /** One readable line per problem zod found. */
