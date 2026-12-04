@@ -41,7 +41,8 @@ export interface MigrationChoice {
 
 /**
  * A question a migration asks before it runs. Every question can be answered without a terminal
- * (law L4): `--answer <id>=<value>`, or `--yes`, which takes its default.
+ * (law L4): `--answer <id>=<value>`, or `--yes`, which takes its default. A question without a
+ * default is one `--yes` cannot answer: the person, the config or `--answer` must.
  */
 export interface MigrationQuestion {
     /** Names it on the command line: `--answer <id>=<value>`. Unique across every migration. */
@@ -50,8 +51,8 @@ export interface MigrationQuestion {
     message: string;
     /** The options. Without any, it is a yes-or-no question answered `yes` or `no`. */
     choices?: readonly MigrationChoice[];
-    /** The answer `--yes` takes: a choice's value, or `yes` or `no`. */
-    default: string;
+    /** The answer `--yes` takes: a choice's value, or `yes` or `no`. Without one, `--yes` cannot answer it. */
+    default?: string;
     /**
      * The answer the project's config already gives, if any. A question answered this way is not
      * asked: the project has already made the choice. `earlier` holds the answers to the same
@@ -102,7 +103,7 @@ export interface MigrationEntity extends Required<Pick<MigrationDefinition, "ver
     up: MigrationDefinition["up"];
 }
 
-/** Reading which migrations are pending, for the notice, `sous doctor` and `sous init`. */
+/** Reading which migrations are pending, for the run before every command, `sous doctor` and `sous init`. */
 export interface MigrationsService {
     /** Every migration, in the order they run: lowest version first, then by `order`, then as added. */
     all(): MigrationEntity[];
@@ -128,6 +129,11 @@ export interface MigrationsRunInput {
     answer?: string[];
     /** List what would run, and with which answers; change nothing. */
     dryRun?: boolean;
+    /**
+     * Skip a migration that fails or asks a question nobody can answer, run the rest, and record
+     * the project as migrated past it, so a skipped migration never runs again.
+     */
+    skipFailedMigrations?: boolean;
 }
 
 /** How one question was, or would be, answered. */
@@ -138,14 +144,15 @@ export interface PlannedAnswer {
     readonly source: "config" | "answer" | "asked" | "default";
 }
 
-/** A question that could not be answered: no terminal, no `--yes`, no `--answer`. */
+/** A question that could not be answered: no terminal, no `--answer`, and no `--yes` or no default for it to take. */
 export interface UnansweredQuestion {
     readonly migration: string;
     readonly question: string;
     readonly message: string;
     /** The values `--answer` accepts for it. */
     readonly values: readonly string[];
-    readonly default: string;
+    /** The answer `--yes` takes; `undefined` when the question has none. */
+    readonly default: string | undefined;
 }
 
 /** One migration, as `migrations.run` reports it. */
@@ -154,7 +161,8 @@ export interface MigrationReport {
     readonly version: string;
     readonly description: string;
     readonly answers: readonly PlannedAnswer[];
-    readonly result: "ran" | "would-run" | "waiting" | "failed" | "not-run";
+    /** `skipped`: under `skipFailedMigrations`, it failed or could not be answered, and will not run again. */
+    readonly result: "ran" | "would-run" | "waiting" | "failed" | "not-run" | "skipped";
     readonly outcome?: MigrationOutcome;
     readonly error?: string;
 }
@@ -166,7 +174,7 @@ export interface MigrationsRunResult {
     /** The version stored now (unchanged when nothing could run). */
     readonly to: string | undefined;
     readonly migrations: readonly MigrationReport[];
-    /** The questions nobody could answer; when there are any, nothing ran. */
+    /** The questions nobody could answer; when there are any, nothing ran (under `skipFailedMigrations`, their migrations are skipped instead and this is empty). */
     readonly unanswered: readonly UnansweredQuestion[];
     readonly dryRun: boolean;
 }

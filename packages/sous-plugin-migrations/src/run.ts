@@ -7,12 +7,16 @@
  * 1. an answer the project's config already gives (the question is not asked);
  * 2. `--answer <id>=<value>`;
  * 3. the person's answer, when there is a terminal to ask in;
- * 4. the question's default, under `--yes`.
+ * 4. the question's default, under `--yes` (which never asks; a question without a default is then
+ *    left unanswered).
  *
  * Without a terminal and without `--yes`, a question with no answer leaves its migration waiting,
  * and then nothing runs: running the migrations around it would record a version past it, so it
  * would never run, or run them out of order. The result lists each waiting question and the
  * `--answer` that answers it (spec 19, 7-e: the command neither takes defaults by itself nor fails).
+ *
+ * Under `--skip-failed-migrations`, a migration with an unanswered question, or one that fails, is
+ * skipped instead: the rest run, and the project is recorded as migrated past it.
  *
  * Nothing here prints or prompts directly: questions go through `ctx.prompter`, the report is the
  * returned outputs.
@@ -56,12 +60,25 @@ function accepted(question: MigrationQuestion, value: string): string {
     return value;
 }
 
+/**
+ * How a question is answered without a terminal, for messages: `--answer <id>=<values>`, and what
+ * `--yes` takes when the question has a default.
+ *
+ * ```ts
+ * answerHint("memories.location", ["move", "keep"], "move"); // "--answer memories.location=<move|keep> (--yes takes move)"
+ * answerHint("acme.region", ["eu", "us"], undefined);         // "--answer acme.region=<eu|us>"
+ * ```
+ */
+export function answerHint(id: string, values: readonly string[], fallback: string | undefined): string {
+    return `--answer ${id}=<${values.join("|")}>${fallback === undefined ? "" : ` (--yes takes ${fallback})`}`;
+}
+
 /** Asks one question through the prompter. */
 async function ask(question: MigrationQuestion, ctx: Context): Promise<string> {
-    const answeredBy = `--answer ${question.id}=<${valuesOf(question).join("|")}>, or --yes for ${question.default}`;
+    const answeredBy = `--answer ${question.id}=<${valuesOf(question).join("|")}>${question.default === undefined ? "" : `, or --yes for ${question.default}`}`;
 
     if (question.choices === undefined || question.choices.length === 0) {
-        return (await ctx.prompter.confirm({ message: question.message, default: question.default === "yes", answeredBy })) ? "yes" : "no";
+        return (await ctx.prompter.confirm({ message: question.message, ...(question.default === undefined ? {} : { default: question.default === "yes" }), answeredBy })) ? "yes" : "no";
     }
 
     const index = question.choices.findIndex((choice) => choice.value === question.default);
@@ -101,7 +118,11 @@ async function plan(pending: readonly MigrationEntity[], input: MigrationsRunInp
             } else if (given.has(question.id)) {
                 answers.push({ question: question.id, value: accepted(question, given.get(question.id)!), source: "answer" });
             } else if (input.yes === true) {
-                answers.push({ question: question.id, value: question.default, source: "default" });
+                if (question.default === undefined) {
+                    unanswered.push({ migration: migration.id, question: question.id, message: question.message, values: valuesOf(question), default: undefined });
+                } else {
+                    answers.push({ question: question.id, value: question.default, source: "default" });
+                }
             } else if (ctx.prompter.interactive && input.dryRun !== true) {
                 answers.push({ question: question.id, value: await ask(question, ctx), source: "asked" });
             } else {
@@ -149,8 +170,9 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
 
     const planned = await plan(pending, input, ctx);
     const unanswered = planned.flatMap((entry) => entry.unanswered);
+    const skipFailed = input.skipFailedMigrations === true;
 
-    if (dryRun || unanswered.length > 0) {
+    if (dryRun || (unanswered.length > 0 && !skipFailed)) {
         const migrations = planned.map((entry) => reportOf(entry, entry.unanswered.length > 0 ? "waiting" : dryRun ? "would-run" : "not-run"));
 
         return runOutputs({ from, to: from, migrations, unanswered, dryRun });
@@ -161,12 +183,22 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
     const ran: MigrationEntity[] = [];
 
     for (const entry of planned) {
+        if (entry.unanswered.length > 0) {
+            reports.push(reportOf(entry, "skipped", { error: `nobody could answer ${entry.unanswered.map((question) => question.question).join(", ")}` }));
+            continue;
+        }
+
         try {
             const outcome = await entry.migration.up(ctx, { answers: Object.fromEntries(entry.answers.map((answer) => [answer.question, answer.value])) });
 
             ran.push(entry.migration);
             reports.push(reportOf(entry, "ran", outcome === undefined ? {} : { outcome }));
         } catch (error) {
+            if (skipFailed) {
+                reports.push(reportOf(entry, "skipped", { error: messageOf(error) }));
+                continue;
+            }
+
             reports.push(reportOf(entry, "failed", { error: messageOf(error) }));
 
             const reached = versionReached(pending, ran);
@@ -181,7 +213,8 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
                 details: [
                     ...reports.filter((report) => report.result === "ran").map((report) => `Ran: ${report.id} (sous ${report.version})`),
                     reached === undefined ? `The project is still recorded as migrated to ${from ?? "no version"}.` : `The project is recorded as migrated to ${reached}.`,
-                    "The failed migration and every one after it stay pending; sous doctor runs them again.",
+                    "The failed migration and every one after it stay pending; 'sous migrate' or 'sous doctor' runs them again.",
+                    "To skip the failed migration for good and run the rest, add --skip-failed-migrations.",
                 ],
             });
         }
@@ -198,8 +231,8 @@ export async function handle(input: MigrationsRunInput, ctx: Context): Promise<I
 /** One line per migration: what it is, and what became of it. */
 function migrationLine(report: MigrationReport): string {
     const answers = report.answers.length === 0 ? "" : ` (${report.answers.map((answer) => `${answer.question}=${answer.value}${answer.source === "config" ? " from the config" : ""}`).join(", ")})`;
-    const verb = { ran: "Ran", "would-run": "Would run", waiting: "Waiting for an answer", failed: "Failed", "not-run": "Not run" }[report.result];
-    const outcome = report.outcome?.summary === undefined ? "" : ` ${report.outcome.summary}`;
+    const verb = { ran: "Ran", "would-run": "Would run", waiting: "Waiting for an answer", failed: "Failed", "not-run": "Not run", skipped: "Skipped" }[report.result];
+    const outcome = report.outcome?.summary === undefined ? (report.result === "skipped" && report.error !== undefined ? ` Skipped because ${report.error}.` : "") : ` ${report.outcome.summary}`;
 
     return `${verb}: ${report.description} [sous ${report.version}]${answers}.${outcome}`;
 }
@@ -218,10 +251,10 @@ export function runOutputs(result: MigrationsRunResult): IntentOutputs<Migration
         outputs.push(
             new IntentOutput({
                 result: new ItemList(
-                    result.unanswered.map((question) => `${question.message} Answer it with --answer ${question.question}=<${question.values.join("|")}> (--yes takes ${question.default}).`),
+                    result.unanswered.map((question) => `${question.message} Answer it with ${answerHint(question.question, question.values, question.default)}.`),
                     {
                         title: `No migration ran: sous could not ask ${result.unanswered.length === 1 ? "this question" : "these questions"} without a terminal, and none runs until every question is answered.`,
-                        footer: "Run the same command again with the answers, or with --yes to take every default.",
+                        footer: "Run the same command again with the answers, or with --yes to take every default; --skip-failed-migrations skips a migration nobody can answer.",
                     },
                 ),
                 style: ReportEntryStyle.List,
@@ -230,7 +263,10 @@ export function runOutputs(result: MigrationsRunResult): IntentOutputs<Migration
     } else if (result.dryRun) {
         outputs.push(new IntentOutput({ result: new TextBlock("Nothing was changed (--dry-run)."), style: ReportEntryStyle.DryRun }));
     } else {
-        outputs.push(new IntentOutput({ result: new TextBlock(`The project is now recorded as migrated to sous ${result.to}.`) }));
+        const skipped = result.migrations.filter((report) => report.result === "skipped").length;
+        const never = skipped === 0 ? "" : ` The skipped ${skipped === 1 ? "migration does" : "migrations do"} not run again.`;
+
+        outputs.push(new IntentOutput({ result: new TextBlock(`The project is now recorded as migrated to sous ${result.to}.${never}`) }));
     }
 
     return new IntentOutputs(outputs).withData(result);
