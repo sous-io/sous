@@ -64,8 +64,8 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
     // 2. Lock new subscriptions, and what the project's own recipes need from other repositories.
     const unlocked = Object.entries(subscriptions).filter(([key, entry]) => !isLocked(key, entry, current));
-    const projectRequests = resolver.projectRequests?.() ?? [];
-    const projectChanged = !projectHoldsMatch(projectRequests, current);
+    // A resolver that knows nothing of the project's own recipes (a stand-in) leaves their holds alone.
+    const projectChanged = resolver.projectRequests !== undefined && !projectHoldsMatch(resolver.projectRequests(), current);
 
     if (unlocked.length > 0 || projectChanged) {
         try {
