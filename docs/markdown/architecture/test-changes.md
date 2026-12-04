@@ -2201,3 +2201,63 @@ All in `packages/sous-plugin-recipes/`. Ruling by the user, 2026-10-30 (ADR 0022
   - **Why:** the finder reads through a tree reader, and release reads the config's name, the project's own recipes and the published-data location.
 - **Changed** "should say so when there is no upstream branch to compare with" (`sous-plugin-authoring/src/submit/submit.spec.ts`) and "should run the submission preflight and send nothing on a dry run" (`repo-release.test.ts`): the check is named "the published data", not `sous.index.json`. **New** "should refuse a change to the embedded published data, and only that".
 - **New** "should match a pattern at the root, without entering dot-folders or node_modules" (`sous-plugin-recipes/src/part-b/project/finder.spec.ts`). **New** `sous-plugin-authoring/test/release-forms.test.ts` (tags only on a machine and with `--ci --push`, an index file at the path `index` names, an index file beside a manifest in `.sous/`, embedded with patterns and namespace files, the private dependency question, creating a missing manifest) and "should keep extension keys after the hand-edited fields" (`sous-plugin-formats/src/formats/repo-manifest.spec.ts`).
+
+### `core` in `sous`, and `the-pantry` (sous-plugin-recipes, sous-plugin-formats, sous; gh-207)
+
+The built-in repositories are now `sous` (which publishes `core` and cannot be switched off) and `the-pantry`
+(the official recipe repository); `sous-recipes` is no longer built in, and a migration moves projects off it.
+
+- **Changed** the configs that kept the built-in repository out with `repos: { "sous-recipes": { enabled: false } }`
+  to `repos: { "the-pantry": { enabled: false } }` plus `subscriptions: { core: { enabled: false } }`:
+  `sous-plugin-recipes/src/part-b/resolver/resolver-service.spec.ts`, `src/part-b/lock/lock-service.spec.ts`,
+  `src/part-b/namespaces/namespace-resolver.spec.ts`, `test/part-a/index-lookups.test.ts`,
+  `test/part-a/required-plugins.test.ts`, `test/part-b/fetch.test.ts`, `test/part-b/intents.test.ts`;
+  `sous/test/bin.test.ts` and `sous/test/integration/` browse-flags, build-order, build-removed-outputs,
+  catalog-commands, codex-memories, config-errors-name-files, copied-project, fresh-clone-offline,
+  harness-only-targets, help-and-flags, holder-pins, launch-passthrough, lock-index-hash, lockfile-unread-recipes,
+  manifest-answer-conditions, memories-view, migrations-every-command, project-recipes, recipe-answers,
+  recipe-sets, recipe-trust, repo-commands, repo-contribute, repo-link-branches, repositories, secret-answers,
+  ssh-repo-url, subscription-add-checks-first, subscription-update, whole-build. No expectation changed.
+  - **Why:** `sous-recipes` is no longer built in, and only the `core` subscription drops the core recipe.
+- **Changed** `sous-plugin-recipes/src/part-b/core/core-contributor.spec.ts`: expected `repos.sous-recipes` with
+  `provider: "github"`, the seeded store and index under `github.com/sous-io/sous-recipes`, and core dropped when
+  `sous-recipes` was switched off -> expects `repos.sous` and `repos.the-pantry` with no `provider`, the store and
+  index under `github.com/sous-io/sous`, core kept when `the-pantry` is off, and a mirror URL on `the-pantry`
+  merged field by field.
+  - **Why:** core comes from `sous`; the built-in entries name no provider, so a project can point one elsewhere.
+- **Changed** `sous-plugin-recipes/src/part-b/core/core-recipe.spec.ts`, `seed.spec.ts`, `seed-stamp.spec.ts`:
+  `OFFICIAL_REPO_*`, `builtInRepoEntry`, the packaged path `recipes/core/sous-skills` and an index named
+  `sous-recipes` -> `builtInSousRepoEntry` and `builtInPantryRepoEntry`, `.sous/recipes/core/sous-skills` found from
+  this checkout and `recipes/core/sous-skills` in a package layout, identity `github.com/sous-io/sous`, index `sous`.
+  - **Why:** the core recipe moved to `.sous/recipes/` in this repository and is published from `sous`.
+- **Changed** `sous-plugin-recipes/src/part-a/trust.spec.ts`: the built-in trusted entry `sous-recipes` ->
+  `the-pantry`. **Changed** `src/part-a/config-keys.spec.ts` ("should require a url"): the message is now
+  "is required". **Changed** `sous-plugin-formats/src/formats/repo-manifest.spec.ts`: the fixture that called
+  itself the official repository is named `the-pantry`.
+  - **Why:** the official repository is `the-pantry`; a `repos` entry with only `enabled: false` needs no URL.
+- **Changed** `sous/test/integration/core-namespace.test.ts`: the store, cached index and lockfile under
+  `sous-recipes` -> `sous`; "should honour the opt-out" (switching `sous-recipes` off) -> `repos.sous.enabled:
+  false` is refused; `repo list` shows `sous` and `the-pantry`. **Changed** `subscription-messages.test.ts`: store
+  and index paths under `sous`. **Changed** `secret-answers.test.ts`, `project-install-e2e.test.ts`: the core recipe
+  is read from `.sous/recipes/core`.
+  - **Why:** core comes from `sous`, which cannot be switched off, and lives at `.sous/recipes/core/` here.
+- **Changed** `sous/test/integration/repo-commands.test.ts`: `repo remove sous-recipes` switched it off -> `repo
+  remove the-pantry` switches it off, and `repo remove sous` is refused.
+  - **Why:** the built-ins changed, and the `sous` repository cannot be switched off.
+- **Changed** `sous/test/integration/browse-flags.test.ts` ("not checked: browse" -> "not checked: sous, browse.")
+  and `subscription-update.test.ts` (two tests: "Nothing to update" -> "No updates found in the repositories sous
+  could read. It could not read the index of 'sous'").
+  - **Why:** `sous` is always trusted, and the tests run offline.
+- **Changed** `sous/test/integration/sync-core-version.test.ts`: the manifest at `recipes/core/sous-skills` and
+  three lockfile tests -> the manifest at `.sous/recipes/core/sous-skills`, and one test that a lockfile is left
+  byte for byte.
+  - **Why:** `pnpm version:sync` no longer moves a lockfile entry; this repository uses its core recipe live.
+- **Changed** `sous/vitest.config.ts`: every child process gets a `fetch` that refuses anything but localhost
+  (`test/fixtures/offline-fetch.mjs`), `GIT_ALLOW_PROTOCOL=file` and a dummy `GITHUB_TOKEN`.
+  - **Why:** with `sous` always trusted, tests would otherwise reach github.com.
+- **New** `sous-plugin-recipes/src/part-b/moved/moved.spec.ts` and `migration.spec.ts` (the moved table, the
+  lockfile move, the exact-pin rule, `varMappings`, the config edits, the offline failure); in
+  `src/part-a/config-keys.spec.ts`, the `repos.sous.enabled: false` error and url-less entries; in
+  `src/part-a/intents/intents.spec.ts`, `listRepos` leaving out an entry with no URL;
+  `sous/test/integration/moved-off-sous-recipes.test.ts` (a project pinned to `sous-recipes`, migrated against a
+  local `the-pantry`, then built).
