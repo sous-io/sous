@@ -168,23 +168,24 @@ sous repo init ~/projects/my-recipes --name my-recipes --namespace workflow
 
 ```text
 ▶ Creating a recipe repository:
-  wrote sous.repo.yaml
-  wrote sous.index.json
-  wrote recipes/workflow/example/sous.recipe.yaml
-  wrote recipes/workflow/example/skills/example-skill/SKILL.tpl.md
-  wrote README.md
-  wrote CONTRIBUTING.md
-  wrote .github/workflows/sous-release.yml
-  wrote .gitignore
+  written  sous.repo.yaml
+  written  recipes/workflow/example/sous.recipe.yaml
+  written  recipes/workflow/example/skills/example-skill/SKILL.tpl.md
+  written  README.md
+  written  CONTRIBUTING.md
+  written  .gitignore
+  written  .github/workflows/sous-release.yml
 ```
 
 On GitLab (an `origin` remote on GitLab, or `--host gitlab`) the scaffold writes `.gitlab-ci.yml` instead of
 `.github/workflows/sous-release.yml`, and warns that its release job needs a masked CI/CD variable named
 `SOUS_RELEASE_TOKEN`; see [the scaffolded workflow](repositories-authoring.md#the-scaffolded-workflow). The
 output goes on with what `sous init` writes and with its first build, which compiles the
-memories file. The scaffold validates as written, and every file it leaves is heavily commented. `sous.repo.yaml`
-declares the namespaces and lists every recipe folder; each folder's `sous.recipe.yaml` is one
-recipe, with its own version.
+memories file. The scaffold validates as written, and never replaces a file that already exists
+(`--overwrite` does). `sous.repo.yaml` declares the namespaces and lists every recipe folder; each folder's
+`sous.recipe.yaml` is one recipe, with its own version, and is heavily commented. To publish recipes from a
+project you already have instead, run `sous repo init --for-project` in it; see
+[Publish a project's own recipes](repositories-authoring.md#publish-a-projects-own-recipes).
 
 ## 7. Put something in the recipe
 

@@ -16,20 +16,18 @@ from a project that links the repository.
 $ sous repo init ./my-recipes --name my-recipes --namespace workflow
 ▶ Creating a recipe repository:
 
-  wrote sous.repo.yaml
-  wrote sous.index.json
-  wrote recipes/workflow/example/sous.recipe.yaml
-  wrote recipes/workflow/example/skills/example-skill/SKILL.tpl.md
-  wrote README.md
-  wrote CONTRIBUTING.md
-  wrote .github/workflows/sous-release.yml
-  wrote .gitignore
+  written  sous.repo.yaml
+  written  recipes/workflow/example/sous.recipe.yaml
+  written  recipes/workflow/example/skills/example-skill/SKILL.tpl.md
+  written  README.md
+  written  CONTRIBUTING.md
+  written  .gitignore
+  written  .github/workflows/sous-release.yml
 // then sous init sets the repository up as a sous project, and runs its first build
 ```
 
 `--name` is the repository's short name (default: the directory's own name), `--namespace` the one namespace to
-declare (default: the repository's name), `--force` overwrites a repository that already exists, and `--dry-run`
-lists the files without writing them. `--host` names the repository host whose release automation to add:
+declare (default: the repository's name), and `--dry-run` lists the files without writing them. `--host` names the repository host whose release automation to add:
 `github` writes `.github/workflows/sous-release.yml`, and `gitlab` writes `.gitlab-ci.yml`. Without it, the host is
 read from the directory's `origin` remote, and is `github` when there is none. Names are lowercase kebab-case, so `My-Recipes` yields `my-recipes`. Every
 file is read back through the schemas sous uses on published repositories, so the scaffold validates. The scaffold
@@ -46,11 +44,16 @@ with a `.git` folder, whether to install the git hooks; `--yes`, `--move-include
 `--leave-includes` are passed through, as are `--no-build` and `--dry-run`, and `--yes` installs the hooks. A
 directory that already holds a sous config keeps it, and init is skipped with a note.
 
-?> `repo init --force` means overwrite, not "answer yes". It is unrelated to the confirmation flag other
-commands spell `--yes`, `-y`, `--force` or `--trust`.
+The command never replaces a file that exists, so it is safe to run in a directory that already holds a README
+or a `.gitignore`. A file that exists (`README.md`, `CONTRIBUTING.md`, `sous.repo.yaml`, the workflow, the example
+recipe's files) is left as it is and named in a note; when it keeps an existing `sous.repo.yaml`, it writes no
+example recipe, which that manifest would not list. `.gitignore` gains a block between sous's marker comments,
+below the lines already there, and a second run leaves it as it is. `--overwrite` replaces the existing files with
+the scaffold's. `--force` is the same flag as `--yes`; it used to mean overwrite.
 
-`sous.repo.yaml` says what the repository publishes, `sous.index.json` is the catalog that `sous repo release`
-writes, and each recipe folder carries one `sous.recipe.yaml` beside the files it contributes. `CONTRIBUTING.md` is
+`sous.repo.yaml` says what the repository publishes, and each recipe folder carries one `sous.recipe.yaml` beside the files it contributes. The scaffold writes no
+`sous.index.json`: `sous.repo.yaml` starts with a line saying comments are removed from it, and the first
+`sous repo release` records the catalog of published versions below the fields you edit. `CONTRIBUTING.md` is
 for agents: it says that contribution instructions are written for agents, and that `sous build` after cloning
 installs the sous core skills, which explain how a recipe repository works. The scaffold follows
 [`sous-io/sous-recipes`](https://github.com/sous-io/sous-recipes), a complete repository minus its recipes, and
@@ -60,6 +63,34 @@ path under `recipes`. Both hand-written manifests are YAML or JSON and never Jav
 data: sous reads, validates and browses them without executing anything, before a repository is trusted, in a
 dry run and in `sous repo release --check`. What trusting a repository authorizes is described under
 [Trust](repositories.md#trust).
+
+### Publish a project's own recipes
+
+Any project can publish recipes too, without a separate repository. In the project, run:
+
+```bash
+sous repo init --for-project
+```
+
+It writes one file, `sous.repo.yaml` at the project's root, naming the project and listing `.sous/recipes/*`, the
+folders a project's own recipes live in:
+
+```yaml
+# Note: Comments are systematically removed from this file.
+formatVersion: 1
+name: harbor-web
+recipes:
+  - .sous/recipes/*
+```
+
+Then it asks, one at a time, whether to add the CI workflow that checks and releases recipe changes, an example
+recipe in `.sous/recipes/example`, and a section at the end of `README.md` saying how another project uses the
+recipes. `--workflow`, `--example` and `--readme` answer yes ahead of time; `--no-workflow`, `--no-example` and
+`--no-readme` answer no. Without a terminal, or with `--yes`, a question no switch answers adds nothing. The
+README section sits between sous's marker comments, so the rest of the file is never touched. `--in-sous-directory`
+writes the manifest into `.sous/` instead, where sous also looks for it. `--for-project` does not run
+`sous init`; run it first if the project has no `.sous/` yet. A project with its own release pipeline adds one
+step to it, `sous repo release --ci --push`, instead of the workflow.
 
 ## Write a recipe
 

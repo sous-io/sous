@@ -38,7 +38,7 @@ export default {
       t.sh(`git init -q ${local}`);
       // The directory is a git repository, so init asks about the git hooks; --no-hooks answers.
       expectExit(t.sous(["repo", "init", local, "--name", "e2e-local", "--namespace", "e2e", "--no-hooks"], { cwd: t.root }));
-      for (const f of ["sous.repo.yaml", "sous.index.json", "recipes/e2e/example/sous.recipe.yaml", "recipes/e2e/example/skills/example-skill/SKILL.tpl.md", "README.md", ".sous/sous.config.jsonc", ".sous/MEMORIES.tpl.md", ".sous/memories/project.tpl.md", ".claude/skills/about-sous-repos/SKILL.md"]) {
+      for (const f of ["sous.repo.yaml", "recipes/e2e/example/sous.recipe.yaml", "recipes/e2e/example/skills/example-skill/SKILL.tpl.md", "README.md", ".sous/sous.config.jsonc", ".sous/MEMORIES.tpl.md", ".sous/memories/project.tpl.md", ".claude/skills/about-sous-repos/SKILL.md"]) {
         assert.ok(fs.existsSync(path.join(local, f)), `missing ${f}`);
       }
       assert.match(fs.readFileSync(path.join(local, ".sous/memories/project.tpl.md"), "utf8"), /This Is a Sous Repo/);

@@ -9,7 +9,7 @@ It adds these commands:
 | `sous repo release` | bumps the version of changed recipes, regenerates the index, commits and tags (`--check` only validates) |
 | `sous repo submit` | pushes the branch and opens or updates a proposal through the repository host |
 | `sous repo contribute` | starts a contribution on a fresh branch; `--finish` submits it and goes back to pinned versions |
-| `sous repo init` | creates a new recipe repository in a directory |
+| `sous repo init` | creates a new recipe repository in a directory, never replacing a file without `--overwrite`; `--for-project` writes only a project's `sous.repo.yaml` |
 
 ## Using it from another plugin
 
