@@ -13,12 +13,14 @@ import type { SousHomePaths } from "@sous-io/sous-plugin-host/types";
 import type {} from "@sous-io/sous-plugin-refs/types";
 import type { RepositoryHostContext, RepositoryHostEntity, StoreSettings } from "../types.js";
 import { DEFAULT_STRATEGY_MEMORY_SECONDS, RECIPES_PLUGIN } from "./constants.js";
+import { TagsIndexBuilder } from "./index-cache/from-tags.js";
 import { IndexCacheCore } from "./index-cache/index-cache.js";
+import { publishedToolsFrom, type PublishedTools } from "./published/tools.js";
 import { hostFor } from "./support.js";
 
 /** The parts of `Sous` part B uses; tests hand in stand-ins. */
 export type RuntimeHost = Pick<Sous, "services" | "entities" | "env" | "project" | "reporter" | "emit"> & {
-    readonly engine: { readonly config: BuiltConfig };
+    readonly engine: { readonly config: BuiltConfig; readonly app?: { readonly version: string } };
 };
 
 /** Shared machinery for part B. */
@@ -142,10 +144,26 @@ export class PartBRuntime {
         if (this.core === undefined) {
             const paths = this.homePaths();
 
+            const services = this.services;
+            const generator = () => this.host.engine.app?.version ?? "0.0.0";
+
             this.core = new IndexCacheCore({
                 directory: paths.indexCache,
                 strategiesFile: paths.readStrategies,
-                parser: this.services.get("formats.index-file"),
+                parser: services.get("formats.index-file"),
+                formats: {
+                    get manifests() {
+                        return services.get("formats.manifests");
+                    },
+                    get repoLocation() {
+                        return services.get("formats.repo-location");
+                    },
+                    get repoManifest() {
+                        return services.get("formats.repo-manifest");
+                    },
+                },
+                tags: new TagsIndexBuilder({ directory: paths.tagCache, tools: () => this.publishedTools(), generator }),
+                generator,
                 hosts: () => this.hosts(),
                 // Reads report what the user should know (a refused token, a GitLab sub-path found).
                 hostContext: () => this.hostContext(this.host.reporter),
@@ -154,6 +172,18 @@ export class PartBRuntime {
         }
 
         return this.core;
+    }
+
+    /**
+     * The owners the published-data code works through, with a repository that publishes through its
+     * tags read through this process's index cache.
+     */
+    publishedTools(reporter?: Reporter): PublishedTools {
+        return publishedToolsFrom(
+            { services: this.services, entities: this.entities },
+            (given) => this.hostContext(given ?? reporter ?? this.host.reporter),
+            (location) => this.indexCore().fetchUpstream({ name: location.identity, url: location.url, identity: location.identity, ...(location.provider === undefined ? {} : { provider: location.provider }) }),
+        );
     }
 
     /** What a host's methods get. */

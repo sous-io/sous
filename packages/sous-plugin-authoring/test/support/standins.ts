@@ -35,7 +35,7 @@ import type {
     RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
-import { stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
+import { recipeTags, stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
 import { PublishedData } from "@sous-io/sous-plugin-recipes";
 import type { RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
@@ -86,6 +86,7 @@ export function realGit(): GitRunner {
     return {
         run,
         runSync,
+        download: run,
         available: async () => true,
         version: async () => "2",
         root: async (cwd) => {
@@ -308,6 +309,7 @@ export const manifests: FormatsManifests = {
 /** Where a repository manifest is: at the root only, as the stand-in `manifests.find` looks. */
 export const repoLocation: FormatsRepoLocation = {
     directories: ["."],
+    candidates: () => ["sous.repo.yaml", "sous.repo.yml", "sous.repo.json", "sous.repo.jsonc"],
     find(root, isFile) {
         const found = manifests.find(root, "repo", isFile);
 
@@ -695,6 +697,8 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             repoLocation,
             repoManifest: repoManifestParser,
             recipeManifest,
+            hash: recipeHash,
+            tags: recipeTags,
             git,
             entities,
             hostContext,

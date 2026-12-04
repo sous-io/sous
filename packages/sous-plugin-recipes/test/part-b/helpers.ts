@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine, type Engine } from "@sous-io/sous-lib-core";
 import { BufferedReporter, definePlugin, jsonSchema, type JsonObject, type PluginDefinition, type ProjectInfo, type RunPlan } from "@sous-io/sous-plugin-api";
-import { formatsPlugin, hashDirectorySync } from "@sous-io/sous-plugin-formats";
+import { createManifests, formatsPlugin, hashDirectorySync, locateRepoManifest, publishedDataOf, repoManifestCandidates, repoManifestFormat } from "@sous-io/sous-plugin-formats";
 import type { ContentHash, IndexFile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import { gitPlugin } from "@sous-io/sous-plugin-git";
 import { createPackage, hostPlugin } from "@sous-io/sous-plugin-host";
@@ -20,6 +20,15 @@ import { recipesPlugin } from "../../src/index.js";
 import type { RepositoryHostEntity } from "../../src/types.js";
 import "../../src/types.js";
 import packageJson from "../../package.json" with { type: "json" };
+
+/** The manifest formats an `IndexCacheCore` reads a repository's `sous.repo.yaml` with: the real ones. */
+export function readFormats() {
+    return {
+        manifests: createManifests(),
+        repoLocation: { find: locateRepoManifest, candidates: repoManifestCandidates, publishedData: publishedDataOf },
+        repoManifest: repoManifestFormat,
+    };
+}
 
 /** A fresh temporary directory, removed by {@link cleanTemp}. */
 export function tempDir(prefix = "sous-part-b-"): string {
@@ -146,15 +155,20 @@ export function fakeHost(repos: FakeRepo[], calls: FakeHostCalls = { reads: [], 
                 id: "http",
                 label: "HTTP",
                 async read(request) {
-                    calls.reads.push(request.repository.httpsUrl);
                     const repo = find(request.repository);
 
-                    if (repo === undefined || repo.index === undefined) {
-                        return { ok: false, reason: "404 not found" };
+                    // Every check of the repository starts with its root manifest.
+                    if (request.path === "sous.repo.yaml") {
+                        calls.reads.push(request.repository.httpsUrl);
                     }
 
-                    if (repo.offline !== undefined) {
+                    if (repo?.offline !== undefined) {
                         return { ok: false, reason: repo.offline };
+                    }
+
+                    // A repository released before manifests said where their index is: only a root `sous.index.json`.
+                    if (request.path !== "sous.index.json" || repo === undefined || repo.index === undefined) {
+                        return { ok: false, reason: `404: ${request.path}`, status: 404 };
                     }
 
                     return { ok: true, text: JSON.stringify(repo.index), ref: request.ref };

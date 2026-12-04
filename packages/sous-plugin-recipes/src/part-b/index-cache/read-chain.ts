@@ -151,6 +151,11 @@ export interface ChainRead {
      * only for such reads joins in.
      */
     readonly current?: boolean;
+    /**
+     * Tries only the strategy with this id, when the host has it: a strategy that already reached
+     * this repository and found a file missing answers for the next file as well.
+     */
+    readonly only?: string;
 }
 
 /** What a successful read gave, and how. */
@@ -209,9 +214,33 @@ export function readFailureSentence(failure: IndexReadFailure): string {
 
 /** The error a read throws when every strategy failed; it carries the failure. */
 export class IndexReadError extends ConfigError {
-    constructor(readonly failure: IndexReadFailure) {
+    /**
+     * @param failure - Each attempt, and the fixes.
+     * @param missingIn - The ids of the strategies that reached the repository and found no such file.
+     * @param missing - True when the attempts agree the file is not there: some strategy found it
+     *   missing, and none failed to connect or was refused.
+     */
+    constructor(
+        readonly failure: IndexReadFailure,
+        readonly missingIn: readonly string[] = [],
+        readonly missing = false,
+    ) {
         super(formatReadFailure(failure));
     }
+}
+
+/**
+ * Whether a failed attempt says the file is not in the repository: a 404, git reaching the
+ * repository without the file, or a working tree without it.
+ *
+ * ```ts
+ * saysMissing({ ok: false, reason: "404: sous.repo.yaml, or the repository is private", status: 404 }); // true
+ * saysMissing({ ok: false, reason: "path 'sous.repo.yaml' does not exist in 'FETCH_HEAD'" });          // true
+ * saysMissing({ ok: false, reason: "Permission denied (publickey)" });                                 // false
+ * ```
+ */
+export function saysMissing(outcome: RepositoryReadOutcome): boolean {
+    return !outcome.ok && (outcome.status === 404 || attemptKind(outcome.reason) === "missing-file" || /\bhas no\b|does not exist/i.test(outcome.reason));
 }
 
 /** How a read through the chain behaves, besides the read itself. */
@@ -249,8 +278,13 @@ export async function readThroughChain(read: ChainRead, memory: StrategyMemoryFi
     const now = settings.now ?? (() => new Date());
     const remembered = memory.strategy(read.identity);
     const first = remembered !== undefined && stillFirst(remembered.since, now(), settings.memorySeconds ?? DEFAULT_STRATEGY_MEMORY_SECONDS) ? remembered.strategy : undefined;
-    const strategies = ordered(read.host.readStrategies, first, read.current === true);
+    const all = ordered(read.host.readStrategies, first, read.current === true);
+    const only = all.filter((strategy) => strategy.id === read.only);
+    const strategies = only.length > 0 ? only : all;
     const attempts: Array<{ strategy: string; reason: string }> = [];
+    /** The strategies that reached the repository and found no such file, and whether any failed otherwise. */
+    const missingIn: string[] = [];
+    let failedOtherwise = false;
     /** Each failed attempt's strategy, with whether it sent a token, for the fixes. */
     const failed: Array<{ strategy: RepositoryReadStrategy; reason: string; withToken: boolean }> = [];
     const tokens = new TokenFinder(read, ctx);
@@ -315,6 +349,12 @@ export async function readThroughChain(read: ChainRead, memory: StrategyMemoryFi
 
             const reason = sent === undefined ? outcome.reason : `${outcome.reason} (the token from ${sent.source})`;
 
+            if (saysMissing(outcome)) {
+                missingIn.push(strategy.id);
+            } else if (attemptKind(outcome.reason) !== "other") {
+                failedOtherwise = true;
+            }
+
             attempts.push({ strategy: strategy.label, reason });
             failed.push({ strategy, reason: outcome.reason, withToken: sent !== undefined });
 
@@ -328,9 +368,14 @@ export async function readThroughChain(read: ChainRead, memory: StrategyMemoryFi
         }
     }
 
-    memory.remember(read.identity, undefined);
+    const missing = missingIn.length > 0 && !failedOtherwise;
 
-    throw new IndexReadError({ repo: read.identity, attempts, fixes: fixesFor(read, { failed, token: tokens.summary() }) });
+    // A file the repository does not have says nothing against the strategy that found that out.
+    if (!missing) {
+        memory.remember(read.identity, undefined);
+    }
+
+    throw new IndexReadError({ repo: read.identity, attempts, fixes: fixesFor(read, { failed, token: tokens.summary() }) }, missingIn, missing);
 }
 
 /** One strategy's read, a throw turned into a failed outcome. */

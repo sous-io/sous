@@ -13,12 +13,13 @@
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { Reporter } from "@sous-io/sous-plugin-api";
-import { INDEX_FILENAME as INDEX_FILE } from "@sous-io/sous-plugin-formats";
 import { recommendationsOf } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
-import type { IndexReader, PublishedProblem, PublishedRepo, SettledDependency, SettleResult } from "../../types.js";
+import type { IndexReader, PublishedProblem, PublishedRepo, RepositoryToken, SettledDependency, SettleResult } from "../../types.js";
 import { describeError } from "../../part-a/util.js";
+import { readPublishedData, type RepoFileReader } from "../index-cache/published-read.js";
+import { saysMissing } from "../index-cache/read-chain.js";
 import { keyOf, locationOf, namespaceNameOf, rangeOf, readingsOf } from "./refs.js";
 import type { PublishedTools } from "./tools.js";
 
@@ -31,9 +32,14 @@ export function needsSettling(readings: readonly SousRef[]): boolean {
 
 /**
  * Settles every dependency that reads more than one way. Nothing is read for the others, so a
- * repository that uses none of these forms releases offline.
+ * repository that uses none of these forms releases offline, nor for one `known` already settled.
  */
-export async function settleDependencyLocations(tools: PublishedTools, validation: PublishedRepo, readIndex?: IndexReader): Promise<SettleResult> {
+export async function settleDependencyLocations(
+    tools: PublishedTools,
+    validation: PublishedRepo,
+    readIndex?: IndexReader,
+    known: ReadonlyMap<string, SettledDependency> = new Map(),
+): Promise<SettleResult> {
     const settled = new Map<string, SettledDependency>();
     const problems: PublishedProblem[] = [];
     const indexes = new Map<string, Promise<IndexFile>>();
@@ -73,6 +79,14 @@ export async function settleDependencyLocations(tools: PublishedTools, validatio
             const trimmed = written.trim();
 
             if (settled.has(trimmed)) {
+                continue;
+            }
+
+            // Settled once already (a client reading tags keeps what it settled): nothing is read again.
+            const before = known.get(trimmed);
+
+            if (before !== undefined) {
+                settled.set(trimmed, before);
                 continue;
             }
 
@@ -193,8 +207,10 @@ function matchIndex(tools: PublishedTools, reading: SousRef, index: IndexFile): 
 }
 
 /**
- * Reads `sous.index.json` at `HEAD` through the location's `repository-host` entity: its token
- * sources in order, then its read strategies in order, the first that reads it winning.
+ * Reads the index a repository publishes, at `HEAD`, through the location's `repository-host`
+ * entity: its token sources in order, then its read strategies in order, the first that reads a file
+ * winning. `sous.repo.yaml` is read first and followed (`readPublishedData`); a repository that
+ * publishes through its tags alone is read through `tools.readTagsIndex`.
  */
 export async function readIndexThroughHost(tools: PublishedTools, location: RefLocation, reporter?: Reporter): Promise<IndexFile> {
     const host = tools.entities.get("repository-host", location.provider);
@@ -205,7 +221,7 @@ export async function readIndexThroughHost(tools: PublishedTools, location: RefL
 
     const ctx = tools.hostContext(reporter);
     const repository = host.canonicalize(location.url);
-    let token;
+    let token: RepositoryToken | undefined;
 
     for (const source of host.tokenSources ?? []) {
         token = await source.token(repository, ctx).catch(() => undefined);
@@ -215,21 +231,42 @@ export async function readIndexThroughHost(tools: PublishedTools, location: RefL
         }
     }
 
-    const attempts: string[] = [];
+    const read: RepoFileReader = async (file) => {
+        const attempts: string[] = [];
+        let missing = false;
 
-    for (const strategy of host.readStrategies) {
-        if (strategy.usesToken === true && token === undefined) {
-            continue;
+        for (const strategy of host.readStrategies) {
+            if (strategy.usesToken === true && token === undefined) {
+                continue;
+            }
+
+            const outcome = await strategy.read({ repository, path: file, ref: "HEAD", ...(token === undefined ? {} : { token }) }, ctx);
+
+            if (outcome.ok && "text" in outcome) {
+                return { found: true, text: outcome.text };
+            }
+
+            missing ||= saysMissing(outcome);
+            attempts.push(`${strategy.label}: ${outcome.ok ? "the host answered without the file" : outcome.reason}`);
         }
 
-        const outcome = await strategy.read({ repository, path: INDEX_FILE, ref: "HEAD", ...(token === undefined ? {} : { token }) }, ctx);
-
-        if (outcome.ok && "text" in outcome) {
-            return tools.indexFile.parse(JSON.parse(outcome.text), `${location.url}/${INDEX_FILE}`);
+        if (missing) {
+            return { found: false };
         }
 
-        attempts.push(`${strategy.label}: ${outcome.ok ? "the host answered without the file" : outcome.reason}`);
+        throw new ConfigError(`Sous could not read ${file} from ${location.url}.\n${attempts.map((line) => `    ${line}`).join("\n")}`);
+    };
+
+    const published = await readPublishedData(read, tools, { label: location.url, fallbackName: repository.name });
+
+    if (published.kind === "index") {
+        return published.index;
     }
 
-    throw new ConfigError(`Sous could not read ${INDEX_FILE} from ${location.url}.\n${attempts.map((line) => `    ${line}`).join("\n")}`);
+    if (published.kind === "tags" && tools.readTagsIndex !== undefined) {
+        return tools.readTagsIndex(location);
+    }
+
+    /* c8 ignore next: nothing was cached, so no read answers "not modified" */
+    throw new ConfigError(`${location.url} publishes through its tags alone, and this command cannot read tags.`);
 }

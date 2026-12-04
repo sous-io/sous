@@ -113,9 +113,141 @@ export function workingTreeReader(root: string): TreeReader {
 
 // --- A commit in the git object store -----------------------------------------------------------
 
-/** One file of a commit's tree. */
-interface TreeBlob {
-    readonly object: string;
+/** Every file of one commit's tree, with the object holding each, and every directory. */
+export interface TreeListing {
+    /** Each file's path, relative to the root, and its object id. */
+    readonly files: ReadonlyMap<string, string>;
+    /** Every directory, `""` (the root) included. */
+    readonly directories: ReadonlySet<string>;
+}
+
+/**
+ * Lists the tree of a commit with one `git ls-tree`, reading no file contents: in a repository
+ * fetched without them, the listing is all there is until they are fetched.
+ *
+ * ```ts
+ * const listing = await listTree(git, "/work/widget", "review/checklist@1.2.0");
+ * listing.files.get("sous.repo.yaml"); // -> "9f3fa5bb..."
+ * ```
+ *
+ * @throws ConfigError when `ref` names no commit in that repository.
+ */
+export async function listTree(git: GitRunner, root: string, ref: string): Promise<TreeListing> {
+    const listing = await git.run(["ls-tree", "-r", "-z", "--full-tree", `${ref}^{tree}`], { cwd: root, reject: false });
+
+    if (listing.exitCode !== 0) {
+        throw new ConfigError(`Sous could not read the files of '${ref}' in the repository at ${root}.\n  ${listing.stderr.trim() || "git listed nothing."}`);
+    }
+
+    const files = new Map<string, string>();
+    const directories = new Set<string>([""]);
+
+    for (const line of listing.stdout.split("\0")) {
+        // `<mode> <type> <object>\t<path>`; a submodule is a commit, not a file.
+        const match = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(line);
+
+        if (match === null || match[2] !== "blob") {
+            continue;
+        }
+
+        const file = match[4]!;
+
+        files.set(file, match[3]!);
+
+        for (let slash = file.lastIndexOf("/"); slash > 0; slash = file.lastIndexOf("/", slash - 1)) {
+            directories.add(file.slice(0, slash));
+        }
+    }
+
+    return { files, directories };
+}
+
+/**
+ * Reads objects' texts with one `git cat-file --batch`, keyed by object id.
+ *
+ * ```ts
+ * await readObjects(git, "/work/widget", ["9f3fa5bb..."]); // -> Map { "9f3fa5bb..." => "name: widget\n..." }
+ * ```
+ */
+export async function readObjects(git: GitRunner, root: string, objects: readonly string[]): Promise<Map<string, string>> {
+    const wanted = [...new Set(objects)];
+    const texts = new Map<string, string>();
+
+    if (wanted.length === 0) {
+        return texts;
+    }
+
+    const result = await git.run(["cat-file", "--batch"], { cwd: root, input: `${wanted.join("\n")}\n` });
+    // Each object: `<object> blob <size>\n<content>\n`; the runner removes the last newline.
+    const output = Buffer.from(`${result.stdout}\n`, "utf8");
+    let offset = 0;
+
+    for (const object of wanted) {
+        const headerEnd = output.indexOf(0x0a, offset);
+        const header = output.subarray(offset, headerEnd).toString("utf8");
+        const size = Number(/ blob (\d+)$/.exec(header)?.[1]);
+
+        /* c8 ignore next 3: git always answers a blob ls-tree listed */
+        if (!Number.isInteger(size)) {
+            throw new ConfigError(`git could not read the object ${object} in ${root}: ${header}`);
+        }
+
+        texts.set(object, output.subarray(headerEnd + 1, headerEnd + 1 + size).toString("utf8"));
+        offset = headerEnd + 1 + size + 1;
+    }
+
+    return texts;
+}
+
+/** What a reader over a listed tree is made from. */
+export interface ListedTreeOptions {
+    readonly root: string;
+    readonly label: string;
+    /** How a file is named in messages: `<ref>:<path>`. */
+    readonly ref: string;
+    readonly listing: TreeListing;
+    /** The texts of objects, by id; a reader asks only for objects its listing holds. */
+    readonly readObjects: (objects: readonly string[]) => Promise<Map<string, string>>;
+}
+
+/**
+ * A reader over a listed tree, its file contents read through `readObjects`: from git when the
+ * objects are there, or from texts already read.
+ */
+export function listedTreeReader(options: ListedTreeOptions): TreeReader {
+    const { files, directories } = options.listing;
+    const readTexts = async (paths: readonly string[]): Promise<Map<string, string>> => {
+        const wanted = paths.map(normalizeTreePath).filter((file) => files.has(file));
+        const objects = await options.readObjects(wanted.map((file) => files.get(file)!));
+        const texts = new Map<string, string>();
+
+        for (const file of wanted) {
+            const text = objects.get(files.get(file)!);
+
+            if (text !== undefined) {
+                texts.set(file, text);
+            }
+        }
+
+        return texts;
+    };
+
+    return {
+        root: options.root,
+        label: options.label,
+        nameOf: (relativePath) => `${options.ref}:${normalizeTreePath(relativePath)}`,
+        isFile: (relativePath) => files.has(normalizeTreePath(relativePath)),
+        isDirectory: (relativePath) => directories.has(normalizeTreePath(relativePath)),
+        async readText(relativePath) {
+            return (await readTexts([relativePath])).get(normalizeTreePath(relativePath));
+        },
+        readTexts,
+        listFiles(relativeDir = "") {
+            const start = normalizeTreePath(relativeDir);
+
+            return [...files.keys()].filter((file) => isBelow(file, start) && file !== start).sort();
+        },
+    };
 }
 
 /**
@@ -132,77 +264,13 @@ interface TreeBlob {
  */
 export async function gitTreeReader(git: GitRunner, root: string, ref: string): Promise<TreeReader> {
     const resolvedRoot = path.resolve(root);
-    const listing = await git.run(["ls-tree", "-r", "-z", "--full-tree", `${ref}^{tree}`], { cwd: resolvedRoot, reject: false });
+    const listing = await listTree(git, resolvedRoot, ref);
 
-    if (listing.exitCode !== 0) {
-        throw new ConfigError(`Sous could not read the files of '${ref}' in the repository at ${resolvedRoot}.\n  ${listing.stderr.trim() || "git listed nothing."}`);
-    }
-
-    const files = new Map<string, TreeBlob>();
-    const directories = new Set<string>([""]);
-
-    for (const line of listing.stdout.split("\0")) {
-        // `<mode> <type> <object>\t<path>`; a submodule is a commit, not a file.
-        const match = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(line);
-
-        if (match === null || match[2] !== "blob") {
-            continue;
-        }
-
-        const file = match[4]!;
-
-        files.set(file, { object: match[3]! });
-
-        for (let slash = file.lastIndexOf("/"); slash > 0; slash = file.lastIndexOf("/", slash - 1)) {
-            directories.add(file.slice(0, slash));
-        }
-    }
-
-    const readTexts = async (paths: readonly string[]): Promise<Map<string, string>> => {
-        const wanted = paths.map(normalizeTreePath).filter((file) => files.has(file));
-        const texts = new Map<string, string>();
-
-        if (wanted.length === 0) {
-            return texts;
-        }
-
-        const input = `${wanted.map((file) => files.get(file)!.object).join("\n")}\n`;
-        const result = await git.run(["cat-file", "--batch"], { cwd: resolvedRoot, input });
-        // Each object: `<object> blob <size>\n<content>\n`; the runner removes the last newline.
-        const output = Buffer.from(`${result.stdout}\n`, "utf8");
-        let offset = 0;
-
-        for (const file of wanted) {
-            const headerEnd = output.indexOf(0x0a, offset);
-            const header = output.subarray(offset, headerEnd).toString("utf8");
-            const size = Number(/ blob (\d+)$/.exec(header)?.[1]);
-
-            /* c8 ignore next 3: git always answers a blob ls-tree listed */
-            if (!Number.isInteger(size)) {
-                throw new ConfigError(`git could not read '${file}' at '${ref}' in ${resolvedRoot}: ${header}`);
-            }
-
-            texts.set(file, output.subarray(headerEnd + 1, headerEnd + 1 + size).toString("utf8"));
-            offset = headerEnd + 1 + size + 1;
-        }
-
-        return texts;
-    };
-
-    return {
+    return listedTreeReader({
         root: resolvedRoot,
         label: `${resolvedRoot} at '${ref}'`,
-        nameOf: (relativePath) => `${ref}:${normalizeTreePath(relativePath)}`,
-        isFile: (relativePath) => files.has(normalizeTreePath(relativePath)),
-        isDirectory: (relativePath) => directories.has(normalizeTreePath(relativePath)),
-        async readText(relativePath) {
-            return (await readTexts([relativePath])).get(normalizeTreePath(relativePath));
-        },
-        readTexts,
-        listFiles(relativeDir = "") {
-            const start = normalizeTreePath(relativeDir);
-
-            return [...files.keys()].filter((file) => isBelow(file, start) && file !== start).sort();
-        },
-    };
+        ref,
+        listing,
+        readObjects: (objects) => readObjects(git, resolvedRoot, objects),
+    });
 }

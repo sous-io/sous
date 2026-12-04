@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RepoEntry, RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome } from "../../types.js";
 import { IndexCacheCore, IndexCacheService, INDEX_SIDECAR_SUFFIX } from "./index-cache.js";
 import { IndexReadError } from "./read-chain.js";
+import { readFormats } from "../../../test/part-b/helpers.js";
 
 const URL = "https://fake.test/acme/recipes";
 const IDENTITY = "fake.test/acme/recipes";
@@ -32,7 +33,7 @@ let reply: ((etag: string | undefined) => RepositoryReadOutcome) | undefined;
 let reads: Array<{ etag?: string; signal?: AbortSignal }>;
 let core: IndexCacheCore;
 
-/** The host serving {@link served}, or failing. */
+/** The host serving {@link served} as a root `sous.index.json`, or failing. */
 function host(): RepositoryHostEntity {
     return {
         id: "fake",
@@ -47,6 +48,11 @@ function host(): RepositoryHostEntity {
                 id: "http",
                 label: "HTTP",
                 async read(request, ctx) {
+                    // A repository released before manifests said where their index is: only a root `sous.index.json`.
+                    if (request.path !== "sous.index.json") {
+                        return { ok: false, reason: `404: ${request.path}`, status: 404 };
+                    }
+
                     reads.push({ ...(request.etag ? { etag: request.etag } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
 
                     if (reply) {
@@ -70,6 +76,7 @@ beforeEach(() => {
         directory: path.join(dir, "_indexes"),
         strategiesFile: path.join(dir, "read-strategies.json"),
         parser: indexFileFormat,
+        formats: readFormats(),
         hosts: () => [host()],
         hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
         now: () => now,
@@ -155,7 +162,11 @@ describe("IndexCacheCore", () => {
      */
     it("should read --latest and fetchUpstream through a strategy that sees the current index", async () => {
         const used: string[] = [];
-        const read = (id: string) => async () => {
+        const read = (id: string) => async (request: { path: string }) => {
+            if (request.path !== "sous.index.json") {
+                return { ok: false as const, reason: `404: ${request.path}`, status: 404 };
+            }
+
             used.push(id);
 
             return { ok: true as const, text: JSON.stringify(served), ref: "HEAD" };
@@ -164,6 +175,7 @@ describe("IndexCacheCore", () => {
             directory: path.join(dir, "github-like"),
             strategiesFile: path.join(dir, "github-like-strategies.json"),
             parser: indexFileFormat,
+            formats: readFormats(),
             hosts: () => [{ ...host(), readStrategies: [{ id: "raw", label: "raw", servesCachedCopies: true, read: read("raw") }, { id: "api", label: "api", onlyForCurrentReads: true, read: read("api") }] }],
             hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
             now: () => now,

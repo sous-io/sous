@@ -1,7 +1,8 @@
 /**
- * The index cache: one copy of each repository's `sous.index.json`
- * under `$SOUS_HOME/cache/_indexes/<identity>.json`, beside a sidecar recording when it was
- * fetched and checked. A failed upstream check never breaks a build: when a cached copy exists it
+ * The index cache: one copy of each repository's index under
+ * `$SOUS_HOME/cache/_indexes/<identity>.json`, beside a sidecar recording when it was fetched and
+ * checked. The index is read where the repository's `sous.repo.yaml` says it is (`published-read.ts`):
+ * embedded in the manifest, in an index file, or built from the repository's tags (`from-tags.ts`). A failed upstream check never breaks a build: when a cached copy exists it
  * is used, marked `stale`.
  *
  * An overlay folds facts sous knows (the core recipe it ships) into every copy it hands out, never
@@ -16,7 +17,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, NotFoundError } from "@sous-io/sous-plugin-api";
-import type { ContentHash, IndexFile, WritableFormatParser } from "@sous-io/sous-plugin-formats/types";
+import type { ContentHash, FormatsRepoLocation, IndexFile, WritableFormatParser } from "@sous-io/sous-plugin-formats/types";
 import type {
     CachedIndex,
     EnsureInStoreOptions,
@@ -37,10 +38,15 @@ import { ensureInStore } from "../fetch/restore.js";
 import { DEFAULT_FRESHNESS_SECONDS } from "../constants.js";
 import { hostFor, identitySegments, messageOf } from "../support.js";
 import { shouldCheckUpstream } from "./freshness.js";
+import type { TagsIndexBuilder } from "./from-tags.js";
+import { fromIndexFile, followManifest, missingIndexFile, readPublishedData, type PublishedRead, type PublishedReadFormats, type RepoFileReader } from "./published-read.js";
 import { DEFAULT_STRATEGY_MEMORY_SECONDS, findToken, IndexReadError, readThroughChain, stillFirst, StrategyMemoryFile } from "./read-chain.js";
 
-/** The file every index is read from. */
+/** The index file of a repository released before its manifest said where its index is. */
 export const INDEX_FILE_NAME = "sous.index.json";
+
+/** What `IndexMeta.readFrom` says of an index built from a repository's tags. */
+export const READ_FROM_TAGS = "tags";
 
 /** The suffix of the sidecar beside each cached index. */
 export const INDEX_SIDECAR_SUFFIX = ".meta.json";
@@ -65,10 +71,16 @@ export interface IndexCacheCoreOptions {
     /** `read-strategies.json`. */
     readonly strategiesFile: string;
     readonly parser: WritableFormatParser<IndexFile>;
+    /** The manifest formats a repository's `sous.repo.yaml` is read with. */
+    readonly formats: Omit<PublishedReadFormats, "indexFile" | "repoLocation"> & { readonly repoLocation: PublishedReadFormats["repoLocation"] & Pick<FormatsRepoLocation, "find"> };
+    /** Builds the index of a repository that publishes through its tags alone; without it, such a repository cannot be read. */
+    readonly tags?: TagsIndexBuilder;
     /** The `repository-host` entities, read on every fetch. */
     readonly hosts: () => readonly RepositoryHostEntity[];
     /** What a host's methods get. */
     readonly hostContext: () => RepositoryHostContext;
+    /** The running sous version, recorded as the generator of an index sous makes up itself. */
+    readonly generator?: () => string;
     /** How long a remembered read strategy or clone URL stays first (`store.strategyMemorySeconds`). Default seven days. */
     readonly strategyMemorySeconds?: () => number;
     readonly now?: () => Date;
@@ -96,6 +108,18 @@ export interface CoreGetOptions extends GetIndexOptions {
  */
 export const FAILED_CHECK_RETRY_MS = 60_000;
 
+/** What reading upstream gave: an index, or word that the cached copy's file has not changed. */
+type Upstream =
+    | {
+          readonly index: IndexFile;
+          readonly etag?: string;
+          readonly strategy: string;
+          readonly readFrom: string;
+          /** Built from tags without the versions' dependencies: handed out, never cached. */
+          readonly partial?: true;
+      }
+    | { readonly notModified: true; readonly etag?: string; readonly strategy: string; readonly readFrom: string };
+
 /** The identity-keyed index cache. */
 export class IndexCacheCore {
     private overlay: IndexOverlay | undefined;
@@ -113,6 +137,8 @@ export class IndexCacheCore {
     private readonly readTokens = new Map<string, { token?: RepositoryToken; refused: readonly string[] }>();
     /** The token each repository's downloads use in this process, looked up once. */
     private readonly downloadTokens = new Map<string, Promise<RepositoryToken | undefined>>();
+    /** The repositories whose index is being built from tags, so settling never waits on itself. */
+    private readonly buildingFromTags = new Set<string>();
 
     constructor(private readonly options: IndexCacheCoreOptions) {
         this.memory = new StrategyMemoryFile(options.strategiesFile);
@@ -308,7 +334,7 @@ export class IndexCacheCore {
     /** Reads upstream, falling back to the cached copy as `stale` when the read fails. */
     private async checkUpstream(target: IndexTarget, cached: IndexFile | undefined, meta: IndexMeta | undefined, options: CoreGetOptions): Promise<CacheLookup> {
         try {
-            const lookup = await this.refresh(target, options.signal, cached === undefined ? undefined : meta?.etag, options.hosts, options.latest === true);
+            const lookup = await this.refresh(target, options.signal, cached === undefined ? undefined : meta, options.hosts, options.latest === true);
 
             this.failedChecks.delete(target.identity);
 
@@ -366,15 +392,49 @@ export class IndexCacheCore {
         return this.applyOverlay(target.identity, outcome.index);
     }
 
+    /**
+     * The index a working copy of a repository on this machine holds, read as a client reads the
+     * repository: its `sous.repo.yaml` first, and then what it says. `undefined` when it holds none it
+     * can read, or publishes through its tags (read upstream like any other repository then).
+     */
+    readCheckout(directory: string): IndexFile | undefined {
+        const formats = { ...this.options.formats, indexFile: this.options.parser };
+        const options = { label: directory, fallbackName: path.basename(directory), now: this.now, ...(this.options.generator === undefined ? {} : { generator: this.options.generator() }) };
+        const text = (relative: string) => fs.readFileSync(path.join(directory, ...relative.split("/")), "utf8");
+
+        try {
+            const location = this.options.formats.repoLocation.find(directory);
+
+            if (location === undefined) {
+                return asIndex(fromIndexFile({ found: true, text: text(INDEX_FILE_NAME) }, INDEX_FILE_NAME, formats, options));
+            }
+
+            const manifestPath = path.relative(directory, location.path).split(path.sep).join("/");
+            const said = followManifest(manifestPath, text(manifestPath), formats, options);
+
+            if (said.kind === "index") {
+                return said.index;
+            }
+
+            if (said.kind === "file") {
+                return asIndex(fs.existsSync(path.join(directory, ...said.path.split("/"))) ? fromIndexFile({ found: true, text: text(said.path) }, said.path, formats, options) : missingIndexFile(said, options));
+            }
+        } catch {
+            // A checkout it cannot read is read upstream instead.
+        }
+
+        return undefined;
+    }
+
     /** Forgets a repository's cached index and sidecar. */
     forget(identity: string): void {
         fs.rmSync(this.indexPath(identity), { force: true });
         fs.rmSync(this.sidecarPath(identity), { force: true });
     }
 
-    /** Reads upstream and writes the result. */
-    private async refresh(target: IndexTarget, signal: AbortSignal | undefined, etag: string | undefined, hosts: readonly RepositoryHostEntity[] | undefined, current = false): Promise<CacheLookup> {
-        const outcome = await this.readUpstream(target, signal, etag, hosts, current);
+    /** Reads upstream and writes the result; an index built incompletely from tags is handed out, never written. */
+    private async refresh(target: IndexTarget, signal: AbortSignal | undefined, cachedMeta: IndexMeta | undefined, hosts: readonly RepositoryHostEntity[] | undefined, current = false): Promise<CacheLookup> {
+        const outcome = await this.readUpstream(target, signal, cachedMeta, hosts, current);
         const timestamp = this.now().toISOString();
         const previous = this.readMeta(target.identity);
 
@@ -387,12 +447,17 @@ export class IndexCacheCore {
                 identity: target.identity,
                 lastCheckedAt: timestamp,
                 strategy: outcome.strategy,
+                readFrom: outcome.readFrom,
                 ...(outcome.etag ?? previous?.etag ? { etag: outcome.etag ?? previous?.etag } : {}),
             };
 
             this.writeMeta(target.identity, meta);
 
             return { repo: target.name, index, source: "cache", meta };
+        }
+
+        if (outcome.partial === true) {
+            return { repo: target.name, index: this.applyOverlay(target.identity, outcome.index), source: "network" };
         }
 
         const hash = this.writeIndex(target.identity, outcome.index);
@@ -403,6 +468,7 @@ export class IndexCacheCore {
             lastCheckedAt: timestamp,
             hash,
             strategy: outcome.strategy,
+            readFrom: outcome.readFrom,
             ...(outcome.etag === undefined ? {} : { etag: outcome.etag }),
         };
 
@@ -411,14 +477,12 @@ export class IndexCacheCore {
         return { repo: target.name, index: this.applyOverlay(target.identity, outcome.index), source: "network", meta };
     }
 
-    /** Reads the index file through the host's strategies and parses it. */
-    private async readUpstream(
-        target: IndexTarget,
-        signal: AbortSignal | undefined,
-        etag: string | undefined,
-        hosts: readonly RepositoryHostEntity[] | undefined,
-        current = false,
-    ): Promise<{ index: IndexFile; etag?: string; strategy: string } | { notModified: true; etag?: string; strategy: string }> {
+    /**
+     * Reads what the repository publishes, through the host's strategies: its `sous.repo.yaml`
+     * first, and then what it says (`readPublishedData`). A strategy that reached the repository
+     * and found a file missing reads the rest of its files; one that read a file reads the rest too.
+     */
+    private async readUpstream(target: IndexTarget, signal: AbortSignal | undefined, cachedMeta: IndexMeta | undefined, hosts: readonly RepositoryHostEntity[] | undefined, current = false): Promise<Upstream> {
         const host = hostFor(hosts ?? this.options.hosts(), target.url, target.provider);
 
         if (host === undefined) {
@@ -427,43 +491,112 @@ export class IndexCacheCore {
             });
         }
 
-        const context = this.options.hostContext();
-        const outcome = await readThroughChain(
-            {
-                identity: target.identity,
-                label: target.name,
-                repository: host.canonicalize(target.url),
-                host,
-                path: INDEX_FILE_NAME,
-                ...(etag === undefined ? {} : { etag }),
-                ...(current ? { current: true } : {}),
-            },
-            this.memory,
-            signal === undefined ? context : { ...context, signal },
-            { now: this.now, memorySeconds: this.memorySeconds(), warned: this.warnedTokens },
-        );
+        const base = this.options.hostContext();
+        const context = signal === undefined ? base : { ...base, signal };
+        const repository = host.canonicalize(target.url);
+        let strategy = "";
+        let only: string | undefined;
+        const read: RepoFileReader = async (file, etag) => {
+            try {
+                const outcome = await readThroughChain(
+                    {
+                        identity: target.identity,
+                        label: target.name,
+                        repository,
+                        host,
+                        path: file,
+                        ...(etag === undefined ? {} : { etag }),
+                        ...(current ? { current: true } : {}),
+                        ...(only === undefined ? {} : { only }),
+                    },
+                    this.memory,
+                    context,
+                    { now: this.now, memorySeconds: this.memorySeconds(), warned: this.warnedTokens },
+                );
 
-        this.readTokens.set(target.identity, { ...(outcome.token === undefined ? {} : { token: outcome.token }), refused: outcome.refusedTokens ?? [] });
+                this.readTokens.set(target.identity, { ...(outcome.token === undefined ? {} : { token: outcome.token }), refused: outcome.refusedTokens ?? [] });
+                strategy = outcome.strategy;
+                only = outcome.strategy;
 
-        if ("notModified" in outcome) {
-            return { notModified: true, strategy: outcome.strategy, ...(outcome.etag === undefined ? {} : { etag: outcome.etag }) };
+                return "notModified" in outcome
+                    ? { found: true, notModified: true, ...(outcome.etag === undefined ? {} : { etag: outcome.etag }) }
+                    : { found: true, text: outcome.text, ...(outcome.etag === undefined ? {} : { etag: outcome.etag }) };
+            } catch (error) {
+                if (error instanceof IndexReadError && error.missing) {
+                    only ??= error.missingIn[0];
+
+                    return { found: false };
+                }
+
+                throw error;
+            }
+        };
+        // A copy cached before sidecars said where it came from was read from the root index.
+        const cachedFrom = cachedMeta === undefined ? undefined : (cachedMeta.readFrom ?? INDEX_FILE_NAME);
+        const published = await readPublishedData(read, { ...this.options.formats, indexFile: this.options.parser }, {
+            label: target.url,
+            fallbackName: repository.name,
+            etagOf: (file) => (cachedFrom === file ? cachedMeta?.etag : undefined),
+            ...(this.options.generator === undefined ? {} : { generator: this.options.generator() }),
+            now: this.now,
+        });
+
+        if (published.kind === "not-modified") {
+            return { notModified: true, strategy, readFrom: published.readFrom, ...(published.etag === undefined ? {} : { etag: published.etag }) };
         }
 
-        let parsed: unknown;
+        if (published.kind === "index") {
+            return { index: published.index, strategy, readFrom: published.readFrom, ...(published.etag === undefined ? {} : { etag: published.etag }) };
+        }
+
+        const built = await this.buildFromTags(target, host, repository, context, hosts);
+
+        return { index: built.index, strategy, readFrom: READ_FROM_TAGS, ...(built.complete ? {} : { partial: true }) };
+    }
+
+    /** Builds a repository's index from its tags, settling dependencies through this cache. */
+    private async buildFromTags(
+        target: IndexTarget,
+        host: RepositoryHostEntity,
+        repository: CanonicalRepository,
+        context: RepositoryHostContext,
+        hosts: readonly RepositoryHostEntity[] | undefined,
+    ): Promise<{ index: IndexFile; complete: boolean }> {
+        if (this.options.tags === undefined) {
+            throw new ConfigError(`'${target.name}' publishes through its tags alone, and this command cannot read tags.`);
+        }
+
+        const first = this.downloadFirst(target.identity);
+        const token = await this.downloadToken(target.identity, host, repository, context);
+
+        this.buildingFromTags.add(target.identity);
 
         try {
-            parsed = JSON.parse(outcome.text);
-        } catch (error) {
-            throw new ConfigError(`The index that ${target.url} published is not valid JSON.`, {
-                details: [messageOf(error), "A repository's index is written by 'sous repo release'; this one may be damaged or may not be a sous repository at all."],
-            });
-        }
+            const built = await this.options.tags.build({
+                identity: target.identity,
+                fallbackName: repository.name,
+                host,
+                repository,
+                context,
+                ...(token === undefined ? {} : { token }),
+                ...(first === undefined ? {} : { first }),
+                readIndex: async (location) => {
+                    if (this.buildingFromTags.has(location.identity)) {
+                        throw new ConfigError(`settling it would read ${location.identity}, whose index is being built from its tags right now.`);
+                    }
 
-        return {
-            index: this.options.parser.parse(parsed, `${target.url} (${outcome.ref})`),
-            strategy: outcome.strategy,
-            ...(outcome.etag === undefined ? {} : { etag: outcome.etag }),
-        };
+                    const lookup = await this.get({ name: location.identity, url: location.url, identity: location.identity, provider: location.provider }, { ...(hosts === undefined ? {} : { hosts }) });
+
+                    return lookup.index;
+                },
+            });
+
+            this.noteDownload(target.identity, built.url, first);
+
+            return built;
+        } finally {
+            this.buildingFromTags.delete(target.identity);
+        }
     }
 
     /** Folds the overlay in; an overlay that throws is ignored. */
@@ -485,6 +618,11 @@ export class IndexCacheCore {
 
         return path.join(this.options.directory, ...segments, `${last}${suffix}`);
     }
+}
+
+/** The index a read gave, or `undefined` for any other answer. */
+function asIndex(read: PublishedRead): IndexFile | undefined {
+    return read.kind === "index" ? read.index : undefined;
 }
 
 /** The hash of a text, in the content-hash form. */
@@ -592,15 +730,9 @@ export class IndexCacheService implements RecipesIndexCache {
             return undefined;
         }
 
-        const file = path.join(checkout, INDEX_FILE_NAME);
+        const index = this.core.readCheckout(checkout);
 
-        try {
-            const index = this.core.parse(JSON.parse(fs.readFileSync(file, "utf8")), file);
-
-            return { repo, index, source: "link" };
-        } catch {
-            return undefined;
-        }
+        return index === undefined ? undefined : { repo, index, source: "link" };
     }
 
     private target(repo: string): IndexTarget {

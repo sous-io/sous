@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*",
+    "@sous-io/sous-lib-repository-hosts": "workspace:*",
     "@sous-io/sous-plugin-cli": "workspace:*",
     "@sous-io/sous-plugin-host": "workspace:*",
     "@types/semver": "^7.8.0"

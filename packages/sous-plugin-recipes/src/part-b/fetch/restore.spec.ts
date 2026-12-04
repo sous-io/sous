@@ -9,6 +9,7 @@ import type { RecipesStore, RepositoryHostContext, RepositoryHostEntity } from "
 import { IndexCacheCore } from "../index-cache/index-cache.js";
 import { IndexReadError } from "../index-cache/read-chain.js";
 import { ensureInStore, type RestoreTarget } from "./restore.js";
+import { readFormats } from "../../../test/part-b/helpers.js";
 
 const URL = "https://github.com/sous-io/sous-recipes";
 const IDENTITY = "github.com/sous-io/sous-recipes";
@@ -53,6 +54,7 @@ beforeEach(() => {
         directory: path.join(dir, "_indexes"),
         strategiesFile: path.join(dir, "read-strategies.json"),
         parser: indexFileFormat,
+        formats: readFormats(),
         hosts: () => [offlineHost],
         hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
     });
@@ -115,7 +117,15 @@ describe("ensureInStore() and retired recipes", () => {
         const fetched: Array<{ path: string; tag: string }> = [];
         const host = {
             ...offlineHost,
-            readStrategies: [{ id: "http", label: "HTTP without token", read: async () => ({ ok: true, text: JSON.stringify(upstream), ref: "HEAD" }) }],
+            // A repository released before manifests said where their index is: only a root `sous.index.json`.
+            readStrategies: [
+                {
+                    id: "http",
+                    label: "HTTP without token",
+                    read: async (request: { path: string }) =>
+                        request.path === "sous.index.json" ? { ok: true, text: JSON.stringify(upstream), ref: "HEAD" } : { ok: false, reason: `404: ${request.path}`, status: 404 },
+                },
+            ],
             fetchRecipeTree: async (_repository: unknown, recipePath: string, tag: string, into: string) => {
                 fetched.push({ path: recipePath, tag });
                 fs.mkdirSync(into, { recursive: true });

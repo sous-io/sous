@@ -238,6 +238,9 @@ importers:
       '@sous-io/sous-lib-core':
         specifier: workspace:*
         version: link:../sous-lib-core
+      '@sous-io/sous-lib-repository-hosts':
+        specifier: workspace:*
+        version: link:../sous-lib-repository-hosts
       '@sous-io/sous-plugin-cli':
         specifier: workspace:*
         version: link:../sous-plugin-cli
