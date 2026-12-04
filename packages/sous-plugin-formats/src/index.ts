@@ -1,5 +1,6 @@
 /**
- * sous-plugin-formats: One parser per on-disk format, reading manifests, and the recipe content hash.
+ * sous-plugin-formats: One parser per on-disk format, reading manifests, where a repository's
+ * manifest is, release tag names, and the recipe content hash.
  *
  * The contract other plugins code against is `./types.ts`.
  * Parsing is pure: a lockfile never gets an identity worked out here (`recipes.lock` does that after
@@ -8,11 +9,14 @@
 
 import { definePlugin, SousError, type PluginDefinition, type ServiceContext } from "@sous-io/sous-plugin-api";
 import { createManifests } from "./manifests.js";
+import { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES } from "./repo-location.js";
+import { recipeTags } from "./tags.js";
 import {
   createRecipeManifestFormat,
   indexFileFormat,
   linksMapFormat,
   lockfileFormat,
+  namespaceManifestFormat,
   repoManifestFormat,
   storeEntryFormat,
   variableDefinitionFormat,
@@ -62,6 +66,17 @@ export const formatsPlugin: PluginDefinition = definePlugin({
 
         sous.services.add("formats.lockfile", () => lockfileFormat, once);
         sous.services.add("formats.repo-manifest", () => repoManifestFormat, once);
+        sous.services.add("formats.namespace-manifest", () => namespaceManifestFormat, once);
+        sous.services.add(
+            "formats.repo-location",
+            () => ({
+                directories: REPO_MANIFEST_DIRECTORIES,
+                find: (root) => locateRepoManifest(root),
+                publishedData: (manifest, location) => publishedDataOf(manifest, location),
+            }),
+            once,
+        );
+        sous.services.add("formats.tags", () => recipeTags, once);
         sous.services.add("formats.index-file", () => indexFileFormat, once);
         sous.services.add("formats.links-map", () => linksMapFormat, once);
         sous.services.add("formats.store-entry", () => storeEntryFormat, once);
@@ -81,10 +96,32 @@ export {
     indexFileFormat,
     linksMapFormat,
     lockfileFormat,
+    namespaceManifestFormat,
     repoManifestFormat,
     storeEntryFormat,
     variableDefinitionFormat,
 } from "./parsers.js";
+export { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES } from "./repo-location.js";
+export {
+    formatHashTrailer,
+    parseHashTrailer,
+    parseRecipeTag,
+    recipeTagKey,
+    recipeTags,
+    SOUS_HASH_TRAILER,
+    tagFor,
+    tagMessageWithHash,
+    tagOfKey,
+} from "./tags.js";
+export {
+    embeddedIndexOf,
+    INDEX_EMBEDDED,
+    INDEX_TAGS,
+    REPO_MANIFEST_FIELD_ORDER,
+    REPO_MANIFEST_GENERATED_MARKER,
+    REPO_MANIFEST_HEADER,
+    stringifyRepoManifest,
+} from "./formats/repo-manifest.js";
 export { hashDirectory, hashDirectorySync, hashesEqual, isContentHash, recipeHash } from "./recipe-hash.js";
 export { mergeLinksMaps } from "./formats/links-map.js";
 export { storeEntryKey } from "./formats/store-entry.js";
@@ -94,8 +131,10 @@ export {
     LINKS_FILENAME,
     LOCKFILE_FILENAME,
     MANIFEST_EXTENSIONS,
+    NAMESPACE_MANIFEST_BASENAME,
     RECIPE_MANIFEST_BASENAME,
     REPO_MANIFEST_BASENAME,
+    SOUS_DIRNAME,
     STORE_ENTRY_FILENAME,
     CONTENT_HASH_PATTERN,
     KEBAB_NAME_PATTERN,

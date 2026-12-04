@@ -29,6 +29,15 @@ export const INDEX_FILE = "sous.index.json";
 /** Every name a manifest may have, in the order they are looked for. */
 export const MANIFEST_EXTENSIONS = [".yaml", ".yml", ".json", ".jsonc"] as const;
 
+/**
+ * A recipe manifest a release can publish: it names its namespace and its version. The manifest
+ * format leaves both optional; a release requires them.
+ */
+export type PublishableRecipeManifest = RecipeManifest & { namespace: string; version: string };
+
+/** A repository manifest a release can work from: it names the repository. */
+export type ReleasableRepoManifest = RepoManifest & { name: string };
+
 /** One recipe folder that was found, read and checked. */
 export interface ValidatedRecipe {
     /** The folder, relative to the repository root, as the repository manifest lists it. */
@@ -37,7 +46,7 @@ export interface ValidatedRecipe {
     readonly dir: string;
     /** The recipe manifest inside it, absolute. */
     readonly manifestPath: string;
-    readonly manifest: RecipeManifest;
+    readonly manifest: PublishableRecipeManifest;
     /** `namespace/name`. */
     readonly key: string;
     /** The manifest exactly as it was parsed, `x-` keys included. */
@@ -48,7 +57,7 @@ export interface ValidatedRecipe {
 export interface RepoValidation {
     readonly rootDir: string;
     readonly manifestPath: string;
-    readonly manifest: RepoManifest;
+    readonly manifest: ReleasableRepoManifest;
     /** Every recipe that could be read, in the order the repository manifest lists them. */
     readonly recipes: ValidatedRecipe[];
     /** Errors and warnings together. */
@@ -119,7 +128,16 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
         throw new ConfigError(`${rootDir} holds no '${REPO_MANIFEST_FILE}', so it is not a sous recipe repository.`);
     }
 
-    const manifest = tools.repoManifest.parse(await tools.manifests.readFile(manifestPath), manifestPath);
+    const parsed = tools.repoManifest.parse(await tools.manifests.readFile(manifestPath), manifestPath);
+
+    if (parsed.name === undefined) {
+        throw new ConfigError(
+            `The repository manifest at ${manifestPath} names no 'name'.\n` +
+                `  A repository this version of sous releases names itself; add a 'name', such as 'team-recipes'.`,
+        );
+    }
+
+    const manifest = parsed as ReleasableRepoManifest;
     const problems: ReleaseProblem[] = [];
     const recipes: ValidatedRecipe[] = [];
     const seenKeys = new Map<string, string>();
@@ -133,7 +151,7 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
             continue;
         }
 
-        if (!Object.hasOwn(manifest.namespaces, found.manifest.namespace)) {
+        if (!Object.hasOwn(manifest.namespaces ?? {}, found.manifest.namespace)) {
             problems.push({
                 level: "error",
                 recipe: found.key,
@@ -272,6 +290,18 @@ async function readRecipe(
     manifestName: string,
     problems: ReleaseProblem[],
 ): Promise<ValidatedRecipe | undefined> {
+    if (/[*?[\]{}]/.test(recipePath)) {
+        problems.push({
+            level: "error",
+            where: recipePath,
+            message:
+                `this entry is a glob pattern, and this version of sous releases only recipe folders listed one by ` +
+                `one. List each recipe folder under 'recipes' in ${manifestName}.`,
+        });
+
+        return undefined;
+    }
+
     if (!isDirectory(dir)) {
         problems.push({
             level: "error",
@@ -307,12 +337,33 @@ async function readRecipe(
     try {
         const raw = await tools.manifests.readFile(manifestPath);
         const manifest = tools.recipeManifest.parse(raw, manifestPath);
+        const where = relative(rootDir, manifestPath);
+
+        if (manifest.namespace === undefined) {
+            problems.push({
+                level: "error",
+                where,
+                message: `the recipe manifest names no 'namespace'. A recipe this repository publishes names its namespace; add one.`,
+            });
+
+            return undefined;
+        }
+
+        if (manifest.version === undefined) {
+            problems.push({
+                level: "error",
+                where,
+                message: `the recipe manifest names no 'version'. A recipe this repository publishes has a version; add one, such as '1.0.0'.`,
+            });
+
+            return undefined;
+        }
 
         return {
             path: recipePath,
             dir,
             manifestPath,
-            manifest,
+            manifest: manifest as PublishableRecipeManifest,
             key: `${manifest.namespace}/${manifest.name}`,
             raw,
         };

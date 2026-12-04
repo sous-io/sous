@@ -181,6 +181,30 @@ describe("parseRecipeManifest()", () => {
       "workflow/task-files"
     );
   });
+
+  /**
+   * A recipe that is not published yet needs no version, and a recipe may
+   * leave its namespace to be worked out from where it lives; both fields are
+   * then absent from the parsed manifest.
+   *
+   * parseRecipeManifest({ formatVersion: 1, name: "review-helpers" }, source);
+   * // -> { formatVersion: 1, name: "review-helpers", contents: [] }
+   */
+  it("should accept a manifest with no namespace and no version", () => {
+    const parsed = parseRecipeManifest({ formatVersion: 1, name: "review-helpers" }, SOURCE);
+    expect(parsed).toEqual({ formatVersion: 1, name: "review-helpers", contents: [] });
+  });
+
+  /**
+   * A manifest with no namespace has no key yet, so asking for one is an
+   * error that says what to add.
+   *
+   * recipeManifestKey({ name: "review-helpers", ... });  // -> throws a ConfigError
+   */
+  it("should refuse a key for a manifest with no namespace", () => {
+    const parsed = parseRecipeManifest({ formatVersion: 1, name: "review-helpers" }, SOURCE);
+    expect(() => recipeManifestKey(parsed)).toThrow(/names no namespace/);
+  });
 });
 
 describe("recipe manifest dependency lists", () => {

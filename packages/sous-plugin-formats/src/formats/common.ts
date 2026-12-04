@@ -63,8 +63,17 @@ export const REPO_MANIFEST_BASENAME = "sous.repo";
 /** Base name (without extension) of a recipe manifest, in each recipe folder. */
 export const RECIPE_MANIFEST_BASENAME = "sous.recipe";
 
-/** File name of the machine-written repo index, at a repo's root. */
+/** Base name (without extension) of a namespace manifest, which describes one namespace. */
+export const NAMESPACE_MANIFEST_BASENAME = "sous.namespace";
+
+/** File name of the machine-written repo index, beside the repo manifest. */
 export const INDEX_FILENAME = "sous.index.json";
+
+/**
+ * Directory, at a repository root, that holds sous's own files. A repository
+ * manifest is looked for at the root first, then in this directory.
+ */
+export const SOUS_DIRNAME = ".sous";
 
 /** File name of the project lockfile, inside the project's `.sous/` directory. */
 export const LOCKFILE_FILENAME = "sous.lock.json";
@@ -459,7 +468,7 @@ export function stableJsonStringify(value: unknown): string {
 }
 
 /** Recursively rebuilds plain objects with their keys in sorted order. */
-function sortKeysDeep(value: unknown): unknown {
+export function sortKeysDeep(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeysDeep);
   if (!isPlainObject(value)) return value;
 

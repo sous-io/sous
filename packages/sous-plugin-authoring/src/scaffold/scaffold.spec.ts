@@ -170,7 +170,7 @@ describe("scaffoldRepo()", () => {
       manifestPath
     );
     expect(manifest.name).toBe("my-recipes");
-    expect(Object.keys(manifest.namespaces)).toEqual(["my-recipes"]);
+    expect(Object.keys(manifest.namespaces ?? {})).toEqual(["my-recipes"]);
     expect(manifest.recipes).toEqual([`recipes/my-recipes/${EXAMPLE_RECIPE_NAME}`]);
 
     const recipePath = path.join(target, manifest.recipes[0]!, "sous.recipe.yaml");
@@ -298,7 +298,7 @@ describe("scaffoldRepo()", () => {
       manifestPath
     );
     expect(manifest.name).toBe("custom-name");
-    expect(Object.keys(manifest.namespaces)).toEqual(["core"]);
+    expect(Object.keys(manifest.namespaces ?? {})).toEqual(["core"]);
     expect(manifest.recipes).toEqual([`recipes/core/${EXAMPLE_RECIPE_NAME}`]);
   });
 

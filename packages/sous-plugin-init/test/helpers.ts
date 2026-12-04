@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { BufferedReporter, type Context, IntentOutputs, scriptedPrompter } from "@sous-io/sous-plugin-api";
 import type { BuildResult } from "@sous-io/sous-plugin-build/types";
 import type { ConfigFilesLoader } from "@sous-io/sous-plugin-config-files/types";
+import { locateRepoManifest } from "@sous-io/sous-plugin-formats";
 import { createDirectories, createGitignore } from "@sous-io/sous-plugin-host";
 import { handle as hooksHandle } from "../src/init-hooks.js";
 import type { InitHooksInput } from "../src/types.js";
@@ -146,6 +147,7 @@ export function initContext(options: InitContextOptions = {}): { ctx: Context; r
         }),
         "config-files.loader": { ...fakeLoader, ...options.loader },
         "formats.lockfile": fakeLockfileFormat,
+        "formats.repo-location": { find: locateRepoManifest },
         ...options.services,
     };
     const ctx = {

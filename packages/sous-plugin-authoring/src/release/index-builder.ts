@@ -38,7 +38,9 @@ import {
 } from "../shared/refs.js";
 import { INDEX_FILE, toPosix, validateRepo, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import type { SettledDependency } from "./settle.js";
-import { groupTagsByKey, listRecipeTags, tagFor, type RecipeTag } from "./tags.js";
+import { tagFor } from "@sous-io/sous-plugin-formats";
+import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
+import { groupTagsByKey, listRecipeTags } from "./tags.js";
 
 /** A version ready to publish with no tag yet. */
 export interface PendingRelease {
@@ -107,7 +109,7 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
     const pending: PendingRelease[] = [];
     const namespaces: IndexFile["namespaces"] = {};
 
-    for (const [name, declaration] of Object.entries(validation.manifest.namespaces)) {
+    for (const [name, declaration] of Object.entries(validation.manifest.namespaces ?? {})) {
         namespaces[name] = declaration.description === undefined ? {} : { description: declaration.description };
     }
 
@@ -811,7 +813,7 @@ async function checkTaggedMetadata(
         ];
     }
 
-    let taggedVersion: string;
+    let taggedVersion: string | undefined;
 
     try {
         taggedVersion = tools.recipeManifest.parse(tools.manifests.parseText(text, manifestName), `${tag}:${file}`).version;
@@ -833,7 +835,7 @@ async function checkTaggedMetadata(
                 recipe: key,
                 where,
                 message:
-                    `the tag '${tag}' carries a manifest declaring version ${taggedVersion}, not ${version}. Recipe metadata ` +
+                    `the tag '${tag}' carries a manifest declaring ${taggedVersion === undefined ? "no version" : `version ${taggedVersion}`}, not ${version}. Recipe metadata ` +
                     `is the source of truth for versions, so the tag is wrong; delete it and let 'sous repo release' cut it again.`,
             },
         ];

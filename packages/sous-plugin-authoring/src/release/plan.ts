@@ -18,7 +18,9 @@ import type { RepoGit } from "../shared/git.js";
 import { isNamedRef, keyOf, locationOf, namespaceNameOf, readingsOf } from "../shared/refs.js";
 import { toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import { nextVersion } from "./bump.js";
-import { listRecipeTags, tagOfKey, type RecipeTag } from "./tags.js";
+import { tagOfKey } from "@sous-io/sous-plugin-formats";
+import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
+import { listRecipeTags } from "./tags.js";
 
 /** Which recipes a run may touch. */
 export interface ReleaseScope {

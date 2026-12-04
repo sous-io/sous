@@ -13,6 +13,9 @@
  * Every object in it is a `forwardCompatibleObject`: a field a later sous adds is
  * kept and ignored rather than refused, so an index published by a newer sous
  * still reads here. The fields this version defines are validated in full.
+ *
+ * A repository manifest may hold the same data itself, under `published:`
+ * (`publishedIndexSchema`, read by `repo-manifest.ts`).
  */
 
 import { z } from "zod";
@@ -220,20 +223,12 @@ export const indexNamespaceSchema = forwardCompatibleObject({
   description: z.string().optional(),
 });
 
-/** The repo index schema. */
-export const indexFileSchema = forwardCompatibleObject({
-  /**
-   * A plain-language note about where this copy of the index came from. JSON
-   * has no comment syntax and an index is machine-written, so this is the one
-   * place a writer can say something to whoever opens the file. Sous ignores
-   * the value everywhere except one place: the seed index it writes for its
-   * own built-in repository carries `SEED_INDEX_COMMENT`, which is how a
-   * later run recognizes its own placeholder and is willing to replace it.
-   */
-  $comment: z.string().optional(),
-  formatVersion: formatVersionSchema,
-  /** The repo's suggested short name, copied from its manifest. */
-  name: repoNameSchema,
+/**
+ * The fields of an index that say what a repository published. A separate
+ * `sous.index.json` holds them beside its own `formatVersion` and `name`; a
+ * repository manifest that embeds its index holds them under `published:`.
+ */
+const publishedShape = {
   /** When this index was generated. */
   generatedAt: isoTimestampSchema,
   /** The version of sous that generated it. */
@@ -248,7 +243,17 @@ export const indexFileSchema = forwardCompatibleObject({
    * `recipes` and `retired`.
    */
   retired: z.record(recipeKeySchema, indexRetiredRecipeSchema).optional(),
-}).superRefine((index, ctx) => {
+};
+
+/** What `checkPublishedEntries` reads of an index or a `published:` block. */
+interface PublishedEntries {
+  namespaces: Record<string, unknown>;
+  recipes: Record<string, { versions: Record<string, { tag: string }> }>;
+  retired?: Record<string, { versions: Record<string, { tag: string }> }> | undefined;
+}
+
+/** The checks across fields that every index, separate or embedded, must pass. */
+function checkPublishedEntries(index: PublishedEntries, ctx: z.RefinementCtx): void {
   // A recipe whose namespace is not declared could never be resolved, so a
   // release that produced one is broken; say which recipe and which namespace.
   for (const key of Object.keys(index.recipes)) {
@@ -301,7 +306,34 @@ export const indexFileSchema = forwardCompatibleObject({
       message: `is also listed under 'recipes'; a recipe is either published or retired`,
     });
   }
-});
+}
+
+/** The repo index schema. */
+export const indexFileSchema = forwardCompatibleObject({
+  /**
+   * A plain-language note about where this copy of the index came from. JSON
+   * has no comment syntax and an index is machine-written, so this is the one
+   * place a writer can say something to whoever opens the file. Sous ignores
+   * the value everywhere except one place: the seed index it writes for its
+   * own built-in repository carries `SEED_INDEX_COMMENT`, which is how a
+   * later run recognizes its own placeholder and is willing to replace it.
+   */
+  $comment: z.string().optional(),
+  formatVersion: formatVersionSchema,
+  /** The repo's suggested short name, copied from its manifest. */
+  name: repoNameSchema,
+  ...publishedShape,
+}).superRefine(checkPublishedEntries);
+
+/**
+ * The `published:` block of a repository manifest that embeds its index: the
+ * same data as `sous.index.json`, without `formatVersion` and `name`, which
+ * the manifest itself holds.
+ */
+export const publishedIndexSchema = forwardCompatibleObject(publishedShape).superRefine(checkPublishedEntries);
+
+/** A validated `published:` block. */
+export type PublishedIndex = z.infer<typeof publishedIndexSchema>;
 
 /** A validated repo index. */
 export type IndexFile = z.infer<typeof indexFileSchema>;

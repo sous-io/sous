@@ -24,12 +24,26 @@ import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc
 import { ConfigError, NotFoundError } from "@sous-io/sous-plugin-api";
 import {
   MANIFEST_EXTENSIONS,
+  NAMESPACE_MANIFEST_BASENAME,
   RECIPE_MANIFEST_BASENAME,
   REPO_MANIFEST_BASENAME,
+  SOUS_DIRNAME,
 } from "./formats/common.js";
 import { parseRecipeManifest, type DependencyRefChecker } from "./formats/recipe-manifest.js";
 import { parseRepoManifest } from "./formats/repo-manifest.js";
-import type { FormatsManifests, FoundManifest, ManifestKind, RecipeManifest, RepoManifest } from "./types.js";
+import { parseNamespaceManifest } from "./formats/namespace-manifest.js";
+import { findManifest } from "./find-manifest.js";
+import { locateRepoManifest } from "./repo-location.js";
+import type {
+  FormatsManifests,
+  FoundManifest,
+  ManifestKind,
+  NamespaceManifest,
+  RecipeManifest,
+  RepoManifest,
+} from "./types.js";
+
+export { findManifest } from "./find-manifest.js";
 
 /** Reads a file as UTF-8, raising a ConfigError naming it when that fails. */
 function readFileText(filePath: string, label: string): string {
@@ -146,58 +160,23 @@ export function loadJsonFile(filePath: string, label: string): unknown {
   }
 }
 
-/** True when the path exists and is a regular file. */
-function isFile(candidate: string): boolean {
-  try {
-    return fs.statSync(candidate).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Finds the one manifest with the given base name in a directory, trying each
- * supported extension. Returns undefined when there is none.
- *
- * Two manifests in one directory is a hard error rather than a first-match-win,
- * mirroring how sous treats two primary configs in one `.sous/` directory: a
- * silent winner would make the repo's behavior depend on an implementation
- * detail.
- *
- * @param directory - The directory to look in.
- * @param baseName - The manifest base name, without an extension.
- * @param label - Plain-language name of the manifest, used in error messages.
- */
-export function findManifest(
-  directory: string,
-  baseName: string,
-  label: string
-): string | undefined {
-  const found: string[] = [];
-  for (const extension of MANIFEST_EXTENSIONS) {
-    const candidate = path.join(directory, `${baseName}${extension}`);
-    if (isFile(candidate)) found.push(candidate);
-  }
-
-  if (found.length > 1) {
-    const names = found.map((entry) => path.basename(entry)).join(", ");
-    throw new ConfigError(
-      `Found more than one ${label} in ${directory}: ${names}.\n` +
-        `  A directory holds exactly one ${label}. Remove the copies you do not want, ` +
-        `so it is never ambiguous which one sous reads.`
-    );
-  }
-
-  return found[0];
-}
-
-/**
- * Finds the repo manifest at the root of a repository.
+ * Finds the repo manifest of a repository: at its root, then in `.sous/`
+ * (`locateRepoManifest`).
  *
  * @param repoRoot - The repository's root directory.
  */
 export function findRepoManifest(repoRoot: string): string | undefined {
-  return findManifest(repoRoot, REPO_MANIFEST_BASENAME, "repo manifest");
+  return locateRepoManifest(repoRoot)?.path;
+}
+
+/**
+ * Finds the namespace manifest in a directory.
+ *
+ * @param directory - The directory to look in.
+ */
+export function findNamespaceManifest(directory: string): string | undefined {
+  return findManifest(directory, NAMESPACE_MANIFEST_BASENAME, "namespace manifest");
 }
 
 /**
@@ -225,7 +204,7 @@ function missingRepoManifestMessage(repoRoot: string): string {
   return (
     `No repo manifest in ${repoRoot}.\n` +
     `  A sous repository declares itself with a '${REPO_MANIFEST_BASENAME}${MANIFEST_EXTENSIONS[0]}' ` +
-    `file at its root.`
+    `file at its root, or in its '${SOUS_DIRNAME}' directory.`
   );
 }
 
@@ -263,12 +242,13 @@ export interface ManifestsDeps {
  * @param deps - The dependency ref checker, when refs are available.
  */
 export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
-  const baseName = (kind: ManifestKind) =>
-    kind === "recipe" ? RECIPE_MANIFEST_BASENAME : REPO_MANIFEST_BASENAME;
-  const label = (kind: ManifestKind) => (kind === "recipe" ? "recipe manifest" : "repo manifest");
+  const label = (kind: ManifestKind) => `${kind} manifest`;
 
-  const find = (directory: string, kind: ManifestKind) =>
-    findManifest(directory, baseName(kind), label(kind));
+  const find = (directory: string, kind: ManifestKind) => {
+    if (kind === "repo") return findRepoManifest(directory);
+    if (kind === "namespace") return findNamespaceManifest(directory);
+    return findRecipeManifest(directory);
+  };
 
   async function read<T>(
     directory: string,
@@ -286,6 +266,8 @@ export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
     );
   const readRepo = (directory: string) =>
     read(directory, "repo", (value, source) => parseRepoManifest(value, source) as unknown as RepoManifest);
+  const readNamespace = (directory: string) =>
+    read(directory, "namespace", (value, source) => parseNamespaceManifest(value, source) as NamespaceManifest);
 
   async function require_<T>(
     directory: string,
@@ -303,6 +285,7 @@ export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
     find,
     readRecipe,
     readRepo,
+    readNamespace,
     requireRecipe: (directory) => require_(directory, "recipe", readRecipe),
     requireRepo: (directory) => require_(directory, "repo", readRepo),
     parseText: (text, fileName) => parseManifestText(text, fileName),

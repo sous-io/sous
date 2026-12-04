@@ -1,6 +1,7 @@
 /**
  * The contract of sous-plugin-formats: one parser per on-disk format,
- * reading a manifest file from disk, and the recipe content hash. Parsing is pure: it never works
+ * reading a manifest file from disk, where a repository's manifest is, release
+ * tag names, and the recipe content hash. Parsing is pure: it never works
  * out a repository identity or reads another file.
  *
  * Other plugins import this file type-only.
@@ -210,9 +211,11 @@ export interface RecipeRequirements {
 /** A recipe's manifest. */
 export interface RecipeManifest extends Extensions {
     formatVersion: FormatVersion;
-    namespace: string;
+    /** Absent when the manifest leaves it to be worked out from where the recipe lives. */
+    namespace?: string;
     name: string;
-    version: string;
+    /** Absent until the recipe is published. */
+    version?: string;
     description?: string;
     submissions?: Submissions;
     /** Refs of recipes it uses (manifest form). */
@@ -257,16 +260,31 @@ export interface RepoNamespace extends Extensions {
     description?: string;
 }
 
-/** A recipe repository's manifest. */
+/** Where a repository's published data lives: `embedded`, `tags`, or a `.json` path from the repository root. */
+export type RepoIndexSetting = "embedded" | "tags" | `${string}.json`;
+
+/**
+ * The published data a repository manifest embeds under `published:`: the same as `sous.index.json`
+ * holds, apart from `formatVersion`, `name` and `$comment`.
+ */
+export type PublishedIndex = Omit<IndexFile, "$comment" | "formatVersion" | "name">;
+
+/** A recipe repository's manifest. Only `recipes` is required. */
 export interface RepoManifest extends Extensions {
-    formatVersion: FormatVersion;
-    name: string;
+    formatVersion?: FormatVersion;
+    name?: string;
     description?: string;
     /** Where to read how to contribute. */
     contribute?: string;
     submissions?: Submissions;
-    namespaces: Record<string, RepoNamespace>;
-    /** Each recipe's directory, relative to the repository root. */
+    /** Where the published data lives; see `FormatsRepoLocation.publishedData`. */
+    index?: RepoIndexSetting;
+    /** Descriptions of the namespaces it publishes. */
+    namespaces?: Record<string, RepoNamespace>;
+    /**
+     * Each recipe's directory, or a glob pattern matching recipe directories, relative to the
+     * repository root. A single string in the file is read as a list of one.
+     */
     recipes: string[];
     /**
      * The recipes this repository published once and retired, keyed `namespace/recipe`. A recipe
@@ -274,6 +292,94 @@ export interface RepoManifest extends Extensions {
      * only adds what the release records about it.
      */
     retired?: Record<string, RepoRetirement>;
+    /** Written by sous: the embedded index. Its presence means the index lives here. */
+    published?: PublishedIndex;
+}
+
+/** `formats.repo-manifest`: reads a repository manifest, and writes one whole. */
+export interface RepoManifestFormat extends FormatParser<RepoManifest> {
+    /**
+     * The manifest as YAML: `# Note: Comments are systematically removed from this file.`, the
+     * hand-edited fields in a fixed order, then a marker line and the `published:` block.
+     */
+    stringify(manifest: RepoManifest): string;
+    /** The embedded index as a whole index file, or `undefined` without a `published:` block. */
+    embeddedIndex(manifest: RepoManifest, fallbackName: string): IndexFile | undefined;
+}
+
+/** Where a repository manifest was found. */
+export interface RepoManifestLocation {
+    /** The manifest file, absolute. */
+    readonly path: string;
+    /** The directory holding it: the repository root, or its `.sous/` directory. */
+    readonly directory: string;
+    /** The repository root, absolute. */
+    readonly root: string;
+}
+
+/**
+ * Where a repository's published data is: in the manifest (`embedded`), in a JSON file (`file`),
+ * in the repository's tags alone (`tags`), or nowhere yet (`none`).
+ */
+export type PublishedDataLocation =
+    | { readonly kind: "embedded" }
+    | { readonly kind: "file"; readonly path: string }
+    | { readonly kind: "tags" }
+    | { readonly kind: "none" };
+
+/** Finding a repository's manifest and its published data. */
+export interface FormatsRepoLocation {
+    /** The directories a manifest may sit in, relative to the root, in the order they are looked in. */
+    readonly directories: readonly string[];
+    /** The repository manifest of the repository at `root`: at the root, then in `.sous/`. */
+    find(root: string): RepoManifestLocation | undefined;
+    /**
+     * Where the published data lives: `index: tags`; `index: <path>.json`; `index: embedded` or a
+     * `published:` block; a `sous.index.json` beside the manifest; otherwise nothing yet.
+     */
+    publishedData(manifest: RepoManifest, location: RepoManifestLocation): PublishedDataLocation;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The namespace manifest (`sous.namespace.yaml`)
+// ---------------------------------------------------------------------------------------------
+
+/** A file describing one namespace. */
+export interface NamespaceManifest extends Extensions {
+    /** The namespace it describes, kebab-case. */
+    name?: string;
+    description?: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Release tags (`namespace/recipe@version`)
+// ---------------------------------------------------------------------------------------------
+
+/** One release tag, taken apart. */
+export interface RecipeTag {
+    /** The tag as git holds it. */
+    readonly tag: string;
+    readonly namespace: string;
+    readonly name: string;
+    readonly version: string;
+}
+
+/** Release tag names, and the `Sous-Hash: sha256-...` line of an annotated tag's message. */
+export interface FormatsTags {
+    /** `namespace/name@version`. */
+    tagFor(namespace: string, name: string, version: string): string;
+    /** `key@version`. */
+    tagOfKey(key: string, version: string): string;
+    /** The recipe key a tag belongs to. */
+    keyOf(tag: RecipeTag): string;
+    /** Takes a tag apart, or `undefined` when it is not a recipe release tag. */
+    parse(tag: string): RecipeTag | undefined;
+    /** `Sous-Hash: sha256-...`. */
+    hashTrailer(hash: ContentHash): string;
+    /** A whole tag message: the subject, a blank line, the hash line. */
+    messageWithHash(subject: string, hash: ContentHash): string;
+    /** The hash a tag message carries, or `undefined`. */
+    parseHash(message: string): ContentHash | undefined;
 }
 
 /** What a repository manifest says about one recipe it retired. */
@@ -412,7 +518,7 @@ export interface StoreEntry {
 // ---------------------------------------------------------------------------------------------
 
 /** Which manifest to look for. */
-export type ManifestKind = "recipe" | "repo";
+export type ManifestKind = "recipe" | "repo" | "namespace";
 
 /** A manifest found on disk. */
 export interface FoundManifest<T> {
@@ -423,12 +529,20 @@ export interface FoundManifest<T> {
 
 /** Reading files in the formats sous reads, from disk. */
 export interface FormatsManifests {
-    /** The manifest file in a directory, or `undefined`. */
+    /**
+     * The manifest file in a directory, or `undefined`. For `repo`, the directory is a repository
+     * root, and the manifest is looked for there, then in its `.sous/` directory.
+     */
     find(directory: string, kind: ManifestKind): string | undefined;
     /** Reads and checks the recipe manifest in a directory; `undefined` when there is none. */
     readRecipe(directory: string): Promise<FoundManifest<RecipeManifest> | undefined>;
-    /** Reads and checks the repository manifest at a repository root; `undefined` when there is none. */
+    /**
+     * Reads and checks the repository manifest of a repository root (at the root, then in `.sous/`);
+     * `undefined` when there is none.
+     */
     readRepo(directory: string): Promise<FoundManifest<RepoManifest> | undefined>;
+    /** Reads and checks the namespace manifest in a directory; `undefined` when there is none. */
+    readNamespace(directory: string): Promise<FoundManifest<NamespaceManifest> | undefined>;
     /** The same as `readRecipe`, throwing a `NotFoundError` when there is none. */
     requireRecipe(directory: string): Promise<FoundManifest<RecipeManifest>>;
     /** The same as `readRepo`, throwing a `NotFoundError` when there is none. */
@@ -462,7 +576,13 @@ declare module "@sous-io/sous-plugin-api" {
         /** `sous.recipe.yaml`. */
         "formats.recipe-manifest": FormatParser<RecipeManifest>;
         /** `sous.repo.yaml`. */
-        "formats.repo-manifest": FormatParser<RepoManifest>;
+        "formats.repo-manifest": RepoManifestFormat;
+        /** `sous.namespace.yaml`. */
+        "formats.namespace-manifest": FormatParser<NamespaceManifest>;
+        /** Where a repository's manifest and published data are. */
+        "formats.repo-location": FormatsRepoLocation;
+        /** Release tag names and the `Sous-Hash` line. */
+        "formats.tags": FormatsTags;
         /** `sous.index.json`. */
         "formats.index-file": WritableFormatParser<IndexFile>;
         /** `sous.links.json`. */
