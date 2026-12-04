@@ -10,6 +10,7 @@
 
 export * from "./cli.js";
 export * from "./git-strategy.js";
+export * from "./git-tags.js";
 export * from "./http-strategy.js";
 export * from "./recipe-tree.js";
 export * from "./token-output.js";
