@@ -138,6 +138,8 @@ describe("sous-plugin-authoring", () => {
         expect(intents.get("repo.submit")?.definition.cli?.positional).toEqual(["repo"]);
         expect(intents.get("repo.contribute")?.definition.cli?.aliases).toContainEqual(["repo", "contrib"]);
         expect(intents.get("repo.release")?.definition.cli?.flags?.yes).toEqual({ short: "y", aliases: ["force"] });
+        // `--force` on `repo init` answers yes, as on every other command; `--overwrite` replaces files.
+        expect(intents.get("repo.init")?.definition.cli?.flags?.yes).toEqual({ short: "y", aliases: ["force"] });
     });
 
     /** Every input is a flag: each question's answer is a field of the input schema. */
@@ -151,7 +153,10 @@ describe("sous-plugin-authoring", () => {
         expect(fields("repo.release")).toEqual(expect.arrayContaining(["yes", "bump", "noBump", "namespace", "recipe", "check", "ci"]));
         expect(fields("repo.submit")).toEqual(expect.arrayContaining(["title", "body", "yes", "nextBranch", "repo"]));
         expect(fields("repo.contribute")).toEqual(expect.arrayContaining(["submit", "yes", "acceptFirst", "title", "body"]));
-        expect(fields("repo.init")).toEqual(expect.arrayContaining(["name", "namespace", "force", "host"]));
+        expect(fields("repo.init")).toEqual(
+            expect.arrayContaining(["name", "namespace", "overwrite", "host", "forProject", "inSousDirectory", "workflow", "example", "readme"]),
+        );
+        expect(fields("repo.init")).not.toContain("force");
     });
 
     /** `repo.init` runs through the engine and writes the host's CI file it is pointed at. */
@@ -172,6 +177,20 @@ describe("sous-plugin-authoring", () => {
         await engine.handle.submit({ intent: "repo.init", input: { directory: path.join(tmp.path, "hooked"), hooks: false, pullHooks: true, install: false } });
 
         expect(initRuns.at(-1)).toMatchObject({ hooks: false, pullHooks: true, install: false });
+    });
+
+    /** `repo.init --for-project` writes the manifest and does not run `init`: the project is set up already, or is the user's to set up. */
+    it("should not run init with --for-project", async () => {
+        const engine = engineWith();
+        const directory = path.join(tmp.path, "a-project");
+        const before = initRuns.length;
+
+        await engine.buildConfig();
+
+        const result = (await engine.handle.submit({ intent: "repo.init", input: { directory, forProject: true } })).toPlain();
+
+        expect(result.files).toEqual(["sous.repo.yaml"]);
+        expect(initRuns.length).toBe(before);
     });
 
     /** A release run through the engine fires `authoring.released` with what it published. */

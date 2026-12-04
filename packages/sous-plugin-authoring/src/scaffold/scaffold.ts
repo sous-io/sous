@@ -1,16 +1,23 @@
 /**
  * `repo.init`: scaffolds a new recipe repository, modeled on `sous-io/sous-recipes`: a repository
- * manifest, one example recipe with a placeholder skill, an empty but valid index, a README, a
- * `CONTRIBUTING.md` and a `.gitignore`. The CI workflow and any other host files come from the
- * `repository-host` entity (`scaffoldFiles`), so nothing host-specific lives here.
+ * manifest, one example recipe with a placeholder skill, a README, a `CONTRIBUTING.md` and a block
+ * in `.gitignore`. The CI workflow and any other host files come from the `repository-host` entity
+ * (`scaffoldFiles`), so nothing host-specific lives here. No index is written: a new manifest
+ * embeds the published data, which the first release writes.
+ *
+ * It never replaces a file that exists unless `--overwrite` says to: a whole file that exists is
+ * skipped, with a note naming it, and a block between sous's marker comments is added to the file
+ * or updated in place. `--for-project` writes only the manifest, for a project that publishes its
+ * own recipes, and asks about the CI workflow, an example recipe and a `README.md` section.
  *
  * Then it runs `init` in the same directory, so the repository is also a sous project: `init`
  * imports any `CLAUDE.md`, `AGENTS.md` and skills already there (or, with nothing to import, writes a
  * memory saying this is a sous recipe repository), and compiles the agent instructions from
  * `.sous/`. A directory that already holds a sous config keeps it, and `init` is not run.
  *
- * The scaffold is planned in memory, written, and read back with the very parsers sous reads a real
- * repository with; a scaffold sous cannot read is reported against the file it just wrote.
+ * The scaffold is planned in memory, written, and the files it wrote read back with the very
+ * parsers sous reads a real repository with; a scaffold sous cannot read is reported against the
+ * file it just wrote.
  */
 
 import fs from "node:fs";
@@ -19,17 +26,21 @@ import { ConfigError, IntentOutput, IntentOutputs, ReportEntryStyle, Table, Vari
 import type { RepositoryHostEntity, ScaffoldFile } from "@sous-io/sous-plugin-recipes/types";
 import type { RepoInitInput, RepoInitResult } from "../types.js";
 import { outputsOf, textOutput, toolsFrom, type AuthoringTools } from "../tools.js";
-import { INDEX_FILE, RECIPE_MANIFEST_FILE, REPO_MANIFEST_FILE } from "../shared/repository.js";
+import { commentStyleForPath, parseLines } from "@sous-io/sous-lib-documents";
+import { locateRepoManifest, SOUS_DIRNAME } from "@sous-io/sous-plugin-formats";
+import { RECIPE_MANIFEST_FILE, REPO_MANIFEST_FILE, toPosix } from "../shared/repository.js";
 import { hostForUrl } from "../submit/submit.js";
 import {
     buildContributing,
     buildExampleSkill,
-    buildGitignore,
-    buildIndex,
+    buildProjectRepoManifest,
     buildReadme,
     buildRecipeManifest,
     buildRepoManifest,
     exampleRecipePath,
+    gitignoreLines,
+    readmeSectionLines,
+    SCAFFOLD_BLOCK,
     type ScaffoldContext,
 } from "./templates.js";
 
@@ -42,11 +53,21 @@ export interface ScaffoldOptions {
     readonly now?: Date;
 }
 
-/** The intent's handler: the scaffold, then `init` in the same directory. */
+/**
+ * The intent's handler: the scaffold, then `init` in the same directory. With `--for-project`, the
+ * directory defaults to the project's root, and `init` is not run: the project is set up already,
+ * or is the user's to set up.
+ */
 export async function handleInit(input: RepoInitInput, ctx: Context): Promise<IntentOutputs<RepoInitResult>> {
     const tools = toolsFrom(ctx);
-    const result = await scaffoldRepo(tools, input, { cwd: ctx.cwd });
+    const forProject = input.forProject === true;
+    const cwd = forProject && input.directory === undefined ? (ctx.project?.root ?? ctx.cwd) : ctx.cwd;
+    const result = await scaffoldRepo(tools, input, { cwd });
     const scaffolded = outputsOf(tools, result);
+
+    if (forProject) {
+        return scaffolded;
+    }
     const configured = ctx.services.get("config-files.loader").findMain(path.join(result.directory, ".sous"));
 
     if (configured !== undefined) {
@@ -81,12 +102,42 @@ export async function handleInit(input: RepoInitInput, ctx: Context): Promise<In
     ]);
 }
 
-/** Creates a recipe repository in a directory. */
+/** How a file the scaffold plans is written. */
+type PlannedFile =
+    /** A whole file: written when missing, skipped when present, replaced under `--overwrite`. */
+    | (ScaffoldFile & { readonly kind: "file" })
+    /** A block of lines between sous's marker comments, added to the file or updated in place. */
+    | { readonly kind: "block"; readonly path: string; readonly lines: readonly string[] };
+
+/** What happened to one planned file. */
+type FileOutcome = "written" | "overwritten" | "edited" | "unchanged" | "skipped";
+
+/** The words the result table uses for each outcome, done and in a dry run. */
+const OUTCOME_WORDS: Readonly<Record<FileOutcome, readonly [done: string, dryRun: string]>> = {
+    written: ["written", "would write"],
+    overwritten: ["overwritten", "would overwrite"],
+    edited: ["edited", "would edit"],
+    unchanged: ["already up to date", "already up to date"],
+    skipped: ["skipped, it already exists", "would skip, it already exists"],
+};
+
+/** What `--for-project` adds besides `sous.repo.yaml`; a full scaffold adds all three. */
+interface Additions {
+    readonly workflow: boolean;
+    readonly example: boolean;
+    readonly readme: boolean;
+}
+
+/** Creates a recipe repository in a directory, or makes a project one. */
 export async function scaffoldRepo(tools: AuthoringTools, input: RepoInitInput, options: ScaffoldOptions): Promise<RepoInitResult> {
+    const forProject = input.forProject === true;
     const directory = path.resolve(options.cwd, input.directory ?? ".");
     const name = normalizeName(input.name ?? path.basename(directory), "--name");
     const namespace = normalizeName(input.namespace ?? name, "--namespace");
     const dryRun = input.dryRun === true;
+    const overwrite = input.overwrite === true;
+
+    assertProjectSwitches(input);
 
     tools.results.push(
         tools.commandVariables({
@@ -96,59 +147,87 @@ export async function scaffoldRepo(tools: AuthoringTools, input: RepoInitInput, 
         }),
     );
 
-    assertNoExistingRepo(tools, directory, input.force === true);
-
-    const host = await chooseHost(tools, directory, input.host);
+    const existing = fs.existsSync(directory) ? locateRepoManifest(directory) : undefined;
+    const keptManifest = existing !== undefined && !overwrite;
+    const manifestPath = keptManifest
+        ? toPosix(path.relative(directory, existing.path))
+        : input.inSousDirectory === true
+          ? `${SOUS_DIRNAME}/${REPO_MANIFEST_FILE}`
+          : REPO_MANIFEST_FILE;
+    const wanted: Additions = forProject ? await askWhatToAdd(tools, input) : { workflow: true, example: true, readme: true };
+    const host = wanted.workflow ? await chooseHost(tools, directory, input.host) : undefined;
     const hostFiles = host?.scaffoldFiles?.({ name, namespace, sousVersion: tools.sousVersion }) ?? [];
     const workflow = hostFiles.find((file) => /workflow|ci/i.test(file.path))?.path ?? hostFiles[0]?.path;
     const context: ScaffoldContext = {
         name,
         namespace,
         recipe: EXAMPLE_RECIPE_NAME,
+        ...(forProject ? { recipeDir: `${SOUS_DIRNAME}/recipes/${EXAMPLE_RECIPE_NAME}` } : {}),
         sousVersion: tools.sousVersion,
-        generatedAt: (options.now ?? new Date()).toISOString(),
         ...(workflow === undefined ? {} : { workflow }),
         ...(host?.proposalNoun === undefined ? {} : { proposalNoun: host.proposalNoun }),
-        ...(host?.fileUrl === undefined ? {} : { contributeUrl: host.fileUrl(`https://<host>/<owner>/${name}`, "main", "CONTRIBUTING.md") }),
     };
-    const files = [...planFiles(tools, context), ...hostFiles];
+    // A full scaffold's example recipe beside a manifest sous keeps would be one the manifest does not list.
+    const exampleDropped = keptManifest && !forProject;
+    const example = wanted.example && !exampleDropped;
+    const manifest = forProject ? buildProjectRepoManifest(context) : buildRepoManifest(context);
+    const planned: PlannedFile[] = [
+        { kind: "file", path: manifestPath, content: tools.repoManifest.stringify(manifest) },
+        ...(example ? exampleFiles(context) : []),
+        ...(forProject ? projectFiles(wanted) : repositoryFiles(context)),
+        ...hostFiles.map((file): PlannedFile => ({ ...file, kind: "file" })),
+    ];
+    const outcomes = planned.map((file) => ({ file, outcome: settle(directory, file, overwrite, dryRun) }));
+    const wrote = (relative: string): boolean => outcomes.some(({ file, outcome }) => file.path === relative && (outcome === "written" || outcome === "overwritten"));
 
     if (!dryRun) {
-        for (const file of files) {
-            const target = path.join(directory, file.path);
+        const recipeManifest = `${exampleRecipePath(context)}/${RECIPE_MANIFEST_FILE}`;
 
-            fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, file.content, "utf8");
-
-            if (file.executable === true) {
-                fs.chmodSync(target, 0o755);
-            }
-        }
-
-        await verifyScaffold(tools, directory, context);
+        await verifyScaffold(tools, directory, context, {
+            manifest: wrote(manifestPath) ? manifestPath : undefined,
+            recipe: example && wrote(recipeManifest) ? exampleRecipePath(context) : undefined,
+            namespaces: !forProject,
+        });
     }
 
-    for (const file of files) {
-        if (file.warning !== undefined) {
+    for (const { file, outcome } of outcomes) {
+        if (file.kind === "file" && file.warning !== undefined && outcome !== "skipped") {
             tools.reporter.warning(file.warning);
         }
     }
 
+    const skipped = outcomes.filter(({ outcome }) => outcome === "skipped").map(({ file }) => file.path);
+
     tools.results.push(
         new IntentOutput({
-            title: "Creating a recipe repository",
+            title: forProject ? "Making this project a recipe repository" : "Creating a recipe repository",
             result: new Table(
                 [
                     { key: "action", header: "Action" },
                     { key: "file", header: "File", kind: "path" },
                 ],
-                files.map((file) => ({ action: dryRun ? "would write" : "written", file: path.join(directory, file.path) })),
+                outcomes.map(({ file, outcome }) => ({ action: OUTCOME_WORDS[outcome][dryRun ? 1 : 0], file: path.join(directory, file.path) })),
             ),
             style: ReportEntryStyle.Table,
         }),
     );
 
-    if (host === undefined) {
+    if (skipped.length > 0) {
+        tools.results.push(
+            textOutput(
+                skipped.length === 1
+                    ? `${skipped[0]} already exists, so sous left it as it was. Pass --overwrite to replace it with the scaffold's.`
+                    : `${skipped.length} files already exist, so sous left them as they were: ${skipped.join(", ")}. Pass --overwrite to replace them with the scaffold's.`,
+                ReportEntryStyle.Note,
+            ),
+        );
+    }
+
+    if (exampleDropped) {
+        tools.results.push(textOutput(`No example recipe was written, because the existing ${manifestPath} would not list it.`, ReportEntryStyle.Note));
+    }
+
+    if (wanted.workflow && host === undefined) {
         tools.results.push(
             textOutput(
                 "No repository host was named or found from a git remote, and no plugin adds GitHub's, so no CI workflow was " +
@@ -163,24 +242,122 @@ export async function scaffoldRepo(tools: AuthoringTools, input: RepoInitInput, 
         name,
         namespace,
         ...(host === undefined ? {} : { host: host.id }),
-        files: files.map((file) => file.path),
+        files: outcomes.filter(({ outcome }) => outcome !== "skipped" && outcome !== "unchanged").map(({ file }) => file.path),
+        skipped,
+        manifest: manifestPath,
         dryRun,
     };
 }
 
-/** Every file the scaffold writes itself, in order. */
-function planFiles(tools: AuthoringTools, context: ScaffoldContext): ScaffoldFile[] {
+/** Refuses `--workflow`, `--example` and `--readme` (or their `--no-` forms) without `--for-project`. */
+function assertProjectSwitches(input: RepoInitInput): void {
+    if (input.forProject === true) {
+        return;
+    }
+
+    for (const [flag, value] of [
+        ["workflow", input.workflow],
+        ["example", input.example],
+        ["readme", input.readme],
+    ] as const) {
+        if (value !== undefined) {
+            throw new ConfigError(`--${value ? "" : "no-"}${flag} only applies with --for-project.`, {
+                details: ["Without --for-project, 'sous repo init' writes the whole scaffold: the CI workflow, the example recipe and a README."],
+            });
+        }
+    }
+}
+
+/** The example recipe: its manifest and its placeholder skill. */
+function exampleFiles(context: ScaffoldContext): PlannedFile[] {
     const recipeDir = exampleRecipePath(context);
 
     return [
-        { path: REPO_MANIFEST_FILE, content: buildRepoManifest(context) },
-        { path: INDEX_FILE, content: tools.indexFile.stringify(buildIndex(context)) },
-        { path: `${recipeDir}/${RECIPE_MANIFEST_FILE}`, content: buildRecipeManifest(context) },
-        { path: `${recipeDir}/skills/example-skill/SKILL.tpl.md`, content: buildExampleSkill(context) },
-        { path: "README.md", content: buildReadme(context) },
-        { path: "CONTRIBUTING.md", content: buildContributing(context) },
-        { path: ".gitignore", content: buildGitignore() },
+        { kind: "file", path: `${recipeDir}/${RECIPE_MANIFEST_FILE}`, content: buildRecipeManifest(context) },
+        { kind: "file", path: `${recipeDir}/skills/example-skill/SKILL.tpl.md`, content: buildExampleSkill(context) },
     ];
+}
+
+/** The files only a full scaffold writes: a README, `CONTRIBUTING.md`, and its block in `.gitignore`. */
+function repositoryFiles(context: ScaffoldContext): PlannedFile[] {
+    return [
+        { kind: "file", path: "README.md", content: buildReadme(context) },
+        { kind: "file", path: "CONTRIBUTING.md", content: buildContributing(context) },
+        { kind: "block", path: ".gitignore", lines: gitignoreLines() },
+    ];
+}
+
+/** The files `--for-project` writes besides the manifest and the example: the `README.md` section, when wanted. */
+function projectFiles(wanted: Additions): PlannedFile[] {
+    return wanted.readme ? [{ kind: "block", path: "README.md", lines: readmeSectionLines() }] : [];
+}
+
+/**
+ * What `--for-project` adds besides `sous.repo.yaml`: each answered by its switch, else asked one
+ * at a time. Without a terminal, or under `--yes`, a question no switch answers takes its default,
+ * which adds nothing.
+ */
+async function askWhatToAdd(tools: AuthoringTools, input: RepoInitInput): Promise<Additions> {
+    const ask = async (answer: boolean | undefined, message: string, flag: string): Promise<boolean> => {
+        if (answer !== undefined) {
+            return answer;
+        }
+
+        if (input.yes === true || !tools.prompter.interactive) {
+            return false;
+        }
+
+        return tools.prompter.confirm({ message, answeredBy: `--${flag} or --no-${flag}`, default: false });
+    };
+
+    const workflow = await ask(input.workflow, "Add a CI workflow that checks recipe changes and releases them after a merge?", "workflow");
+    const example = await ask(input.example, `Add an example recipe in ${SOUS_DIRNAME}/recipes/${EXAMPLE_RECIPE_NAME}?`, "example");
+    const readme = await ask(input.readme, "Add a section about this project's recipes to README.md?", "readme");
+
+    return { workflow, example, readme };
+}
+
+/** Writes one planned file as its kind says, and says what happened; a dry run only says. */
+function settle(directory: string, file: PlannedFile, overwrite: boolean, dryRun: boolean): FileOutcome {
+    const target = path.join(directory, file.path);
+    const exists = fs.existsSync(target);
+
+    if (file.kind === "block") {
+        const document = parseLines(exists ? fs.readFileSync(target, "utf8") : "", { comment: commentStyleForPath(target), label: target });
+
+        document.setBlock(SCAFFOLD_BLOCK, file.lines);
+
+        if (exists && !document.changed()) {
+            return "unchanged";
+        }
+
+        if (!dryRun) {
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, exists ? document.toString() : ensureFinalNewline(document.toString()), "utf8");
+        }
+
+        return exists ? "edited" : "written";
+    }
+
+    if (exists && !overwrite) {
+        return "skipped";
+    }
+
+    if (!dryRun) {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, file.content, "utf8");
+
+        if (file.executable === true) {
+            fs.chmodSync(target, 0o755);
+        }
+    }
+
+    return exists ? "overwritten" : "written";
+}
+
+/** A new file's text with a line break at its end. */
+function ensureFinalNewline(text: string): string {
+    return text === "" || text.endsWith("\n") ? text : `${text}\n`;
 }
 
 /** The host a scaffold writes CI for when none is named or found: today's command always wrote GitHub's. */
@@ -211,45 +388,34 @@ async function chooseHost(tools: AuthoringTools, directory: string, named: strin
     return found ?? tools.entities.get("repository-host", DEFAULT_HOST);
 }
 
-/** Refuses to scaffold over an existing repository unless asked; any other directory is fine. */
-function assertNoExistingRepo(tools: AuthoringTools, directory: string, force: boolean): void {
-    if (force || !fs.existsSync(directory)) {
-        return;
-    }
+/**
+ * Reads back every file the scaffold wrote that has to parse, with the parsers that read a
+ * published repository: the manifest, and the example recipe's manifest, whose namespace a full
+ * scaffold's manifest declares.
+ */
+async function verifyScaffold(
+    tools: AuthoringTools,
+    directory: string,
+    context: ScaffoldContext,
+    written: { manifest: string | undefined; recipe: string | undefined; namespaces: boolean },
+): Promise<void> {
+    const manifestPath = written.manifest === undefined ? undefined : path.join(directory, written.manifest);
+    const manifest = manifestPath === undefined ? undefined : tools.repoManifest.parse(await tools.manifests.readFile(manifestPath), manifestPath);
 
-    const existing = tools.manifests.find(directory, "repo");
-
-    if (existing !== undefined) {
-        throw new ConfigError(
-            `${directory} is already a sous repository.\n` +
-                `  It holds ${path.basename(existing)}, which sous will not overwrite.\n` +
-                `  Pass --force to write the scaffold over it, or choose another directory.`,
-        );
-    }
-}
-
-/** Reads back every file that has to parse, with the parsers that read a published repository. */
-async function verifyScaffold(tools: AuthoringTools, directory: string, context: ScaffoldContext): Promise<void> {
-    const manifestPath = path.join(directory, REPO_MANIFEST_FILE);
-    const manifest = tools.repoManifest.parse(await tools.manifests.readFile(manifestPath), manifestPath);
-    const indexPath = path.join(directory, INDEX_FILE);
-
-    tools.indexFile.parse(JSON.parse(fs.readFileSync(indexPath, "utf8")), indexPath);
-
-    for (const recipePath of manifest.recipes) {
-        const recipeManifestPath = path.join(directory, recipePath, RECIPE_MANIFEST_FILE);
+    if (written.recipe !== undefined) {
+        const recipeManifestPath = path.join(directory, written.recipe, RECIPE_MANIFEST_FILE);
         const recipe = tools.recipeManifest.parse(await tools.manifests.readFile(recipeManifestPath), recipeManifestPath);
 
-        if (recipe.namespace === undefined || !Object.hasOwn(manifest.namespaces ?? {}, recipe.namespace)) {
+        if (written.namespaces && manifest !== undefined && (recipe.namespace === undefined || !Object.hasOwn(manifest.namespaces ?? {}, recipe.namespace))) {
             throw new ConfigError(
                 `The scaffold in ${directory} is inconsistent.\n` +
-                    `  The recipe at ${recipePath} declares the namespace '${recipe.namespace}', which ${REPO_MANIFEST_FILE} does not declare.\n` +
+                    `  The recipe at ${written.recipe} declares the namespace '${recipe.namespace}', which ${written.manifest} does not declare.\n` +
                     `  This is a bug in sous; please report it.`,
             );
         }
     }
 
-    if (manifest.name !== context.name) {
+    if (manifest !== undefined && manifest.name !== context.name) {
         throw new ConfigError(
             `The scaffold in ${directory} is inconsistent: the repo manifest names it '${manifest.name}' rather than '${context.name}'.\n` +
                 `  This is a bug in sous; please report it.`,

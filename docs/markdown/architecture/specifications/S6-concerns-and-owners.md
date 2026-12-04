@@ -677,7 +677,7 @@ A tool written under `tools` in the config launches with no plugin at all (G8, w
 | Releasing a recipe repository: validate, plan, tag, bump, changelog, settle, build the index | `repo.release` | intent |
 | Proposing changes to a recipe repository | `repo.submit` | intent |
 | Contributing: link, submit and unlink in one go | `repo.contribute` | intent; runs `repo.link`, `repo.submit`, `repo.unlink` |
-| Scaffolding a recipe repository (`sous repo init`), then setting it up as a sous project | `repo.init` | intent; runs `init` |
+| Scaffolding a recipe repository (`sous repo init`), then setting it up as a sous project; or writing a project's `sous.repo.yaml` (`--for-project`) | `repo.init` | intent; runs `init` (not with `--for-project`) |
 
 The CI workflow a scaffold writes comes from the `repository-host` entity (GitHub writes a GitHub
 Actions workflow, GitLab its own), so nothing host-specific lives outside the host plugins.
@@ -685,6 +685,12 @@ Actions workflow, GitLab its own), so nothing host-specific lives outside the ho
 After the scaffold, `repo.init` runs `init` in the same directory, passing its answers through, so a
 recipe repository is also a sous project; a directory that already holds a sous config keeps it, and
 `init` is not run ([ADR 0024](../../adrs/0024-init-imports-agent-files.md)).
+
+The scaffold never replaces a file that exists unless `--overwrite` is given: a whole file is
+skipped and named, and `.gitignore` (and, with `--for-project`, `README.md`) gets a named block
+through `sous-lib-documents`' lines editor. The manifest is written with the formats plugin's
+`stringifyRepoManifest`, with nothing about where the published data lives, so the first release
+embeds it.
 
 ### Project setup and updates: `sous-plugin-init`, `sous-plugin-update`
 

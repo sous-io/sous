@@ -115,7 +115,7 @@ export const authoringPlugin: PluginDefinition = definePlugin({
 
         sous.intents.add({
             intent: "repo.init",
-            summary: "Create a new sous recipe repository in a directory, then set it up for sous",
+            summary: "Create a new sous recipe repository in a directory and set it up for sous, or let a project publish its own recipes",
             input: initInput,
             cli: {
                 positional: ["directory"],
@@ -126,10 +126,12 @@ export const authoringPlugin: PluginDefinition = definePlugin({
                     "sous repo init ./my-recipes --host github",
                     "sous repo init ./my-recipes --leave-includes --no-build",
                     "sous repo init ./my-recipes --dry-run",
+                    "sous repo init --for-project",
+                    "sous repo init --for-project --in-sous-directory --workflow --no-example --no-readme",
                 ],
-                flags: { yes: { short: "y" } },
+                flags: { yes: { short: "y", aliases: ["force"] } },
             },
-            agent: { usage: "Call this to scaffold a new recipe repository." },
+            agent: { usage: "Call this to scaffold a new recipe repository, or to let an existing project publish its own recipes." },
             load: async () => (await import("./scaffold/scaffold.js")).handleInit,
         });
     },

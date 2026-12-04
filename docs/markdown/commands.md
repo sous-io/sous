@@ -35,8 +35,10 @@ Sous asks a question only when it can. Piping output, redirecting it to a file a
 what `--non-interactive` does; see [When sous cannot ask](repositories-consuming.md#when-sous-cannot-ask).
 
 !> `sous clear` is the exception: without `-f` it asks even under `--non-interactive` or in CI, so pass `-f`
-whenever you script it. And `sous repo init --force` is not a confirmation; it overwrites a repository that
-already exists. Its `--yes` still runs waiting migrations without asking.
+whenever you script it.
+
+?> `sous repo init --force` used to overwrite a repository that already existed. It is now the same flag as
+`--yes`, as on every other command, and `sous repo init` never replaces a file unless `--overwrite` is given.
 
 ## Flags that control output
 
@@ -639,8 +641,22 @@ writes `.github/workflows/sous-release.yml` and `--host gitlab` writes `.gitlab-
 the `origin` remote, else `github`); on GitLab it warns that the release job needs the masked CI/CD variable
 `SOUS_RELEASE_TOKEN`. See [Authoring a repository](repositories-authoring.md).
 
+It never replaces a file that exists. A file such as `README.md`, `CONTRIBUTING.md`, `sous.repo.yaml` or the
+workflow is left as it is and named in a note; `.gitignore` gains a block between sous's marker comments, and
+its other lines stay. `--overwrite` replaces the existing files with the scaffold's. `--force` is the same flag
+as `--yes`.
+
+`--for-project` lets a project publish its own recipes: it writes only `sous.repo.yaml`, listing
+`.sous/recipes/*`, and does not run init. Then it asks, one at a time, whether to add the CI workflow, an
+example recipe in `.sous/recipes/example`, and a section about the project's recipes at the end of `README.md`.
+`--workflow`, `--example` and `--readme` answer yes ahead of time, and `--no-workflow`, `--no-example` and
+`--no-readme` answer no. Without a terminal, or with `--yes`, a question no switch answers adds nothing. Its
+directory defaults to the project's root. `--in-sous-directory` writes `sous.repo.yaml` into `.sous/` instead of
+the root, with either form.
+
 ```bash
 sous repo init ./my-recipes --name team-recipes --namespace workflow
+sous repo init --for-project --workflow --no-example --readme
 ```
 
 ### `sous repo release`

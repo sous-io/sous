@@ -198,8 +198,11 @@ yet, then unlinks with `--update`.
 ## Creating a Repository
 
 `sous repo init [dir]` writes a new recipe repository into the directory (the current one by
-default): the repo manifest, an empty index, one example recipe with its manifest and a
-placeholder skill, a README, `CONTRIBUTING.md` for agents, the release workflow and a `.gitignore`.
+default): the repo manifest (no index; the first release records the published data in it), one
+example recipe with its manifest and a placeholder skill, a README, `CONTRIBUTING.md` for agents,
+the release workflow and a block in `.gitignore`. It NEVER replaces a file that exists: an existing
+file is left as it is and named in a note, and `.gitignore` gains a block between sous's marker
+comments. `--overwrite` replaces existing files; `--force` is `--yes`, not overwrite.
 `sous-io/sous-recipes` is the model a scaffold follows: a new repository is as complete as it, minus
 its recipes. It does not run git: run `git init`, commit, and add a remote before the first release,
 because `sous repo release` reads and writes tags. Every new recipe folder is then listed under
@@ -213,6 +216,12 @@ compiles the memories file (`.claude/rules/SOUS-MEMORIES.md` for Claude Code) an
 core skills. `--yes`, `--move-includes`, `--copy-includes`,
 `--leave-includes`, `--no-build` and `--dry-run` pass through to init. A directory that already
 holds a sous config keeps it, and init is skipped with a note.
+
+`sous repo init --for-project` makes an existing project publish its own recipes: it writes only
+`sous.repo.yaml` (listing `.sous/recipes/*`), runs no init, and asks one at a time about the CI
+workflow, an example recipe and a `README.md` section; `--workflow`, `--example` and `--readme`
+(each with a `--no-` form) answer ahead, and without a terminal none is added unless its switch
+says so. `--in-sous-directory` writes the manifest into `.sous/`, where sous also looks for it.
 
 ## Source for this Skill
 

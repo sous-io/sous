@@ -31,8 +31,10 @@ import type {
     IndexFile,
     RecipeManifest,
     RepoManifest,
+    RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
+import { stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
 import type { RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
 import type {
@@ -184,7 +186,7 @@ export const recipeManifestParser: FormatParser<RecipeManifest> = {
     },
 };
 
-export const repoManifestParser: FormatParser<RepoManifest> = {
+export const repoManifestParser: RepoManifestFormat = {
     label: "repo manifest",
     parse(value, sourceLabel) {
         const object = record(value, sourceLabel);
@@ -208,6 +210,8 @@ export const repoManifestParser: FormatParser<RepoManifest> = {
             return { issues: [(error as Error).message] };
         }
     },
+    stringify: (manifest) => stringifyRepoManifest(manifest as never),
+    embeddedIndex: () => undefined,
 };
 
 /** Stable JSON: sorted keys, two spaces, a trailing newline. */
