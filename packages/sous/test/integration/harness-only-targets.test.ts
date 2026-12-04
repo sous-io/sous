@@ -82,7 +82,7 @@ beforeAll(async () => {
       "{",
       '  "name": "Harness Only Targets",',
       '  "plugins": { "options": { "@sous-io/sous-plugin-codex": {} } },',
-      '  "repos": { "sous-recipes": { "enabled": false } },',
+      '  "repos": { "the-pantry": { "enabled": false } }, "subscriptions": { "core": { "enabled": false } },',
       '  "compilation": { "targets": [{ "entryGlob": "${sousDir}/skills/**/*", "globBase": "${sousDir}/skills", "outputs": [{ "destinationDir": "${projectRoot}/.claude/skills" }] }] }',
       "}",
       "",

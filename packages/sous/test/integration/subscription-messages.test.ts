@@ -92,7 +92,7 @@ function managedSubscriptions(project: string): Record<string, Record<string, un
  * the old version, and the cached index lists it, so nothing needs the network.
  */
 function pinOldCore(project: string): void {
-  const entries = path.join(sousHome, "cache", "github.com", "sous-io", "sous-recipes", "core", "sous-skills");
+  const entries = path.join(sousHome, "cache", "github.com", "sous-io", "sous", "core", "sous-skills");
   const oldEntry = path.join(entries, OLD_CORE);
   if (!fs.existsSync(oldEntry)) {
     fs.cpSync(path.join(entries, SOUS_VERSION), oldEntry, { recursive: true });
@@ -100,7 +100,7 @@ function pinOldCore(project: string): void {
     const marker = JSON.parse(fs.readFileSync(markerPath, "utf8")) as Record<string, unknown>;
     fs.writeFileSync(markerPath, JSON.stringify({ ...marker, version: OLD_CORE }, null, 2));
 
-    const indexPath = path.join(sousHome, "cache", "_indexes", "github.com", "sous-io", "sous-recipes.json");
+    const indexPath = path.join(sousHome, "cache", "_indexes", "github.com", "sous-io", "sous.json");
     const index = JSON.parse(fs.readFileSync(indexPath, "utf8")) as {
       recipes: Record<string, { versions: Record<string, Record<string, unknown>> }>;
     };

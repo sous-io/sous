@@ -53,7 +53,7 @@ function configure(prompt: string, recipes: unknown = undefined, fileName = "AGE
     path.join(projectRoot, ".sous", "sous.config.js"),
     [
       "export const config = {",
-      '  repos: { "sous-recipes": { enabled: false } },',
+      '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
       '  plugins: { options: { "@sous-io/sous-plugin-claude-code": { memories: false } } },',
       '  _vars: { projectRoot: "${sousDir}/.." },',
       recipes === undefined ? "" : `  recipes: ${JSON.stringify(recipes)},`,

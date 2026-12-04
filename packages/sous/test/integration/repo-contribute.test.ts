@@ -142,7 +142,7 @@ describe("sous repo contribute", () => {
     fs.mkdirSync(bareRemote);
     git(bareRemote, "init", "--quiet", "--bare", "--initial-branch", "main");
 
-    // The project: offline (the built-in repository is switched off), with one
+    // The project: offline (the-pantry and the core subscription are switched off), with one
     // target so a build has something to compile.
     const sousDir = path.join(projectRoot, ".sous");
     fs.mkdirSync(path.join(sousDir, "conf.d"), { recursive: true });
@@ -169,7 +169,7 @@ describe("sous repo contribute", () => {
     fs.writeFileSync(path.join(sousDir, "CLAUDE.md"), "# contribute\n", "utf8");
     fs.writeFileSync(
       path.join(sousDir, "conf.d", "100-offline.json"),
-      JSON.stringify({ repos: { "sous-recipes": { enabled: false } } }, null, 2),
+      JSON.stringify({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }, null, 2),
       "utf8"
     );
 

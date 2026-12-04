@@ -60,7 +60,7 @@ function migratedVersion(): string | undefined {
 function project(ownClaudeMd: boolean): void {
   const targets = ownClaudeMd ? [{ entryPoint: "${sousDir}/CLAUDE.tpl.md", outputs: [{ destinationFile: "${sousDir}/../CLAUDE.md" }] }] : [];
 
-  write(path.join(projectRoot, ".sous", "sous.config.json"), JSON.stringify({ repos: { "sous-recipes": { enabled: false } }, compilation: { targets } }, null, 2));
+  write(path.join(projectRoot, ".sous", "sous.config.json"), JSON.stringify({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } }, compilation: { targets } }, null, 2));
   write(path.join(projectRoot, ".sous", "CLAUDE.tpl.md"), "# Project\n\n@#memories/**/*.md\n");
   write(path.join(projectRoot, ".sous", "sous.lock.json"), JSON.stringify({ formatVersion: 1, repos: {}, recipes: {}, migratedVersion: "1.0.0" }, null, 2));
 }

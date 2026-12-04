@@ -15,20 +15,23 @@ const CONDUCT_ANSWERS = [
 
 export default {
   name: "recipes",
-  title: "Recipes from the default repository: repo, recipe, namespace, subscription, lock",
+  title: "Recipes from the built-in repositories (sous and the-pantry): repo, recipe, namespace, subscription, lock",
   async run(t) {
     t.initializedProject({ dir: "recipes" });
     expectExit(t.sous(["build"]));
 
-    await t.step("repo list shows the default repository", () => {
+    await t.step("repo list shows the built-in repositories", () => {
       const r = expectExit(t.sous(["repo", "list"]));
-      expectIncludes(r.stderr + r.stdout, "sous-recipes", "repo list");
-      expectIncludes(r.stderr + r.stdout, "github.com/sous-io/sous-recipes", "repo list");
+      expectIncludes(r.stderr + r.stdout, "the-pantry", "repo list");
+      expectIncludes(r.stderr + r.stdout, "github.com/sous-io/the-pantry", "repo list");
+      expectIncludes(r.stderr + r.stdout, "github.com/sous-io/sous", "repo list");
+      assert.ok(!(r.stderr + r.stdout).includes("sous-recipes"), "repo list still shows sous-recipes");
     });
 
     await t.step("repo list --json is one object with the repositories", () => {
       const j = parseJson(expectExit(t.sous(["--json", "repo", "list"])).stdout);
-      assert.ok(JSON.stringify(j).includes("sous-recipes"));
+      assert.ok(JSON.stringify(j).includes("the-pantry"));
+      assert.ok(!JSON.stringify(j).includes("sous-recipes"));
     });
 
     await t.step("repo search finds a recipe by a word", () => {
@@ -157,7 +160,7 @@ export default {
     });
 
     await t.step("repo add of an already-trusted repository is accepted or says so", () => {
-      const r = t.sous(["repo", "add", "https://github.com/sous-io/sous-recipes", "--yes"]);
+      const r = t.sous(["repo", "add", "https://github.com/sous-io/the-pantry", "--yes"]);
       assert.ok(r.code === 0 || /already/i.test(r.stderr), describe(r));
     });
   },

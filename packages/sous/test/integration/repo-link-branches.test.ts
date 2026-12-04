@@ -479,9 +479,10 @@ describe("sous repo link <path> for a checkout of a trusted repository", () => {
         {
           name: "link-trusted",
           repos: {
-            "sous-recipes": { enabled: false },
+            "the-pantry": { enabled: false },
             recipes: { url: "https://example.invalid/acme/recipes" },
           },
+          subscriptions: { core: { enabled: false } },
         },
         null,
         2

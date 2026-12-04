@@ -100,8 +100,8 @@ function copyFixtureDir(from: string, to: string): void {
 /**
  * Writes the smallest project sous supports: a config that names the project
  * and compiles one instruction file, plus that file's tracked source. The
- * built-in repository is switched off, so nothing in this file reaches the
- * network.
+ * official recipe repository (the-pantry) and the core subscription are
+ * switched off, so nothing in this file needs the network.
  */
 function makeProject(directory: string): void {
   const sousDir = path.join(directory, ".sous");
@@ -137,7 +137,7 @@ function makeProject(directory: string): void {
   fs.mkdirSync(path.join(sousDir, "conf.d"), { recursive: true });
   fs.writeFileSync(
     path.join(sousDir, "conf.d", "100-offline.json"),
-    JSON.stringify({ repos: { "sous-recipes": { enabled: false } } }, null, 2),
+    JSON.stringify({ repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } } }, null, 2),
     "utf8"
   );
 }

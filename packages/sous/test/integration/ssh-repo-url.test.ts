@@ -96,7 +96,7 @@ beforeAll(async () => {
     [
       "export const config = {",
       '  name: "SSH Repository Project",',
-      '  repos: { "sous-recipes": { enabled: false } },',
+      '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
       "};",
       "",
     ].join("\n")

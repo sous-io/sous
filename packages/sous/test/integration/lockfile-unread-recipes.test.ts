@@ -93,7 +93,7 @@ beforeAll(async () => {
 
   writeFixtureFile(
     path.join(template, ".sous", "sous.config.js"),
-    ["export const config = {", '  name: "Unread Recipes Project",', '  repos: { "sous-recipes": { enabled: false } },', "};", ""].join("\n")
+    ["export const config = {", '  name: "Unread Recipes Project",', '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },', "};", ""].join("\n")
   );
   const setupHome = path.join(tmp.path, "setup-home");
   for (const args of [["repo", "add", repo, "--name", "fixtures", "--trust"], ["subscription", "add", "lib/one", "--yes", "--no-build"]]) {

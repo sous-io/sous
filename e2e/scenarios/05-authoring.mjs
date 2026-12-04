@@ -21,7 +21,7 @@ export default {
   async run(t) {
     await t.step("the safety allowlist holds exactly the four test repositories", () => {
       assert.equal(WRITABLE_REPOSITORIES.length, 4);
-      assert.throws(() => assertWritable("https://github.com/sous-io/sous-recipes"), /SAFETY/);
+      assert.throws(() => assertWritable("https://github.com/sous-io/the-pantry"), /SAFETY/);
       assert.throws(() => assertWritable("git@github.com:sous-io/sous.git"), /SAFETY/);
       assert.doesNotThrow(() => assertWritable("https://github.com/sous-io/public-github-test-repo.git"));
     });

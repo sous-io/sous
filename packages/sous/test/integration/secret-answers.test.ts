@@ -12,7 +12,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 /** The packaged template that ends in `{% showVars %}`, where the leak was found. */
 const LIQUID_SKILL = path.join(
   repoRoot,
-  "recipes/core/sous-skills/skills/about-liquid-templates/SKILL.tpl.md"
+  ".sous/recipes/core/sous-skills/skills/about-liquid-templates/SKILL.tpl.md"
 );
 
 /** Per-test budget: every one of these boots the real CLI. */
@@ -112,7 +112,7 @@ describe("secret answers in compiled output", () => {
         `    serviceApiKey: "${NAMED_SECRET}",`,
         `    deployNote: "${FORMATTED_SECRET}",`,
         "  },",
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "  compilation: {",
         "    targets: [",
         "      {",

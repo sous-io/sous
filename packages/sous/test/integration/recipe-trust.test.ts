@@ -82,7 +82,7 @@ describe("what a recipe is not allowed to do", () => {
         "export const config = {",
         '  name: "Recipe Trust Test Project",',
         '  _vars: { projectRoot: "${sousDir}/.." },',
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "};",
         "",
       ].join("\n")

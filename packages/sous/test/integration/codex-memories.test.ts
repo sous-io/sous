@@ -91,7 +91,7 @@ beforeAll(async () => {
       "{",
       '  "name": "Codex Memories",',
       '  "plugins": { "options": { "@sous-io/sous-plugin-codex": {} } },',
-      '  "repos": { "sous-recipes": { "enabled": false } }',
+      '  "repos": { "the-pantry": { "enabled": false } }, "subscriptions": { "core": { "enabled": false } }',
       "}",
       "",
     ].join("\n")

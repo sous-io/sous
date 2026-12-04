@@ -1,3 +1,5 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineConfig, mergeConfig } from "vitest/config";
 import { sharedConfig } from "../vitest.shared.js";
 
@@ -9,7 +11,14 @@ export default mergeConfig(
             globalSetup: ["./test/global-setup.ts"],
             testTimeout: 60_000,
             // Time-budget warnings are off: a busy test machine runs slow, and the tests check output.
-            env: { SOUS_BUDGETS: "off" },
+            // Every sous a test starts is offline: `fetch` throws (test/fixtures/offline-fetch.mjs),
+            // git may only read local paths, and a dummy token keeps sous from asking `gh` for one.
+            env: {
+                SOUS_BUDGETS: "off",
+                NODE_OPTIONS: `--import=${pathToFileURL(path.join(import.meta.dirname, "test", "fixtures", "offline-fetch.mjs")).href}`,
+                GIT_ALLOW_PROTOCOL: "file",
+                GITHUB_TOKEN: "offline-test-token",
+            },
             hookTimeout: 120_000,
         },
     }),

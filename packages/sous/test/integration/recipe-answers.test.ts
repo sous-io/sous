@@ -140,7 +140,7 @@ describe("recipe variable answers in compiled templates", () => {
         "export const config = {",
         '  name: "Recipe Answers Test Project",',
         '  _vars: { projectRoot: "${sousDir}/..", projectOnly: "from-vars" },',
-        '  repos: { "sous-recipes": { enabled: false } },',
+        '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
         "  compilation: {",
         "    targets: [",
         "      {",

@@ -39,7 +39,7 @@ function writeConfig(destinations: string[]): void {
     [
       "export const config = {",
       '  _vars: { projectRoot: "${sousDir}/.." },',
-      '  repos: { "sous-recipes": { enabled: false } },',
+      '  repos: { "the-pantry": { enabled: false } }, subscriptions: { core: { enabled: false } },',
       "  compilation: {",
       `    targets: [{ entryPoint: "\${sousDir}/prompts/AGENTS.md", outputs: [${outputs}] }],`,
       "  },",

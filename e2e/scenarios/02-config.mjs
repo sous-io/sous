@@ -10,7 +10,9 @@ export default {
       const r = expectExit(t.sous(["config", "show"]));
       const cfg = parseJson(r.stdout);
       assert.equal(cfg.name, "cfg");
-      assert.ok(cfg.repos["sous-recipes"].url.includes("sous-io/sous-recipes"));
+      assert.ok(cfg.repos["sous"].url.includes("sous-io/sous"));
+      assert.ok(cfg.repos["the-pantry"].url.includes("sous-io/the-pantry"));
+      assert.equal(cfg.repos["sous-recipes"], undefined);
     });
 
     await t.step("config show --json wraps the config in { config }", () => {
