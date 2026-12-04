@@ -94,6 +94,8 @@ function registerServices(sous: Sous, runtime: PartBRuntime): void {
         () =>
             new RecipeFinder({
                 manifests: sous.services.get("formats.manifests"),
+                recipeManifest: sous.services.get("formats.recipe-manifest"),
+                namespaceManifest: sous.services.get("formats.namespace-manifest"),
                 globs: sous.services.get("host.globs"),
                 remoteUrl: (cwd, remote) => (sous.services.has("git.runner") ? sous.services.get("git.runner").remoteUrl(cwd, remote) : Promise.resolve(undefined)),
             }),

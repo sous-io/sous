@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createManifests } from "@sous-io/sous-plugin-formats";
+import { createManifests, createRecipeManifestFormat, namespaceManifestFormat } from "@sous-io/sous-plugin-formats";
 import { hostGlobs } from "@sous-io/sous-plugin-host";
 import { foldersUpTo, kebabName, RecipeFinder, repositoryNameOfUrl, withoutNpmScope } from "./finder.js";
 
@@ -25,7 +25,7 @@ function recipe(relative: string, name: string, namespace?: string): string {
 
 /** A finder reading the real disk, with an optional git origin. */
 function finder(origin?: string): RecipeFinder {
-    return new RecipeFinder({ manifests: createManifests(), globs: hostGlobs, remoteUrl: async () => origin });
+    return new RecipeFinder({ manifests: createManifests(), recipeManifest: createRecipeManifestFormat(), namespaceManifest: namespaceManifestFormat, globs: hostGlobs, remoteUrl: async () => origin });
 }
 
 beforeEach(() => {

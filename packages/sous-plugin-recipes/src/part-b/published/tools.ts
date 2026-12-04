@@ -18,7 +18,8 @@ import type {
 } from "@sous-io/sous-plugin-formats/types";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
 import type { RefLocation, RefsFormat, RefsResolver } from "@sous-io/sous-plugin-refs/types";
-import type { RecipesDeclarations, RepositoryHostContext } from "../../types.js";
+import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
+import type { RecipesDeclarations, RecipesFinder, RepositoryHostContext } from "../../types.js";
 
 /** Everything the published-data code uses from other owners. */
 export interface PublishedTools {
@@ -36,6 +37,9 @@ export interface PublishedTools {
     /** Release tag names and the `Sous-Hash` line. */
     readonly tags: FormatsTags;
     readonly git: GitRunner;
+    /** Expands a repository's recipe paths and works out namespaces (`recipes.finder`). */
+    readonly finder: RecipesFinder;
+    readonly globs: Pick<HostGlobs, "hasGlob" | "isMatch">;
     readonly entities: EntityReader;
     /** What a `repository-host` method gets; `reporter` replaces the default one. */
     hostContext(reporter?: Reporter): RepositoryHostContext;
@@ -92,6 +96,12 @@ export function publishedToolsFrom(
         },
         get git() {
             return services.get("git.runner");
+        },
+        get finder() {
+            return services.get("recipes.finder");
+        },
+        get globs() {
+            return services.get("host.globs");
         },
         entities: ctx.entities,
         hostContext,

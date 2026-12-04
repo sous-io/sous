@@ -670,6 +670,10 @@ export interface FoundRecipe extends CoveredRecipeFolder {
     /** Its manifest file. */
     readonly manifestFile: string;
     readonly manifest: RecipeManifest;
+    /** The manifest exactly as it was parsed, `x-` keys included. */
+    readonly raw: unknown;
+    /** One plain sentence for each key this sous does not know, dropped from the manifest. */
+    readonly warnings?: readonly string[];
     readonly namespaceFrom: NamespaceSource;
     /** The file that gave its namespace, for `namespace-file` and `package-json`. */
     readonly namespaceFile?: string;
@@ -692,6 +696,9 @@ export interface RecipeFindOptions {
     /** The sous config's `name`, when it has one (namespace step 3). */
     readonly configName?: string;
 }
+
+/** What to search in a tree: the root is the tree's. */
+export type TreeFindOptions = Omit<RecipeFindOptions, "root">;
 
 /** What a search found. */
 export interface RecipeFindResult {
@@ -719,6 +726,11 @@ export interface RecipesFinder {
     namespaceOf(folder: CoveredRecipeFolder, manifest: RecipeManifest, options: Pick<RecipeFindOptions, "root" | "configName">): Promise<InferredNamespace>;
     /** Every recipe the paths cover, each with its namespace and where it came from. */
     find(options: RecipeFindOptions): Promise<RecipeFindResult>;
+    /**
+     * The same, in any tree: a working tree, or a repository at a tag read from the git object
+     * store. Paths are relative to the tree's root, and every search stops at it.
+     */
+    findIn(reader: TreeReader, options: TreeFindOptions): Promise<RecipeFindResult>;
 }
 
 /**
@@ -1376,28 +1388,20 @@ export interface TreeReader {
     readTexts(relativePaths: readonly string[]): Promise<Map<string, string>>;
     /** Every file below a directory (default the root), sorted; a working tree's `.git` is left out. */
     listFiles(relativeDir?: string): string[];
+    /**
+     * The names of the folders directly in a directory (a link to a folder counts), unsorted; a
+     * working tree's `.git` is left out. A reader without it is listed through `listFiles`.
+     */
+    childDirectories?(relativeDir: string): string[];
 }
-
-/**
- * Turns the entries of a repository manifest's `recipes` list into recipe folders, relative to the
- * root, with a problem for each entry it cannot turn into any.
- */
-export type RecipePathExpander = (
-    entries: readonly string[],
-    context: {
-        readonly reader: TreeReader;
-        /** The repository manifest's file name, as messages name it. */
-        readonly manifestName: string;
-    },
-) => { paths: string[]; problems: PublishedProblem[] };
 
 /** What `readSnapshot` may be told. */
 export interface ReadSnapshotOptions {
     /**
-     * How `recipes` entries become folders. The default takes each entry as a folder and reports a
-     * glob pattern as an error.
+     * The sous config's `name`, for a recipe whose namespace is worked out from it (namespace
+     * step 3). A client reading another repository has none.
      */
-    readonly expand?: RecipePathExpander;
+    readonly configName?: string;
 }
 
 /** One recipe read from a repository tree. */
@@ -1408,6 +1412,10 @@ export interface SnapshotRecipe extends PublishedRecipe {
     readonly manifestPath: string;
     /** The manifest exactly as it was parsed, `x-` keys included. */
     readonly raw: unknown;
+    /** Where its namespace came from: its manifest, or the inference order (`recipes.finder`). */
+    readonly namespaceFrom: NamespaceSource;
+    /** The file that gave its namespace, for `namespace-file` and `package-json`. */
+    readonly namespaceFile?: string;
 }
 
 /** A repository as one tree holds it: its manifest and every recipe the manifest lists. */
@@ -1419,8 +1427,13 @@ export interface RepoSnapshot extends PublishedRepo {
     /** The repository manifest, absolute. */
     readonly manifestPath: string;
     readonly manifest: RepoManifest;
-    /** Every recipe that could be read and names its namespace, in the order the manifest lists them. */
+    /**
+     * Every recipe the manifest's `recipes` paths cover that could be read, bytewise by key, each
+     * with the namespace its manifest names or the inference order gives.
+     */
     readonly recipes: SnapshotRecipe[];
+    /** Every `sous.namespace.yaml` between a recipe and the root, bytewise by file. */
+    readonly namespaceFiles: FoundNamespaceFile[];
     /** Every entry that could not be read, as an error; every key a recipe manifest dropped, as a warning. */
     readonly problems: PublishedProblem[];
 }
@@ -1524,7 +1537,8 @@ export interface RecipesPublished {
     treeAt(root: string, ref: string): Promise<TreeReader>;
     /**
      * Reads a repository from a tree: finds its manifest (at the root, then in `.sous/`), reads it,
-     * and reads the manifest of every recipe it lists.
+     * and reads the manifest of every recipe its `recipes` paths cover (folders or glob patterns,
+     * expanded by `recipes.finder`), working out the namespace of each that names none.
      *
      * @throws ConfigError when the tree holds no repository manifest, or it cannot be read.
      */

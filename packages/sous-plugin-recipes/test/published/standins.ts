@@ -13,6 +13,7 @@ import {
     createRecipeManifestFormat,
     indexFileFormat,
     locateRepoManifest,
+    namespaceManifestFormat,
     publishedDataOf,
     recipeHash,
     recipeTags,
@@ -21,7 +22,8 @@ import {
     repoManifestFormat,
 } from "@sous-io/sous-plugin-formats";
 import { createGitRunner } from "@sous-io/sous-plugin-git";
-import { createProcesses } from "@sous-io/sous-plugin-host";
+import { createProcesses, hostGlobs } from "@sous-io/sous-plugin-host";
+import { RecipeFinder } from "../../src/part-b/project/finder.js";
 import type { NamedRef, NamespaceRef, RecipeRef, RefLocation, RefsFormat, RefsResolver, RepoRef, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type { PublishedTools } from "../../src/part-b/published/tools.js";
 import type { RepositoryHostEntity } from "../../src/types.js";
@@ -249,6 +251,8 @@ export function testTools(options: TestToolsOptions = {}): PublishedTools {
         hash: recipeHash,
         tags: recipeTags,
         git: createGitRunner({ processes: createProcesses({ env: process.env }), env: process.env }),
+        finder: new RecipeFinder({ manifests: createManifests(), recipeManifest: createRecipeManifestFormat(), namespaceManifest: namespaceManifestFormat, globs: hostGlobs }),
+        globs: hostGlobs,
         entities,
         hostContext: () => ({ reporter }) as never,
     };

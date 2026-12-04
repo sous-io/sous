@@ -108,6 +108,19 @@ export function workingTreeReader(root: string): TreeReader {
 
             return files.sort();
         },
+        childDirectories(relativeDir) {
+            let entries: fs.Dirent[];
+
+            try {
+                entries = fs.readdirSync(absolute(relativeDir), { withFileTypes: true });
+            } catch {
+                return [];
+            }
+
+            return entries
+                .filter((entry) => entry.name !== ".git" && (entry.isDirectory() || (entry.isSymbolicLink() && stat(`${normalizeTreePath(relativeDir)}/${entry.name}`)?.isDirectory() === true)))
+                .map((entry) => entry.name);
+        },
     };
 }
 
@@ -246,6 +259,13 @@ export function listedTreeReader(options: ListedTreeOptions): TreeReader {
             const start = normalizeTreePath(relativeDir);
 
             return [...files.keys()].filter((file) => isBelow(file, start) && file !== start).sort();
+        },
+        childDirectories(relativeDir) {
+            const parent = normalizeTreePath(relativeDir);
+
+            return [...directories]
+                .filter((dir) => dir !== "" && (parent === "" ? !dir.includes("/") : dir.startsWith(`${parent}/`) && !dir.slice(parent.length + 1).includes("/")))
+                .map((dir) => dir.slice(dir.lastIndexOf("/") + 1));
         },
     };
 }
