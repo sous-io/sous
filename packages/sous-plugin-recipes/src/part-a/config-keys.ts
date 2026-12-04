@@ -5,7 +5,8 @@
 
 import { jsonSchema, type ConfigKeyEntity, type JsonSchema, type SousSchema } from "@sous-io/sous-plugin-api";
 import semver from "semver";
-import { DEFAULT_STRATEGY_MEMORY_SECONDS } from "../part-b/constants.js";
+import { compilePatternList } from "@sous-io/sous-plugin-host";
+import { DEFAULT_PROJECT_RECIPE_PATHS, DEFAULT_STRATEGY_MEMORY_SECONDS, PROJECT_NAMESPACES_KEY, PROJECT_RECIPES_REPO, PROJECT_REPOSITORY_KEY } from "../part-b/constants.js";
 import { REPO_NAME_PATTERN } from "./util.js";
 
 /** Default size cap of the store: one gibibyte. */
@@ -67,6 +68,28 @@ const store: JsonSchema = {
     additionalProperties: false,
 };
 
+const projectRecipes: JsonSchema = {
+    type: "object",
+    description: "The project's own recipes, used live from its working tree.",
+    default: {},
+    properties: {
+        paths: {
+            type: "array",
+            items: { type: "string" },
+            default: [...DEFAULT_PROJECT_RECIPE_PATHS],
+            description:
+                "Folders holding the project's own recipes, relative to the project root; glob patterns are allowed. A matched folder that is not a recipe is searched for recipe folders beneath it. An empty list turns the project's own recipes off.",
+        },
+        exclude: {
+            type: "array",
+            items: { type: "string" },
+            default: [],
+            description: "Project recipes not to use: a namespace (every recipe in it), a namespace/recipe key, a glob, or a /regular expression/ matched against keys.",
+        },
+    },
+    additionalProperties: false,
+};
+
 /** A subscription key: a namespace, or a namespace and a recipe, with no repository and no range. */
 const SUBSCRIPTION_KEY_PATTERN = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
 
@@ -117,6 +140,15 @@ function repoIssues(repos: Record<string, unknown>): Issue[] {
     const issues: Issue[] = [];
 
     for (const [name, entry] of Object.entries(repos)) {
+        if (name === PROJECT_RECIPES_REPO) {
+            issues.push({
+                path: [name],
+                message:
+                    "the repository name 'project' is reserved for this project's own recipes, so it cannot be added, switched off or changed under 'repos'; to stop using them, set 'projectRecipes.paths' to [], or leave some out with 'projectRecipes.exclude'",
+            });
+            continue;
+        }
+
         if (!REPO_NAME_PATTERN.test(name)) {
             issues.push({ path: [name], message: "invalid key; a repo name must be lowercase kebab-case: a letter, then letters, digits or hyphens (for example 'sous-recipes')" });
         }
@@ -169,7 +201,30 @@ function storeIssues(store: Record<string, unknown>): Issue[] {
     return issues;
 }
 
-/** The three `config-key` entities. */
+/** What is wrong with `projectRecipes.exclude`: an entry that is not a valid regular expression. */
+function projectRecipesIssues(settings: Record<string, unknown>): Issue[] {
+    const exclude = settings.exclude;
+
+    if (!Array.isArray(exclude)) {
+        return [];
+    }
+
+    return exclude.flatMap((entry, index) => {
+        if (typeof entry !== "string") {
+            return [];
+        }
+
+        try {
+            compilePatternList([entry], `projectRecipes.exclude[${index}]`, () => false);
+
+            return [];
+        } catch (error) {
+            return [{ path: ["exclude", index], message: error instanceof Error ? error.message : String(error) }];
+        }
+    });
+}
+
+/** The `config-key` entities. */
 export function configKeys(): ConfigKeyEntity[] {
     return [
         {
@@ -186,6 +241,29 @@ export function configKeys(): ConfigKeyEntity[] {
             id: "store",
             description: "The machine-wide recipe store's settings.",
             schema: checked(store, storeIssues),
+        },
+        {
+            id: "projectRecipes",
+            description: "Where this project's own recipes are, and which of them it does not use.",
+            schema: checked(projectRecipes, projectRecipesIssues),
+        },
+        {
+            id: PROJECT_REPOSITORY_KEY,
+            description: "This project's own sous.repo.yaml, when it has one, added by sous-plugin-recipes (read-only in practice).",
+            schema: jsonSchema({ type: "object", required: ["file", "manifest"], properties: { file: { type: "string" }, manifest: { type: "object" } } }),
+        },
+        {
+            id: PROJECT_NAMESPACES_KEY,
+            description: "The sous.namespace.yaml files among this project's own recipes, added by sous-plugin-recipes (read-only in practice).",
+            schema: jsonSchema({
+                type: "array",
+                default: [],
+                items: {
+                    type: "object",
+                    required: ["file", "dir"],
+                    properties: { file: { type: "string" }, dir: { type: "string" }, name: { type: "string" }, description: { type: "string" } },
+                },
+            }),
         },
     ];
 }

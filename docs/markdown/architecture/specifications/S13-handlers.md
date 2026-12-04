@@ -85,8 +85,10 @@ Following L8, the manifest becomes config before anything acts on it:
 
 1. The contributor `handlers/recipe-declarations` adds one entry to `recipes.handlers` for each handler
    an active recipe lists: `{ recipe, purpose, file, handler }`. Only a recipe held through `subscribes`
-   adds entries (one held only through `depends` is a library), and only from a repository the project
-   trusts and has switched on.
+   adds entries (one held only through `depends` is a library), and only from a recipe that may run
+   code (`mayRunCode` in sous-plugin-recipes, shared with recipe plugins): one from a repository the
+   project trusts and has switched on, or one of the project's own recipes, which are files in the
+   project itself.
 2. The contributor `handlers/recipes` responds to `recipes.handlers` by adding a `handler` entity for each
    entry, after checking the file stays inside the recipe (the same check a recipe's plugin bundle
    gets). Its id is `<namespace>/<recipe>/<purpose>/<file>#<function>`
@@ -267,6 +269,12 @@ reported; the removal stands. A recipe or plugin removed by hand gets no call:
 >   -- **Luke Chavers** in an agent session (2026-11-17)
 
 ## Changes
+
+### 2026-12-03: The project's own recipes' handlers run
+
+Rule 1 now uses `mayRunCode` from sous-plugin-recipes, so a handler of one of the project's own
+recipes runs with no trust question, as its plugin loads. The handler contributors run after
+`recipes.project` as well as `recipes.fetch`. From gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").
 
 ### 2026-11-20: Plugins cannot add `uninstall` or `migrate`; report lines and ids name their source (gh-288)
 

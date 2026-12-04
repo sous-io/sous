@@ -625,3 +625,27 @@ describe("settleVersions()", () => {
         }
     });
 });
+
+describe("resolveWanted: the project's own recipes as holders", () => {
+    /**
+     * resolveWanted should keep what one of the project's own recipes requests (`outsideHolders`),
+     * with that recipe as the holder, and what it depends on in turn; without it, the request is
+     * dropped as unreachable.
+     *
+     * request w/a for tooling/x (a project recipe); w/a depends on w/b
+     * // -> w/a requestedBy ["tooling/x"], w/b requestedBy ["w/a"]
+     */
+    it("should keep a project recipe's requests, held by it", async () => {
+        const acme = index("acme", { "w/a": { "1.0.0": {} }, "w/b": { "1.0.0": {} } });
+        const request: WantedRequest = { namespace: "w", name: "a", requestedBy: "tooling/x", kind: "depends" };
+        const manifests = { "w/a@1.0.0": { depends: ["w/b"], subscribes: [] } };
+
+        const kept = await resolveWanted([request], context({ acme }, manifests, { outsideHolders: new Set(["tooling/x"]) }));
+
+        expect(kept.resolved.map((recipe) => [recipe.key, recipe.requestedBy, recipe.kind])).toEqual([
+            ["w/a", ["tooling/x"], "depends"],
+            ["w/b", ["w/a"], "depends"],
+        ]);
+        expect((await resolveWanted([request], context({ acme }, manifests))).resolved).toEqual([]);
+    });
+});

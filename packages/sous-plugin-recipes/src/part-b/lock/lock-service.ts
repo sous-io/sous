@@ -16,6 +16,7 @@ import type { PartBRuntime } from "../runtime.js";
 import { messageOf, sortKeys, trustedWhileBuilding } from "../support.js";
 import { applyResolution, diffLockfiles, emptyLockfile, heldVersions, lockedClosure, lockedVersions, keysHeldBySubscription, removeHolder, restoredLabel, sortRecipes, type LockRepoInput } from "./lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "./reachable.js";
+import { projectRecipeKeys } from "../project/project-recipes.js";
 
 /** The repositories the project trusts now: `recipes.trust` when it exists, else the config. */
 export function trustedRepos(ctx: Pick<ServiceContext, "services" | "config">): Record<string, RepoEntry> {
@@ -219,7 +220,13 @@ export class LockService implements RecipesLock {
         // for the others, and this machine downloads nothing for it.
         const wanted =
             options.keys === undefined
-                ? reachability({ lockfile, subscriptions: this.ctx.config.get("subscriptions"), repos: this.ctx.config.get("repos"), keyOf: (key) => this.keyOf(key) }).reached
+                ? reachability({
+                      lockfile,
+                      subscriptions: this.ctx.config.get("subscriptions"),
+                      repos: this.ctx.config.get("repos"),
+                      keyOf: (key) => this.keyOf(key),
+                      projectRecipes: projectRecipeKeys(this.ctx.entities),
+                  }).reached
                 : options.keys.filter((key) => Object.hasOwn(lockfile.recipes, key));
         const trusted = trustedRepos(this.ctx);
         const restored: string[] = [];

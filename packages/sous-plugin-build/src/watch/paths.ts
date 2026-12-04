@@ -8,7 +8,7 @@ export interface WatchSet {
     files: string[];
     /** Glob patterns of source files: a matching change is a partial rebuild. */
     globs: string[];
-    /** Files and directories whose change is a full rebuild: the config, `conf.d`, links, `watch.paths`. */
+    /** Files and directories whose change is a full rebuild: the config, `conf.d`, links, the project's own recipes, `watch.paths`. */
     fullRebuildPaths: string[];
     /** Files whose change is never a rebuild: the state file, the PID file. */
     ignored: string[];
@@ -21,7 +21,8 @@ export type ChangeKind = "full" | "partial" | "ignored";
  * Works out what to watch from the latest config. Each compilation target's `entryPoint` is watched
  * as a file and its `entryGlob` as a pattern (alias prefixes expanded to every base, as compiling
  * does). Targets a recipe added are left out: a recipe's files only change in a linked checkout,
- * which is watched whole. `content` targets have no source file.
+ * which is watched whole, or under the project's own recipe paths, each watched by its static base.
+ * `content` targets have no source file.
  *
  * ```ts
  * watchSet(ctx.config, ctx.project, globs, { cwd });
@@ -79,6 +80,15 @@ export function watchSet(
         for (const link of Object.values(services.get("recipes.links").all())) {
             fullRebuildPaths.add(link.path);
         }
+    }
+
+    // The project's own recipes are read live while the config is built: a change under any of
+    // their paths (a new recipe folder included) rebuilds the config. A path is watched by its
+    // static base.
+    for (const recipePath of config.get("projectRecipes")?.paths ?? []) {
+        const resolved = path.resolve(base, recipePath);
+
+        fullRebuildPaths.add(globs.hasGlob(recipePath) ? path.resolve(base, globs.staticBase(recipePath)) : resolved);
     }
 
     // Files a `$file` value read are inputs to config building: a change rebuilds the config.

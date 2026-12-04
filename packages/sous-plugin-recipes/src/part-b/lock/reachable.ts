@@ -21,6 +21,11 @@ export interface ReachabilityInput {
     readonly keyOf?: (subscriptionKey: string) => string;
     /** The file that switched a subscription off, when known (`conf.d/610-mac.jsonc`). */
     readonly setBy?: (subscriptionKey: string) => string | undefined;
+    /**
+     * The keys of the project's own recipes in force here. Each holds the recipes its manifest
+     * depends on or subscribes to from other repositories, as a subscription holds its recipes.
+     */
+    readonly projectRecipes?: readonly string[];
 }
 
 /** What is in force, and what is skipped. */
@@ -81,8 +86,19 @@ export function reachability(input: ReachabilityInput): Reachability {
     // subscription that is on (it is still reached when another active recipe needs it).
     const offRecipes = new Set(off.filter((entry) => entry.key.includes("/")).map((entry) => entry.key));
 
+    const project = new Set(input.projectRecipes ?? []);
+    const heldByProjectRecipes = Object.keys(lockfile.recipes).filter((key) => lockfile.recipes[key].requestedBy.some((holder) => project.has(holder)));
+
     for (const key of on.flatMap((subscription) => keysHeldBySubscription(lockfile, subscription))) {
         if (!reached.has(key) && usable(key) && !(offRecipes.has(key) && !on.includes(key))) {
+            reached.add(key);
+            queue.push(key);
+        }
+    }
+
+    // A recipe one of the project's own recipes needs is reached as any active recipe's dependency is.
+    for (const key of heldByProjectRecipes) {
+        if (!reached.has(key) && usable(key)) {
             reached.add(key);
             queue.push(key);
         }

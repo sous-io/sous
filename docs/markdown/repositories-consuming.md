@@ -587,5 +587,6 @@ variables. The command's help prints under the error, on stderr, and the error i
 - [Recipe variables](repositories-variables.md): answers, the ladder, `sous vars`
 - [Providers](repositories-providers.md): how a URL is matched, and reading a path on this machine
 - [Authoring a repository](repositories-authoring.md): publishing recipes of your own
+- [Your project's own recipes](project-recipes.md): recipes kept in the project, used without publishing
 - [Repository file formats](repositories-file-formats.md): every schema
 - [Command reference](commands.md): every command and flag

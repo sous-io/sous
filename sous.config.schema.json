@@ -481,6 +481,32 @@
         }
       }
     },
+    "projectRecipes": {
+      "description": "The project's own recipes, used live from its working tree.",
+      "type": "object",
+      "default": {},
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".sous/recipes/*"
+          ],
+          "description": "Folders holding the project's own recipes, relative to the project root; glob patterns are allowed. A matched folder that is not a recipe is searched for recipe folders beneath it. An empty list turns the project's own recipes off."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Project recipes not to use: a namespace (every recipe in it), a namespace/recipe key, a glob, or a /regular expression/ matched against keys."
+        }
+      },
+      "additionalProperties": false
+    },
     "repos": {
       "description": "The repositories this project trusts, by short name.",
       "type": "object",
@@ -791,6 +817,48 @@
             }
           },
           "default": {}
+        },
+        "namespaces": {
+          "description": "The sous.namespace.yaml files among this project's own recipes, added by sous-plugin-recipes (read-only in practice).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "dir"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "dir": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "repository": {
+          "description": "This project's own sous.repo.yaml, when it has one, added by sous-plugin-recipes (read-only in practice).",
+          "type": "object",
+          "required": [
+            "file",
+            "manifest"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "manifest": {
+              "type": "object"
+            }
+          }
         },
         "skills": {
           "description": "Where skills go (outputs, `${var}` allowed) and directories of your own skills (include).",

@@ -397,6 +397,19 @@ config files, plugins and content can join the loop. Downloads are cached, so la
 already there. On a machine with no network and nothing downloaded yet, building the config fails
 and says what it could not download.
 
+### The project's own recipes
+
+The contributor `recipes.project` runs before `recipes.fetch`. It reads every recipe that
+`projectRecipes.paths` covers (`.sous/recipes/*` by default) from the project's working tree, through
+the `recipes.finder` service, and adds each one not left out by `projectRecipes.exclude` as an
+`active-recipe` entity with `source: "project"` and the reserved repository name `project`. Nothing is
+downloaded or locked for them; every build reads them again. Their config layers, plugins, handlers and
+contents then join the loop as any active recipe's do. `recipes.fetch` reads those entities to skip a
+subscribed recipe of the same key and to reach what they need from other repositories; that is locked
+with the project recipe's key as its holder. Following law L8, `recipes.project` also adds the
+project's own `sous.repo.yaml` as `recipes.repository` and every `sous.namespace.yaml` the search
+passed as `recipes.namespaces` (S12).
+
 ### Speed
 
 > "every "build config" step should be fast as fuck... with exceptions when something is missing."
@@ -852,6 +865,11 @@ previewed or dry-run before it is written.
 None.
 
 ## Changes
+
+### 2026-12-03: The project's own recipes
+
+"The project's own recipes" is new: the contributor `recipes.project`, before `recipes.fetch`, adds
+the project's own recipes as active recipes read from the working tree. From gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").
 
 ### 2026-11-20: An entity read records a hash of the entity's data
 

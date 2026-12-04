@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanTemp, tempDir, writeRecipe } from "../../../test/part-b/helpers.js";
 import type { ActiveRecipeEntity } from "../../types.js";
-import { pluginBundleOf, writeRecipeTypes } from "./recipe-plugins.js";
+import { mayRunCode, pluginBundleOf, writeRecipeTypes } from "./recipe-plugins.js";
 
 afterEach(() => cleanTemp());
 
@@ -103,5 +103,23 @@ describe("writeRecipeTypes()", () => {
 
         expect(writeRecipeTypes(sousDir, [recipe("tools/alpha", { bundle: "plugin/index.js" })])).toEqual({ directory: path.join(sousDir, "types"), written: [], removed: [] });
         expect(fs.existsSync(path.join(sousDir, "types"))).toBe(false);
+    });
+});
+
+describe("mayRunCode()", () => {
+    /**
+     * mayRunCode should let the project's own recipes run their code, and a locked recipe only when
+     * its repository is trusted and switched on.
+     *
+     * mayRunCode({ source: "project", repo: "project" }, {}); // -> true
+     * mayRunCode({ source: "store", repo: "acme" }, {});      // -> false
+     */
+    it("should allow the project's own recipes and trusted, switched-on repositories", () => {
+        const url = "https://github.com/acme/r";
+
+        expect(mayRunCode({ source: "project", repo: "project" }, {})).toBe(true);
+        expect(mayRunCode({ source: "store", repo: "acme" }, { acme: { url } })).toBe(true);
+        expect(mayRunCode({ source: "store", repo: "acme" }, {})).toBe(false);
+        expect(mayRunCode({ source: "link", repo: "acme" }, { acme: { url, enabled: false } })).toBe(false);
     });
 });

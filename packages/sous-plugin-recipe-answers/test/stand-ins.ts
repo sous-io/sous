@@ -328,7 +328,7 @@ export function activeRecipe(key: string, variables: VariableDefinition[], overr
         source: "store",
         manifest: { formatVersion: 1, namespace, name, version: "1.0.0", variables } as ActiveRecipeEntity["manifest"],
         ...overrides,
-    };
+    } as ActiveRecipeEntity;
 }
 
 /**

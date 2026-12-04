@@ -120,6 +120,13 @@ skills, tool hooks, tool plugins (such as a Claude Code plugin) and Sous plugins
 extends sous itself). A recipe held only through `depends` is a library: an active recipe may
 include, call or import its files, but it adds nothing to the project itself.
 
+The project's own recipes (under `.sous/recipes/` by default; `projectRecipes.paths` in the config
+sets where) are active with no subscription and no trust question, since they are files in the
+project itself. Every build reads them from the working tree, so an edit to one takes effect on the
+next `sous build`, with no release. Sous lists them under the reserved repository name `project`
+(`project:tooling/review-helpers`). Edit them in place: unlike a recipe in the store, they ARE the
+source. YOU MUST load `about-sous-recipes` before creating or changing one.
+
 A recipe's Sous plugin runs inside sous while sous builds the project's config, with the user's
 own permissions, so it is code from that recipe's repository like any other. A recipe may also
 require plugins from npm; `sous subscription add` refuses it while one is missing or outside

@@ -101,6 +101,32 @@ sous for editor autocompletion; sous accepts and ignores the key.
 ?> Configs use `${var}` syntax. Template files use LiquidJS double-brace syntax instead; the two
 are resolved at different stages and never mix.
 
+### The project's own recipes
+
+`projectRecipes` says where the project keeps recipes of its own, which every build reads from the
+working tree with no subscription, release or lockfile entry. See
+[Your project's own recipes](project-recipes.md).
+
+- `projectRecipes.paths` (`string[] = [".sous/recipes/*"]`): folders or glob patterns, relative to
+  the project root. A matched folder holding a recipe manifest is a recipe; any other matched
+  folder is searched for recipe folders beneath it (never inside a recipe, `node_modules`, or a
+  folder whose name starts with a dot). `[]` turns the project's own recipes off.
+- `projectRecipes.exclude` (`string[] = []`): recipes to leave out. Each entry is a namespace (every
+  recipe in it), a `namespace/recipe` key, a glob over keys, or a regular expression between two
+  slashes; the same forms as `recipes.memories.exclude`, plus bare namespaces.
+
+```jsonc
+{
+  "projectRecipes": {
+    "paths": [".sous/recipes/*", "tools/agent-recipes"],
+    "exclude": ["tooling/draft-*"]
+  }
+}
+```
+
+The repository name `project` is reserved for these recipes, so a `repos.project` entry is an
+error.
+
 ## Templates and the `.tpl.` convention
 
 A file's own name decides whether sous renders it, every time. A file with `.tpl.` in its name is rendered

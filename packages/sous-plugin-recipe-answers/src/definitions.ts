@@ -247,6 +247,9 @@ export function combineSharedNames(variables: readonly DefinedVariable[]): Defin
     });
 }
 
+/** The version a project recipe's definitions are labeled with: it is used from the working tree. */
+export const WORKING_COPY_LABEL = "working copy";
+
 /**
  * Every variable the active recipes define, in recipe order, then declaration order. A recipe's
  * versions pinned for single holders follow its shared version.
@@ -263,7 +266,8 @@ export function definitionsFromRecipes(recipes: readonly ActiveRecipeEntity[], r
             repo: active.repo,
             namespace: active.namespace,
             name: active.name,
-            version: active.version,
+            // One of the project's own recipes is read from its working tree, whatever version it names.
+            version: active.source === "project" ? WORKING_COPY_LABEL : active.version,
             dir: active.dir,
             identity: active.identity,
             direct: active.requestedBy.includes("project"),

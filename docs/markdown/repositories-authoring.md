@@ -117,6 +117,10 @@ relative to the recipe folder (and optional `exclude` patterns). Sous registers 
 [recipe manifest](repositories-file-formats.md#sousrecipeyaml-the-recipe-manifest) reference, and recipe
 metadata is the source of truth for the version: never edit `sous.index.json` by hand.
 
+?> To write a recipe for one project only, or to try one out before it is published, put it under that
+project's `.sous/recipes/` instead: every build uses it from the working tree, with no release. See
+[Your project's own recipes](project-recipes.md).
+
 ### Conditional contents, inline content and edits
 
 `contents` is added to the subscriber's config, so any of its values may be a
@@ -197,7 +201,9 @@ plugin:
 ```
 
 Nothing in a repository runs until the subscriber trusts the repository, so the trust question is the
-gate for a recipe's plugin as for its other content. Sous copies a recipe plugin's `.d.ts` file into the
+gate for a recipe's plugin as for its other content. A project's own recipe (see
+[Your project's own recipes](project-recipes.md)) asks no trust question: its plugin is code in the project
+itself. Sous copies a recipe plugin's `.d.ts` file into the
 subscriber's `.sous/types/`, so other plugins in that project see its types; a plugin with no `.d.ts`
 still works. A recipe may also require plugins from npm, each with a version range:
 

@@ -52,7 +52,7 @@ export function activeRecipe(dir: string, overrides: Partial<ActiveRecipeEntity>
         repo: "fixtures",
         identity: "example.com/fixtures",
         version: "1.0.0",
-        hash: `sha256-${"a".repeat(64)}` as ActiveRecipeEntity["hash"],
+        hash: `sha256-${"a".repeat(64)}` as NonNullable<ActiveRecipeEntity["hash"]>,
         kind: "subscribes",
         requestedBy: ["project"],
         dir,
@@ -65,7 +65,7 @@ export function activeRecipe(dir: string, overrides: Partial<ActiveRecipeEntity>
             contents: [{ kind: "skills", include: ["skills/**"] }],
         } as ActiveRecipeEntity["manifest"],
         ...overrides,
-    };
+    } as ActiveRecipeEntity;
 }
 
 /** What a compile saw, from the stand-in compiler. */

@@ -26,7 +26,7 @@ if (checks.failed) {
 - `src/run.ts`: the order handlers run in, and running one purpose.
 - `src/tools.ts`: what a handler receives.
 - `src/system.ts`: the `handlers.system` service (`isAppAvailable`, `appVersion`).
-- `src/recipes.ts`: a recipe manifest's `handlers`, as `recipes.handlers` values and `handler` entities.
+- `src/recipes.ts`: a recipe manifest's `handlers`, as `recipes.handlers` values and `handler` entities. Only a recipe that may run code (`mayRunCode` from sous-plugin-recipes: one from a trusted, switched-on repository, or one of the project's own recipes) adds any.
 - `src/configure.ts`: the `handlers/configure` contributor.
 - `src/lifecycle.ts`: when `migrate`, `uninstall` and `check` (on subscribing) run.
 

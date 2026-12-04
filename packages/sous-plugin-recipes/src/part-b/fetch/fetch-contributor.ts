@@ -6,6 +6,11 @@
  * runs find them already there. When something cannot be downloaded, building the config fails
  * and says what (unless the plugin option `fetch.missing` is `skip`).
  *
+ * A locked recipe with the same key as one of the project's own recipes (`recipes.project`) is
+ * replaced by it: it keeps its pin, and is not made active (`replacedByProject`). The recipes the
+ * project's own recipes need from other repositories are reached through them, as a subscription's
+ * dependencies are.
+ *
  * Only a command that reads recipe files downloads them (an intent that declares
  * `needsRecipeFiles`, or a command the front end could not read before the build). Any other
  * command (help, the version, `repo list`, `subscription list`) uses the recipe files already on
@@ -16,9 +21,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
 import type { FormatsManifests, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
-import type { ActiveRecipeEntity, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
-import { CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, OFFICIAL_REPO_IDENTITY } from "../constants.js";
-import { emptyLockfile, lockedVersions, restoredLabel } from "../lock/lockfile-ops.js";
+import type { LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
+import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, OFFICIAL_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
+import { emptyLockfile, keysHeldBySubscription, lockedVersions, restoredLabel } from "../lock/lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "../lock/reachable.js";
 import { LinksFiles } from "../links/links-service.js";
 import type { PartBRuntime } from "../runtime.js";
@@ -43,7 +48,7 @@ export interface RecipesPluginOptions {
 export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
     return {
         id: CONTRIBUTORS.fetch,
-        after: [CONTRIBUTORS.core],
+        after: [CONTRIBUTORS.core, CONTRIBUTORS.project],
         monitors: [{ entities: "repository-host" }],
 
         async contribute(config) {
@@ -56,12 +61,16 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             const hosts = config.entities("repository-host");
             const lockfile = readLockfile(runtime, path.join(project.sousDir, LOCKFILE_NAME), config, hosts);
             const repos = config.atPath("repos").get<Record<string, RepoEntry>>() ?? {};
-            const { reached } = reachability({
-                lockfile,
-                subscriptions: config.atPath("subscriptions").get<Record<string, SubscriptionEntry>>(),
-                repos,
-                keyOf: (key) => subscriptionKey(runtime, key),
-            });
+            const subscriptions = config.atPath("subscriptions").get<Record<string, SubscriptionEntry>>();
+            const projectRecipes = config
+                .entities("active-recipe")
+                .filter((recipe) => recipe.source === "project")
+                .map((recipe) => recipe.id);
+            const keyOf = (key: string): string => subscriptionKey(runtime, key);
+            const inForce = reachability({ lockfile, subscriptions, repos, keyOf, projectRecipes }).reached;
+            // The project's own recipe of the same key is used instead; the build says so (`recipes.active`).
+            const replaced = new Set(replacedByProject({ lockfile, reached: inForce, projectRecipes, subscriptions, keyOf }).map((recipe) => recipe.key));
+            const reached = inForce.filter((key) => !replaced.has(key));
 
             if (reached.length === 0) {
                 return;
@@ -71,7 +80,7 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             // A command that reads no recipe files (help, `repo list`, `subscription list`) uses the
             // ones already on this machine, and leaves out the rest without a word.
             const download = runtime.downloadsRecipeFiles(config.plan);
-            const recipes = await activeRecipes(runtime, config, lockfile, reached, repos, project.sousDir, download);
+            const recipes = await activeRecipes(runtime, config, lockfile, reached, projectRecipes, repos, project.sousDir, download);
 
             runtime.noteLeftOut(download ? 0 : recipes.failed.length);
 
@@ -99,6 +108,57 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             runtime.noteFetched(recipes.downloaded.map((recipe) => recipe.label));
         },
     };
+}
+
+/** What working out the replaced recipes reads. */
+export interface ReplacedByProjectInput {
+    readonly lockfile: Lockfile;
+    /** The locked keys in force here. */
+    readonly reached: readonly string[];
+    /** The keys of the project's own recipes. */
+    readonly projectRecipes: readonly string[];
+    /** Every subscription in the config. */
+    readonly subscriptions: Readonly<Record<string, SubscriptionEntry>> | undefined;
+    /** The stored key a subscription key names. */
+    readonly keyOf: (subscriptionKey: string) => string;
+}
+
+/**
+ * The locked recipes in force that one of the project's own recipes replaces, because it has the
+ * same key, each with the notice a build prints. A recipe held only by subscriptions sous adds itself
+ * (`core`) is replaced quietly.
+ *
+ * ```ts
+ * replacedByProject({ lockfile, reached: ["tooling/review-helpers"], projectRecipes: ["tooling/review-helpers"], subscriptions: { tooling: {} }, keyOf });
+ * // [{ key: "tooling/review-helpers", repo: "acme", subscriptions: ["tooling"], quiet: false,
+ * //    message: "Skipped the subscribed acme:tooling/review-helpers: this project's own recipe tooling/review-helpers is used instead." }]
+ * ```
+ */
+export function replacedByProject(input: ReplacedByProjectInput): ReplacedRecipe[] {
+    const project = new Set(input.projectRecipes);
+    const on = Object.entries(input.subscriptions ?? {}).filter(([, entry]) => entry?.enabled !== false);
+
+    return input.reached
+        .filter((key) => project.has(key) && input.lockfile.recipes[key] !== undefined)
+        .map((key) => {
+            const repo = input.lockfile.recipes[key]!.repo;
+            const holding = on.filter(([subscription]) => {
+                try {
+                    return keysHeldBySubscription(input.lockfile, input.keyOf(subscription)).includes(key);
+                } catch {
+                    return false;
+                }
+            });
+            const quiet = holding.length > 0 && holding.every(([, entry]) => entry.addedBy === BUILT_IN_ADDED_BY);
+
+            return {
+                key,
+                repo,
+                subscriptions: holding.map(([subscription]) => subscription).sort(),
+                quiet,
+                message: `Skipped the subscribed ${repo}:${key}: this project's own recipe ${PROJECT_RECIPES_REPO}:${key} is used instead.`,
+            };
+        });
 }
 
 /** The stored key a subscription key names, through `refs.format` when it is there. */
@@ -147,7 +207,7 @@ function identityOf(runtime: PartBRuntime, url: string, hosts: readonly Reposito
 
 /** What making the reached recipes active came to. */
 interface ActiveRecipes {
-    readonly active: ActiveRecipeEntity[];
+    readonly active: LockedActiveRecipe[];
     /** `label` is how a restore names the version (`restoredLabel`). */
     readonly downloaded: Array<{ key: string; label: string; version: string; dir: string }>;
     /** Recipes that could not be made active; when nothing may be downloaded, those whose files are not here. */
@@ -163,6 +223,7 @@ async function activeRecipes(
     config: ConfigBuilder,
     lockfile: Lockfile,
     reached: readonly string[],
+    projectRecipes: readonly string[],
     repos: Record<string, RepoEntry>,
     sousDir: string,
     download: boolean,
@@ -175,7 +236,8 @@ async function activeRecipes(
     const store = config.atPath("store").get<Partial<StoreSettings>>();
     const result: ActiveRecipes = { active: [], downloaded: [], failed: [] };
 
-    const reachedSet = new Set(reached);
+    // A version pinned for one of the project's own recipes alone is needed as well.
+    const reachedSet = new Set([...reached, ...projectRecipes]);
     const storeDeps = {
         store: services.get("recipes.store"),
         cache: runtime.indexCore(),
@@ -186,7 +248,7 @@ async function activeRecipes(
 
     // Every recipe is looked up at once (a read of the store or a download), then listed in the order reached.
     const settled = await Promise.all(
-        reached.map(async (key): Promise<{ active?: ActiveRecipeEntity; downloaded?: ActiveRecipes["downloaded"]; failed?: RecipeFailure }> => {
+        reached.map(async (key): Promise<{ active?: LockedActiveRecipe; downloaded?: ActiveRecipes["downloaded"]; failed?: RecipeFailure }> => {
             const entry = lockfile.recipes[key];
             const { namespace, name } = splitStoredKey(key);
             const locked = lockfile.repos[entry.repo];
@@ -202,7 +264,7 @@ async function activeRecipes(
                     let map = linked.get(link.path);
 
                     if (map === undefined) {
-                        map = mapLinkedRecipes(link.path, manifests);
+                        map = mapLinkedRecipes(link.path, manifests, services.get("recipes.finder"));
                         linked.set(link.path, map);
                     }
 
@@ -239,7 +301,7 @@ async function activeRecipes(
 
                 const shared = fetched[0]!;
                 const pins = fetched.slice(1).map(({ one, outcome, manifest }) => ({ holder: one.holder as string, version: one.version, hash: one.hash, dir: outcome.dir, manifest }));
-                const active: ActiveRecipeEntity = {
+                const active: LockedActiveRecipe = {
                     ...base,
                     dir: shared.outcome.dir,
                     source: key === CORE_RECIPE_KEY && identity === OFFICIAL_REPO_IDENTITY ? "core" : "store",

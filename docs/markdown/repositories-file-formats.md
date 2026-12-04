@@ -106,7 +106,7 @@ contents:                           # what a subscriber actually receives
 | Field | Required | Notes |
 |-------|----------|-------|
 | `name` | yes | Unique within the recipe's namespace |
-| `namespace` | to release | The recipe's namespace; `sous repo release` refuses a recipe that names none, or one the repository manifest does not declare |
+| `namespace` | to release | The recipe's namespace; `sous repo release` refuses a recipe that names none, or one the repository manifest does not declare. A project's own recipe that names none gets one worked out from where it is ([Namespaces](project-recipes.md#namespaces)) |
 | `version` | to release | An exact semantic version; the manifest is the source of truth and the git tag follows it. `sous repo release` refuses a recipe that names none |
 | `description` | no | Copied into the index at release time; shown by `sous recipe list` and `sous repo search` |
 | `depends`, `subscribes` | no | Build dependencies and co-subscriptions; within either list, no entry may repeat |
@@ -342,6 +342,17 @@ At publish time: a `type: enum` variable must list its options under `validate.e
 exceed `maxLength`, nor `min` exceed `max`; `default` and `example` must match the type and, for an enum, be
 one of its options; `secret: true` with `scope: shared` is refused; the committed env file would leak it.
 
+## `sous.namespace.yaml`: a namespace's name and description
+
+Hand-written, in a folder among a project's own recipes (also `.yml`, `.json` or `.jsonc`). A recipe below it
+whose manifest names no namespace belongs to the namespace it names; see
+[Namespaces](project-recipes.md#namespaces).
+
+```yaml
+name: tooling                       # optional; lowercase kebab-case
+description: Helpers for the team's own tools.   # optional; shown by sous namespace list
+```
+
 ## `sous.index.json`
 
 Machine-written by `sous repo release` and committed beside the recipes it describes. Adding a repository
@@ -469,7 +480,7 @@ Machine-written, committed, and the reason a fresh clone restores with no prompt
 |-------|-------|
 | `repos.<name>.url`, `.identity`, `.indexHash` | Where the repository lives, as recorded when it was added; the canonical identity the store and index cache file it under; and the hash of the index this lock was resolved against, when known. The URL may be an HTTPS or SSH URL (`git@gitlab.com:acme/recipes.git` or `ssh://git@gitlab.com/acme/recipes.git`) or an absolute path. A build fills in a missing `indexHash` from the cached index, and leaves one already recorded alone |
 | `recipes.<key>.repo`, `.version`, `.hash` | The project's short name for the repository, which must appear under `repos`; the version resolved; and the hash verified against the store after every fetch |
-| `recipes.<key>.requestedBy`, `.kind` | Who holds the entry, the literal `project` or the key of a recipe that requires it, and whether that holder is a `subscribes` or a `depends` |
+| `recipes.<key>.requestedBy`, `.kind` | Who holds the entry, the literal `project` or the key of a recipe that requires it (one of the project's own recipes included), and whether that holder is a `subscribes` or a `depends`. The project's own recipes have no entry of their own |
 | `recipes.<key>.pins.<holder>.version`, `.hash` | A version pinned for one holder alone, keyed by that holder's recipe key; absent when every holder uses `version` |
 
 A repository appears under two names on purpose: the key is the project's own short name, which every
@@ -567,17 +578,22 @@ recipes:                   # what each content kind a subscribed recipe publishe
   memories: { first: ["communication/*"], exclude: ["tool-usage/automated-browser-tasks"] }
 varMappings:
   QA_SERVICE_TOKEN: workflow/qa-variables/qaServiceToken
+projectRecipes:            # the project's own recipes; both values are the defaults
+  paths: [".sous/recipes/*"]
+  exclude: []
 ```
 
 | Key | Keyed by | Notes |
 |-----|----------|-------|
-| `repos` | the short name refs use | Adding a repository IS trusting it, and removing the entry withdraws that trust |
+| `repos` | the short name refs use | Adding a repository IS trusting it, and removing the entry withdraws that trust. The name `project` is reserved for the project's own recipes and is an error here |
 | `subscriptions` | a ref key | A bare namespace (every recipe in it, including ones published later) or `namespace/recipe`. No repo qualifier and no range in the key |
 | `enabled: false` | either of the two above | The opt-out for the entries sous provides itself, the `sous-recipes` repository and the `core` subscription |
 | `store` | fixed fields | Plain numbers, all optional; the values sous ships are defaults, not assumptions |
 | `recipes` | content kind | What each kind does; see [recipes: what each content kind does](#recipes-what-each-content-kind-does) |
-| `recipes.handlers` | a list | Written by sous while the config is built: one `{ recipe, purpose, file, handler }` entry for each handler a subscribed recipe from a trusted repository lists; see [Handlers](handlers.md) |
+| `recipes.handlers` | a list | Written by sous while the config is built: one `{ recipe, purpose, file, handler }` entry for each handler a subscribed recipe from a trusted repository, or one of the project's own recipes, lists; see [Handlers](handlers.md) |
 | `varMappings` | environment variable name | Binds one name to one recipe variable, written `namespace/recipe/variableName` with an optional `repo:` qualifier |
+| `projectRecipes` | fixed fields | `paths` and `exclude`: where the project's own recipes are, and which of them it leaves out; see [Your project's own recipes](project-recipes.md) |
+| `recipes.repository`, `recipes.namespaces` | fixed fields; a list | Written by sous while the config is built: the project's own `sous.repo.yaml` as `{ file, manifest }`, and each `sous.namespace.yaml` found above its own recipes as `{ file, dir, name?, description? }` |
 
 A repository's `url` may be a URL or an absolute path to one on this machine, read by the `local` provider
 with identical trust. A hand-written entry is laid over sous's default field by field, so an entry holding

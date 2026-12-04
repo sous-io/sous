@@ -65,6 +65,30 @@ The fields in that example:
 A file whose name contains `.tpl.` is rendered through LiquidJS and loses the `.tpl.`; every other
 file is copied as it is. YOU MUST load `about-liquid-templates` before deciding which a file needs.
 
+## The Project's Own Recipes
+
+A project can keep recipes of its own, under `.sous/recipes/` by default (the config key
+`projectRecipes.paths`, a list of folders or globs relative to the project root;
+`projectRecipes.exclude` leaves some out). Every build uses them from the working tree, with no
+subscription, release, version raise or lockfile entry, under the reserved repository name
+`project`. Their manifests MAY leave out `namespace` and `version`.
+
+- A namespace the manifest leaves out is worked out: the nearest `sous.namespace.yaml` above the
+  recipe that sets a `name`, else the first folder under the path that found it
+  (`.sous/recipes/tooling/review-helpers` gives `tooling`), else the project's own name (its sous
+  config's `name`, its `package.json`, its git `origin`, its folder). `sous recipe show
+  project:<namespace>/<recipe>` says which.
+- A project recipe with the same key as a subscribed recipe replaces it, and every build says so.
+- Its `depends` and `subscribes` may name recipes in the project's trusted repositories; sous pins
+  them in the lockfile with the project recipe as their holder. A bare `namespace/recipe` means a
+  project recipe first.
+- Its plugin and handlers run with no trust question.
+- It is published only when the project's own `sous.repo.yaml` lists it, through
+  `sous repo release`.
+
+The rest of this skill applies to it as to any recipe, except "Raising the Version", which applies
+only once it is published.
+
 ## Raising the Version
 
 Every change to a published recipe raises its version, in the same change. Versions are semantic:
@@ -193,7 +217,7 @@ plugin:
 ```
 
 Sous loads the plugin while it builds the subscriber's config, and only from a trusted
-repository: nothing inside a repository runs before it is trusted. A recipe held only through
+repository or the project's own recipes: nothing inside a repository runs before it is trusted. A recipe held only through
 `depends` is a library and adds nothing to the subscriber, so its plugin NEVER loads.
 
 A recipe can also require plugins from npm, each with a version range:

@@ -115,7 +115,10 @@ The rules for the list:
 - **C46.** A user can answer every prompt with a flag or an argument instead (L4, every prompt has a flag).
 - **C47.** A user can load plugins the project's `package.json` does not list, and disable any
   plugin, built-ins included.
-- **C48.** A user can add functionality, plugins included, through a project-level recipe.
+- **C48.** A user can add functionality, plugins included, through a project-level recipe: one kept
+  in the project itself (`.sous/recipes/` by default, `projectRecipes.paths`), which every build uses
+  from the working tree with no subscription, release or lockfile entry, and which replaces a
+  subscribed recipe of the same key (S2).
 - **C49.** A user can choose which plugin's replacement of a service wins
   (`services.replace."<name>"`), and is warned on every run.
 - **C50.** A user can change any time budget, or turn its warning off with `false`.
@@ -252,6 +255,10 @@ The rules for the list:
   memories (S16).
 
 ## Changes
+
+### 2026-12-03: The project's own recipes
+
+C48 says how a project-level recipe is kept and used, from gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").
 
 ### 2026-12-03: Every command runs the waiting migrations
 

@@ -8,7 +8,10 @@
 
 import type { BuiltConfig, ServiceReader } from "@sous-io/sous-plugin-api";
 import type { ContentKind, Lockfile, VariableDefinition } from "@sous-io/sous-plugin-formats/types";
-import type { ActiveRecipeContent, ActiveRecipeEntity, RecipesActive, SkippedRecipe, StillBuiltRecipe } from "../types.js";
+import type { ActiveRecipeContent, ActiveRecipeEntity, RecipesActive, ReplacedRecipe, SkippedRecipe, StillBuiltRecipe } from "../types.js";
+import { replacedByProject } from "../part-b/fetch/fetch-contributor.js";
+import { plainSubscriptionKey } from "../part-b/lock/reachable.js";
+import { projectRecipeKeys } from "../part-b/project/project-recipes.js";
 import { emptyLockfile, keysHeldBySubscription, lockedClosure, PROJECT_HOLDER } from "./lock-holds.js";
 import { configuredRepos, configuredSubscriptions, setBy } from "./project.js";
 import { compareBytewise } from "./util.js";
@@ -115,6 +118,32 @@ export class ActiveRecipes implements RecipesActive {
         const active = new Set(this.config.entities.list("active-recipe").map((entity) => entity.id));
 
         return stillBuilt(this.lockfile(), configuredSubscriptions(this.config), active, (subscription) => setBy(this.config, ["subscriptions", subscription, "enabled"]));
+    }
+
+    replacedByProject(): ReplacedRecipe[] {
+        const projectRecipes = projectRecipeKeys(this.config.entities);
+
+        if (projectRecipes.length === 0) {
+            return [];
+        }
+
+        const lock = this.lockfile();
+
+        return replacedByProject({
+            lockfile: lock,
+            reached: [...this.reachable(lock)],
+            projectRecipes,
+            subscriptions: configuredSubscriptions(this.config),
+            keyOf: (key) => {
+                try {
+                    const format = this.services.get("refs.format");
+
+                    return format.key(format.parseNamedRef(key, "config"));
+                } catch {
+                    return plainSubscriptionKey(key);
+                }
+            },
+        });
     }
 
     contents(kind: ContentKind): ActiveRecipeContent[] {

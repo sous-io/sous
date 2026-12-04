@@ -56,9 +56,22 @@ export const DEFAULT_FRESHNESS_SECONDS = 300;
 /** How long a remembered read strategy or clone URL stays first by default, in seconds: seven days. */
 export const DEFAULT_STRATEGY_MEMORY_SECONDS = 7 * 24 * 60 * 60;
 
+/** The reserved repository name the project's own recipes show under: `project:tooling/review-helpers`. */
+export const PROJECT_RECIPES_REPO = "project";
+
+/** Where a project's own recipes are, by default, relative to its root. */
+export const DEFAULT_PROJECT_RECIPE_PATHS: readonly string[] = [".sous/recipes/*"];
+
+/** The config key a project's own `sous.repo.yaml` is added under (law L8). */
+export const PROJECT_REPOSITORY_KEY = "recipes.repository";
+
+/** The config key a project's `sous.namespace.yaml` files are added under (law L8). */
+export const PROJECT_NAMESPACES_KEY = "recipes.namespaces";
+
 /** The ids of part B's contributors. */
 export const CONTRIBUTORS = {
     core: "recipes.core",
+    project: "recipes.project",
     fetch: "recipes.fetch",
     configLayers: "recipes.config-layers",
     plugins: "recipes.plugins",

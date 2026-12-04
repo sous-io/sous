@@ -16,7 +16,17 @@ type Matcher = (known: string, written: string, nocase: boolean) => boolean;
 
 /** Every pinned recipe a candidate names. */
 export function matchPinned(candidate: SousRef, lockfile: Lockfile, isMatch: Matcher): RefMatch[] {
-    const entries = sortKeys(Object.keys(lockfile.recipes)).map((key) => ({ key, ...splitStoredKey(key), repo: lockfile.recipes[key].repo }));
+    return matchKnownRecipes(
+        candidate,
+        Object.keys(lockfile.recipes).map((key) => ({ key, repo: lockfile.recipes[key].repo })),
+        isMatch,
+    );
+}
+
+/** Every recipe, of some known ones, a candidate names, in key order. */
+export function matchKnownRecipes(candidate: SousRef, known: ReadonlyArray<{ readonly key: string; readonly repo: string }>, isMatch: Matcher): RefMatch[] {
+    const repoOf = new Map(known.map((one) => [one.key, one.repo]));
+    const entries = sortKeys(repoOf.keys()).map((key) => ({ key, ...splitStoredKey(key), repo: repoOf.get(key)! }));
     const name = (written: string, known: string): "exact" | "folded" | undefined => (isMatch(known, written, false) ? "exact" : isMatch(known, written, true) ? "folded" : undefined);
     const both = (...matches: Array<"exact" | "folded" | undefined>): "exact" | "folded" | undefined =>
         matches.includes(undefined) ? undefined : matches.every((match) => match === "exact") ? "exact" : "folded";

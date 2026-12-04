@@ -46,7 +46,7 @@ export function registerPartA(sous: Sous): void {
     // Manifests as config (law L8): each active recipe's contents and edits become config values.
     sous.entities.add("config-key", recipesContentsConfigKey);
     registerContentKinds(sous);
-    sous.config.contribute(manifestsContributor(sous.services, ["recipes.fetch"]));
+    sous.config.contribute(manifestsContributor(sous.services, ["recipes.fetch", "recipes.project"]));
 
     // A kind nobody registered is judged once the config has settled: a plugin a recipe ships may
     // register its kind in a later pass than the one that first read the manifest.

@@ -28,6 +28,9 @@ import { pluginsContributor, writeRecipeTypes } from "./plugins/recipe-plugins.j
 import { ResolverService } from "./resolver/resolver-service.js";
 import { PublishedData } from "./published/published-data.js";
 import { publishedToolsFrom } from "./published/tools.js";
+import { projectContributor } from "./project/project-contributor.js";
+import { RecipeFinder } from "./project/finder.js";
+import { projectLookup } from "./project/project-lookup.js";
 import { PartBRuntime } from "./runtime.js";
 import { activeRecipeSchema, lockRebuildInputSchema, lockShowInputSchema, repoGcInputSchema, repoLinkInputSchema, repoUnlinkInputSchema } from "./schemas.js";
 
@@ -47,6 +50,7 @@ export async function registerPartB(sous: Sous): Promise<void> {
     registerIntents(sous, runtime);
 
     sous.entities.add("ref-lookup", lockfileLookup());
+    sous.entities.add("ref-lookup", projectLookup());
 
     // A command that reads no recipe files may have been built without some (see `recipes.fetch`).
     // When it then runs an intent that reads them (`subscription disable` runs `build`), the config
@@ -83,6 +87,18 @@ export async function registerPartB(sous: Sous): Promise<void> {
 
 /** The services part B provides. */
 function registerServices(sous: Sous, runtime: PartBRuntime): void {
+    // A singleton, since the `recipes.project` contributor uses it while the config is built; it
+    // keeps nothing between calls, so every call reads the working tree as it is.
+    sous.services.add(
+        "recipes.finder",
+        () =>
+            new RecipeFinder({
+                manifests: sous.services.get("formats.manifests"),
+                globs: sous.services.get("host.globs"),
+                remoteUrl: (cwd, remote) => (sous.services.has("git.runner") ? sous.services.get("git.runner").remoteUrl(cwd, remote) : Promise.resolve(undefined)),
+            }),
+        { lifetime: "singleton" },
+    );
     sous.services.add("recipes.lock", (_config, ctx) => new LockService(ctx, runtime), { lifetime: "config" });
     sous.services.add("recipes.resolver", (_config, ctx) => new ResolverService(ctx, runtime), { lifetime: "config" });
     sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => runtime.hostContext(reporter ?? sous.reporter))), {
@@ -180,6 +196,7 @@ function installPackagedOverlay(runtime: PartBRuntime): void {
 /** The contributors part B adds. */
 function registerContributors(sous: Sous, runtime: PartBRuntime, seeder: CoreSeeder): void {
     sous.config.contribute(coreContributor(runtime, seeder));
+    sous.config.contribute(projectContributor(runtime));
     sous.config.contribute(fetchContributor(runtime));
     sous.config.contribute(configLayersContributor(runtime));
     sous.config.contribute(pluginsContributor());

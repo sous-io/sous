@@ -263,8 +263,8 @@ sous init hooks --dry-run
 ### `sous build`
 
 Compiles the project's outputs, then removes the ones the config no longer produces. It is the command you want
-almost always. `-w, --watch` rebuilds on every change to a source file, a config file or a linked checkout,
-and reloads the config when a file is added to or removed from a glob target's folder;
+almost always. `-w, --watch` rebuilds on every change to a source file, a config file, a linked checkout or
+anything under the project's own recipe paths, and reloads the config when a file is added to or removed from a glob target's folder;
 `--rebuild` ignores cached hashes and reprocesses everything; `--strict` makes compile warnings fail the build.
 
 Before it compiles, a build prepares the project's recipes: it pins any new subscription, restores whatever this
@@ -274,6 +274,15 @@ recipe it builds that its repository retired, naming the replacements; in a term
 each replacement of a recipe the project subscribes to by name, then to remove the old subscription (see
 [Retired recipes](repositories-consuming.md#retired-recipes)). The other commands
 that build (`init`, `launch`, `prune`, `subscription add` and the like) run this same build.
+
+A build also uses the project's own recipes, read from the working tree as they are now (see
+[Your project's own recipes](project-recipes.md)), and pins what they need from other repositories. When
+one has the same key as a subscribed recipe, the subscribed one is not built, and every build says so
+(unless the subscribed one is `core`):
+
+```text
+Skipped the subscribed sous-recipes:tooling/linting: this project's own recipe project:tooling/linting is used instead.
+```
 
 A build compiles only the recipes whose subscriptions are switched on on this machine. Each one it skips gets a
 line saying why:
@@ -711,7 +720,11 @@ sous sub ls
 
 ## namespace and recipe
 
-Browse what the trusted repositories publish, offline.
+Browse what the trusted repositories publish, offline, and the project's own recipes, which are listed
+under the reserved repository name `project` (see [Your project's own recipes](project-recipes.md)). For
+those, `Latest` reads `working copy` and `Subscribed` reads `yes, its own`; a "Namespace from" column (in
+`recipe show`, a field) says where each namespace was worked out from, and `recipe list` adds a note
+explaining the repository `project`.
 
 - `namespace list` lists every namespace and how much of it the project subscribes to.
 - `namespace show REF` lists one namespace's recipes, with their latest and pinned versions.
@@ -730,8 +743,8 @@ sous recipe show omakase/house
 Inspects and repairs the project's lockfile, `.sous/sous.lock.json`.
 
 - `lock show` prints what the lockfile pins, and why each recipe is there.
-- `lock rebuild` recomputes the lockfile from scratch from the subscriptions and the cached indexes: the repair
-  for a lockfile damaged by a hand edit or a bad merge. A recipe whose index does not record what it depends on
+- `lock rebuild` recomputes the lockfile from scratch from the subscriptions, the project's own recipes and the
+  cached indexes: the repair for a lockfile damaged by a hand edit or a bad merge. A recipe whose index does not record what it depends on
   is downloaded to read its manifest; when one cannot be, nothing is written and the command fails, naming it.
   `--dry-run` downloads nothing.
 
@@ -744,7 +757,8 @@ sous lock rebuild --dry-run
 Inspects the questions the project's recipes ask, and the answers they hold; see
 [Recipe variables](repositories-variables.md). `sous vars` alone is `vars list`.
 
-- `vars list` lists every variable, with where its value came from.
+- `vars list` lists every variable, with where its value came from. A variable of one of the project's own
+  recipes names it as "this project's own recipe (its working copy)" instead of a version and a repository.
 - `vars show NAME` shows everything about one variable. `NAME` may also be an environment variable name that
   answers it.
 - `vars ask [NAME]` asks the questions and stores the answers in the `.sous` env files. `--save-shared` stores

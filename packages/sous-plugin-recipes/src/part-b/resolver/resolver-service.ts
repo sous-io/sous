@@ -5,9 +5,9 @@
 
 import type { ServiceContext } from "@sous-io/sous-plugin-api";
 import type { IndexFile, Lockfile } from "@sous-io/sous-plugin-formats/types";
-import type { SousRef } from "@sous-io/sous-plugin-refs/types";
-import type { RecipeRequest, RecipesResolver, ResolvedRecipe, ResolveOptions, ResolveResult, SubscriptionEntry } from "../../types.js";
-import { PROJECT_HOLDER } from "../constants.js";
+import type { NamedRef, SousRef } from "@sous-io/sous-plugin-refs/types";
+import type { ProjectActiveRecipe, RecipeRequest, RecipesResolver, ResolvedRecipe, ResolveOptions, ResolveResult, SubscriptionEntry } from "../../types.js";
+import { PROJECT_HOLDER, PROJECT_RECIPES_REPO } from "../constants.js";
 import { mapLinkedRecipes, type LinkedRecipe } from "../fetch/linked-recipes.js";
 import { ensureInStore, storeKeyOf } from "../fetch/restore.js";
 import { resolvedAtPin } from "../../part-a/util.js";
@@ -16,6 +16,7 @@ import { restoredLabel } from "../lock/lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "../lock/reachable.js";
 import { enabledSubscriptions, sortKeys } from "../support.js";
 import type { PartBRuntime } from "../runtime.js";
+import { projectRecipesOf } from "../project/project-recipes.js";
 import { NoVersionSatisfiesError, resolveWanted, UnknownRefError, wantedOf, type DependencyLists, type ResolverRepo, type WantedRequest } from "./resolve.js";
 
 /** `recipes.resolver`. */
@@ -161,10 +162,12 @@ export class ResolverService implements RecipesResolver {
             });
         }
 
+        const outsideHolders = new Set(this.projectRecipes().map((recipe) => recipe.id));
         const run = (indexes: ReadonlyMap<string, IndexFile>, checkedNow?: ReadonlySet<string>): Promise<ResolveResult> =>
             resolveWanted(wanted, {
                 indexes,
                 repos,
+                ...(outsideHolders.size === 0 ? {} : { outsideHolders }),
                 loadManifest: (recipe) => this.loadManifest(recipe),
                 parseDependency: (written) => this.parseDependency(written),
                 ...(options.prerelease === undefined ? {} : { prerelease: options.prerelease }),
@@ -215,10 +218,40 @@ export class ResolverService implements RecipesResolver {
     async resolveSubscriptions(options: ResolveOptions = {}): Promise<ResolveResult> {
         const subscriptions = enabledSubscriptions(this.ctx.config.get<Record<string, SubscriptionEntry>>("subscriptions"));
 
-        return this.resolve(
-            sortKeys(Object.keys(subscriptions)).map((key) => this.subscriptionRequest(key)),
-            options,
-        );
+        return this.resolve([...sortKeys(Object.keys(subscriptions)).map((key) => this.subscriptionRequest(key)), ...this.projectRequests()], options);
+    }
+
+    projectRequests(): RecipeRequest[] {
+        const recipes = this.projectRecipes();
+        const own = new Set(recipes.map((recipe) => recipe.id));
+        const ownNamespaces = new Set(recipes.map((recipe) => recipe.namespace));
+        const requests: RecipeRequest[] = [];
+
+        for (const recipe of recipes) {
+            for (const [kind, entries] of [
+                ["depends", recipe.manifest.depends ?? []],
+                ["subscribes", recipe.manifest.subscribes ?? []],
+            ] as const) {
+                for (const written of entries) {
+                    const readings = this.parseDependency(written).filter((ref): ref is NamedRef => ref.kind === "namespace" || ref.kind === "recipe");
+                    // A bare `namespace/recipe` means the project's own recipe first.
+                    const ownReading = readings.find((ref) => namesOwn(ref, own, ownNamespaces));
+
+                    if (ownReading !== undefined || readings.length === 0) {
+                        continue;
+                    }
+
+                    requests.push({ ref: readings[0]!, requestedBy: recipe.id, kind });
+                }
+            }
+        }
+
+        return requests;
+    }
+
+    /** The project's own recipes in force (`recipes.project`). */
+    private projectRecipes(): ProjectActiveRecipe[] {
+        return projectRecipesOf(this.ctx.entities);
     }
 
     subscriptionRequest(key: string): RecipeRequest {
@@ -240,6 +273,7 @@ export class ResolverService implements RecipesResolver {
             subscriptions: this.ctx.config.get("subscriptions"),
             repos: this.ctx.config.get("repos"),
             keyOf: (key) => this.keyOf(key),
+            projectRecipes: this.projectRecipes().map((recipe) => recipe.id),
         }).reached;
     }
 
@@ -303,7 +337,7 @@ export class ResolverService implements RecipesResolver {
             let map = this.linked.get(link.path);
 
             if (map === undefined) {
-                map = mapLinkedRecipes(link.path, manifests);
+                map = mapLinkedRecipes(link.path, manifests, this.ctx.services.get("recipes.finder"));
                 this.linked.set(link.path, map);
             }
 
@@ -342,4 +376,22 @@ export class ResolverService implements RecipesResolver {
             return request.ref.name;
         }
     }
+}
+
+/**
+ * Whether a reading of a project recipe's dependency names one of the project's own recipes: one
+ * qualified `project:`, or one with no repository whose key (or namespace) the project has.
+ */
+function namesOwn(ref: NamedRef, own: ReadonlySet<string>, ownNamespaces: ReadonlySet<string>): boolean {
+    const repo = ref.kind === "namespace" ? ref.repo : (ref.namespace?.repo ?? ref.repo);
+
+    if (repo?.name === PROJECT_RECIPES_REPO) {
+        return true;
+    }
+
+    if (repo !== undefined) {
+        return false;
+    }
+
+    return ref.kind === "namespace" ? ownNamespaces.has(ref.name) : ref.namespace !== undefined && own.has(`${ref.namespace.name}/${ref.name}`);
 }

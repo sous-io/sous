@@ -74,6 +74,11 @@ export interface ResolveContext {
      * may be cached copies.
      */
     readonly checkedNow?: ReadonlySet<string>;
+    /**
+     * Holders that are not resolved recipes yet hold what they request, as the project does: the
+     * project's own recipes, by key. A recipe one of them requests is kept.
+     */
+    readonly outsideHolders?: ReadonlySet<string>;
 }
 
 /** A recipe being resolved, before it is frozen into a {@link ResolvedRecipe}. */
@@ -966,6 +971,17 @@ async function keepOnlyReachable(resolved: Map<string, Draft>, context: ResolveC
     for (const recipe of resolved.values()) {
         if (recipe.requestedBy.includes(PROJECT_HOLDER) && declare(PROJECT_HOLDER, recipe.key, "subscribes")) {
             queue.push(recipe.key);
+        }
+
+        // A recipe one of the project's own recipes requests is held by it, with the kind it asked for.
+        for (const holder of recipe.requestedBy) {
+            if (holder !== PROJECT_HOLDER && context.outsideHolders?.has(holder) === true) {
+                const kind = recipe.ranges.find((entry) => entry.requestedBy === holder)?.kind ?? "subscribes";
+
+                if (declare(holder, recipe.key, kind)) {
+                    queue.push(recipe.key);
+                }
+            }
         }
     }
 

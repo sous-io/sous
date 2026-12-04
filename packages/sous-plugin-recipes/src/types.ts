@@ -25,6 +25,7 @@ import type {
     LinkOrigin,
     LockedRecipe,
     Lockfile,
+    NamespaceManifest,
     RecipeManifest,
     RepoManifest,
     RepoManifestLocation,
@@ -335,34 +336,62 @@ export interface RepositoryHostEntity extends RepositoryLocator {
 /** Where an active recipe's files come from. */
 export type ActiveRecipeSource = "store" | "link" | "core" | "project";
 
-/**
- * An `active-recipe` entity (agent addition): one locked recipe reached from the subscriptions
- * switched on on this machine, added by the `recipes.fetch` contributor once its files are
- * on disk. Plain data.
- */
-export interface ActiveRecipeEntity {
+/** What every `active-recipe` entity holds, wherever its files come from. */
+interface ActiveRecipeBase {
     /** `namespace/recipe`. */
     id: string;
     namespace: string;
     name: string;
+    kind: DependencyKind;
+    requestedBy: string[];
+    /** The directory holding its files. */
+    dir: string;
+    manifest: RecipeManifest;
+}
+
+/**
+ * An `active-recipe` entity (agent addition) for a locked recipe: one reached from the
+ * subscriptions switched on on this machine, added by the `recipes.fetch` contributor once its
+ * files are on disk. Plain data.
+ */
+export interface LockedActiveRecipe extends ActiveRecipeBase {
     /** The repository's short name. */
     repo: string;
     /** The repository's identity. */
     identity: string;
     version: string;
     hash: ContentHash;
-    kind: DependencyKind;
-    requestedBy: string[];
-    /** The directory holding its files. */
-    dir: string;
-    source: ActiveRecipeSource;
-    manifest: RecipeManifest;
+    source: Exclude<ActiveRecipeSource, "project">;
     /**
      * The versions pinned for one holder alone (ADR 0023, decision 4), each with its own files. Only
      * that holder's includes and answers read them; nothing of theirs reaches the project.
      */
     pins?: ActiveRecipePin[];
 }
+
+/**
+ * An `active-recipe` entity for one of the project's own recipes: a recipe the `projectRecipes`
+ * paths cover, read live from the working tree by the `recipes.project` contributor on every
+ * build. It has no lockfile entry and no store entry; `version` is there only when its manifest
+ * names one.
+ */
+export interface ProjectActiveRecipe extends ActiveRecipeBase {
+    /** Always `project`, the reserved repository name the project's own recipes show under. */
+    repo: "project";
+    /** Always `project`. */
+    identity: "project";
+    version?: string;
+    hash?: ContentHash;
+    source: "project";
+    /** Where its namespace came from. */
+    namespaceFrom: NamespaceSource;
+    /** The file that gave its namespace, for `namespace-file` and `package-json`. */
+    namespaceFile?: string;
+    pins?: undefined;
+}
+
+/** An `active-recipe` entity: a locked recipe, or one of the project's own. */
+export type ActiveRecipeEntity = LockedActiveRecipe | ProjectActiveRecipe;
 
 /** A version of an active recipe pinned for one holder alone. */
 export interface ActiveRecipePin {
@@ -501,10 +530,165 @@ export interface RecipesActive {
      * depend on them. Optional, so a stand-in may leave it out.
      */
     switchedOffButBuilt?(): StillBuiltRecipe[];
+    /**
+     * Subscribed recipes the project's own recipes of the same keys replace, each with the notice
+     * a build prints. Optional, so a stand-in may leave it out.
+     */
+    replacedByProject?(): ReplacedRecipe[];
     /** Every active recipe's content of one kind, read from `recipes.contents` (see {@link RecipesContents.of}). */
     contents(kind: ContentKind): ActiveRecipeContent[];
     /** Every variable the active recipes define, with the recipe defining it. */
     variables(): Array<{ readonly recipe: ActiveRecipeEntity; readonly definition: VariableDefinition }>;
+}
+
+/**
+ * A subscribed recipe the project's own recipe of the same key replaces: it keeps its pin, and is
+ * not built while the project's recipe exists.
+ */
+export interface ReplacedRecipe {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    /** The repository the subscribed recipe comes from. */
+    readonly repo: string;
+    /** The switched-on subscriptions holding it directly; empty when only other recipes depend on it. */
+    readonly subscriptions: readonly string[];
+    /**
+     * True when every subscription holding it is one sous adds itself (`core`): nothing is said
+     * about it then.
+     */
+    readonly quiet: boolean;
+    /** One plain sentence: `Skipped the subscribed acme:tooling/review-helpers: this project's own recipe tooling/review-helpers is used instead.` */
+    readonly message: string;
+}
+
+// =============================================================================================
+// The project's own recipes, and recipes.finder
+// =============================================================================================
+
+/** The `projectRecipes` config key, defaults filled in. */
+export interface ProjectRecipesSettings {
+    /**
+     * `string[] = [".sous/recipes/*"]`. The folders holding the project's own recipes, relative to
+     * the project root; glob patterns are allowed. A matched folder that is not a recipe is
+     * searched for recipe folders beneath it. `[]` turns the project's own recipes off.
+     */
+    paths: string[];
+    /** `string[] = []`. Project recipes not to use: `namespace` or `namespace/recipe` patterns. */
+    exclude: string[];
+}
+
+/**
+ * Where a recipe's namespace came from, in the order they are tried:
+ *
+ * - `manifest`: its manifest names it;
+ * - `namespace-file`: the nearest `sous.namespace.yaml` above the recipe that sets a `name`;
+ * - `folder`: the first folder under the path that found it (`.sous/recipes/a/b/review-helpers` gives `a`);
+ * - `config-name`: the sous config's `name`;
+ * - `package-json`: the nearest `package.json` name, without its npm scope;
+ * - `git-origin`: the repository name of the git `origin` remote;
+ * - `project-folder`: the project folder's name.
+ *
+ * Every search stops at the root; every inferred name is kebab-cased.
+ */
+export type NamespaceSource = "manifest" | "namespace-file" | "folder" | "config-name" | "package-json" | "git-origin" | "project-folder";
+
+/** A namespace worked out for one recipe. */
+export interface InferredNamespace {
+    readonly namespace: string;
+    readonly from: NamespaceSource;
+    /** The file that gave it, for `namespace-file` and `package-json`. */
+    readonly file?: string;
+}
+
+/** One recipe folder a list of paths covers. */
+export interface CoveredRecipeFolder {
+    /** The recipe's folder, absolute. */
+    readonly dir: string;
+    /** The static part of the path that found it, absolute (`.sous/recipes` for `.sous/recipes/*`). */
+    readonly base: string;
+    /** The path that found it, as written. */
+    readonly path: string;
+}
+
+/** One recipe the finder found. */
+export interface FoundRecipe extends CoveredRecipeFolder {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    readonly namespace: string;
+    readonly name: string;
+    /** Its manifest file. */
+    readonly manifestFile: string;
+    readonly manifest: RecipeManifest;
+    readonly namespaceFrom: NamespaceSource;
+    /** The file that gave its namespace, for `namespace-file` and `package-json`. */
+    readonly namespaceFile?: string;
+}
+
+/** One `sous.namespace.yaml` the finder read. */
+export interface FoundNamespaceFile {
+    readonly file: string;
+    /** The folder holding it. */
+    readonly dir: string;
+    readonly manifest: NamespaceManifest;
+}
+
+/** What to search. */
+export interface RecipeFindOptions {
+    /** The project or repository root, absolute: paths are relative to it, and every search stops at it. */
+    readonly root: string;
+    /** Folders or glob patterns, relative to `root`. */
+    readonly paths: readonly string[];
+    /** The sous config's `name`, when it has one (namespace step 3). */
+    readonly configName?: string;
+}
+
+/** What a search found. */
+export interface RecipeFindResult {
+    /** Bytewise by key. A key found twice is listed once, from the first folder bytewise. */
+    readonly recipes: FoundRecipe[];
+    /** Every `sous.namespace.yaml` read on the way, bytewise by file. */
+    readonly namespaceFiles: FoundNamespaceFile[];
+    /** One plain sentence for each folder that could not be read, and each key found twice. */
+    readonly problems: string[];
+}
+
+/**
+ * `recipes.finder`: the one place recipe paths are expanded and namespaces inferred. The
+ * `recipes.project` contributor, linked checkouts and authoring all use it.
+ *
+ * ```ts
+ * const found = await ctx.services.get("recipes.finder").find({ root, paths: [".sous/recipes/*"], configName: "Acme Widget" });
+ * // found.recipes[0] -> { key: "tooling/review-helpers", namespaceFrom: "folder", dir: "/p/.sous/recipes/tooling/review-helpers", ... }
+ * ```
+ */
+export interface RecipesFinder {
+    /** Every recipe folder the paths cover, bytewise by folder; a folder covered twice is listed once. */
+    expand(root: string, paths: readonly string[]): Promise<CoveredRecipeFolder[]>;
+    /** A recipe's namespace: the one its manifest names, else the first the inference order gives. */
+    namespaceOf(folder: CoveredRecipeFolder, manifest: RecipeManifest, options: Pick<RecipeFindOptions, "root" | "configName">): Promise<InferredNamespace>;
+    /** Every recipe the paths cover, each with its namespace and where it came from. */
+    find(options: RecipeFindOptions): Promise<RecipeFindResult>;
+}
+
+/**
+ * The config key `recipes.repository` (law L8): the project's own `sous.repo.yaml`, when it has one,
+ * added by the `recipes.project` contributor.
+ */
+export interface ProjectRepositoryDeclaration {
+    readonly file: string;
+    readonly manifest: RepoManifest;
+}
+
+/**
+ * One entry of the config key `recipes.namespaces` (law L8): a `sous.namespace.yaml` in the project,
+ * added by the `recipes.project` contributor.
+ */
+export interface ProjectNamespaceDeclaration {
+    readonly file: string;
+    /** The folder holding it. */
+    readonly dir: string;
+    readonly name?: string;
+    readonly description?: string;
 }
 
 // =============================================================================================
@@ -664,11 +848,17 @@ export interface ResolveResult {
 export interface RecipesResolver {
     /** Resolves requests and everything they depend on. */
     resolve(requests: readonly RecipeRequest[], options?: ResolveOptions): Promise<ResolveResult>;
-    /** Resolves every subscription in the config. */
+    /** Resolves every subscription in the config, and what the project's own recipes need from other repositories. */
     resolveSubscriptions(options?: ResolveOptions): Promise<ResolveResult>;
     /** The request one configured subscription makes, by its key; throws when the key cannot be read. */
     subscriptionRequest(key: string): RecipeRequest;
-    /** The lockfile keys reachable from the subscriptions switched on here. */
+    /**
+     * The requests the project's own recipes make of other repositories: one per `depends` or
+     * `subscribes` entry that names no recipe of the project's own, requested by the project
+     * recipe's key. `resolveSubscriptions` resolves them too. Optional, so a stand-in may leave it out.
+     */
+    projectRequests?(): RecipeRequest[];
+    /** The lockfile keys reachable from the subscriptions switched on here and the project's own recipes. */
     reachable(lockfile: Lockfile): string[];
 }
 
@@ -1744,6 +1934,10 @@ export interface NamespaceListing {
     readonly description?: string;
     readonly recipeCount: number;
     readonly subscribed: NamespaceCoverage;
+    /** `project` for a namespace of the project's own recipes (repository `project`). */
+    readonly origin?: "project";
+    /** For the project's own recipes: where the namespace came from, each way it was worked out once. */
+    readonly namespaceFrom?: readonly NamespaceSource[];
 }
 
 /** What `namespace.list` returns. */
@@ -1762,6 +1956,12 @@ export interface RecipeListing {
     readonly linkedPath?: string;
     readonly subscribed: boolean;
     readonly description?: string;
+    /** `project` for one of the project's own recipes (repository `project`), used from its working copy. */
+    readonly origin?: "project";
+    /** For the project's own recipes: where its namespace came from. */
+    readonly namespaceFrom?: NamespaceSource;
+    /** For the project's own recipes: its folder, relative to the project root. */
+    readonly projectPath?: string;
 }
 
 /** What `recipe.list` returns. */
@@ -1776,6 +1976,10 @@ export interface NamespaceDetail {
     readonly namespace: string;
     readonly description?: string;
     readonly subscribed: NamespaceCoverage;
+    /** `project` for a namespace of the project's own recipes. */
+    readonly origin?: "project";
+    /** For the project's own recipes: where the namespace came from, each way it was worked out once. */
+    readonly namespaceFrom?: readonly NamespaceSource[];
     readonly recipes: RecipeListing[];
 }
 
@@ -1795,6 +1999,12 @@ export interface RecipeDetail {
     readonly pinned?: string;
     readonly linkedPath?: string;
     readonly subscribed: boolean;
+    /** `project` for one of the project's own recipes, described from its working copy. */
+    readonly origin?: "project";
+    /** For the project's own recipes: where its namespace came from. */
+    readonly namespaceFrom?: NamespaceSource;
+    /** For the project's own recipes: its folder, relative to the project root. */
+    readonly projectPath?: string;
     /** The version the detail describes. */
     readonly describing?: string;
     readonly versions: ReadonlyArray<{ readonly version: string; readonly status: VersionStatus; readonly prerelease: boolean; readonly releasedAt?: string }>;
@@ -1869,6 +2079,8 @@ declare module "@sous-io/sous-plugin-api" {
         "recipes.declarations": RecipesDeclarations;
         /** The facts a repository publishes. */
         "recipes.published": RecipesPublished;
+        /** Expanding recipe paths and inferring namespaces. */
+        "recipes.finder": RecipesFinder;
     }
 
     interface SousIntents {
@@ -1913,5 +2125,6 @@ declare module "@sous-io/sous-plugin-api" {
         repos: Record<string, RepoEntry>;
         subscriptions: Record<string, SubscriptionEntry>;
         store: StoreSettings;
+        projectRecipes: ProjectRecipesSettings;
     }
 }

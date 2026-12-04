@@ -83,7 +83,8 @@ export async function showRecipe(input: CatalogShowInput, ctx: Context): Promise
         return installedError(input, "recipe") ?? unknownRefError(catalog.inputs, input.ref, "recipe", catalog.notFetched);
     });
     const location = describedLocation(catalog.inputs, { repo: found.repo, key: found.key });
-    const manifest = location === undefined ? undefined : await readPublishedManifest(ctx, catalog.inputs, location);
+    // One of the project's own recipes is described from its working copy.
+    const manifest = found.repo.project?.recipes[found.key]?.manifest ?? (location === undefined ? undefined : await readPublishedManifest(ctx, catalog.inputs, location));
     const detail = describeRecipe(catalog.inputs, { repo: found.repo, key: found.key }, manifest);
 
     return { ...detail, ...(await previewSubscription(ctx, catalog, detail)) };
