@@ -24,6 +24,35 @@ export function publishedOrRetired(index: IndexFile, key: string): { entry: Inde
 }
 
 /**
+ * How a project subscribes to a recipe or namespace an index names by key, from the repository a
+ * recipe of that index came from (`home`): `<repository>:<key>` when the project has added the
+ * repository publishing it, else the ref the index records as declared (a locator). The one
+ * mapping for every entry an index points at: a retired recipe's replacements and a version's
+ * recommendations.
+ *
+ * ```ts
+ * subscribableRef({ key: "acme/b", declared: "acme/b" }, { name: "acme", identity: "github.com/acme/r" }, new Map());
+ * // { ref: "acme:acme/b", repo: "acme", identity: "github.com/acme/r" }
+ * subscribableRef({ key: "x/y", repo: "github.com/x/r", declared: "github://x/r/x/y@^1" }, home, new Map());
+ * // { ref: "github://x/r/x/y@^1", identity: "github.com/x/r" }
+ * ```
+ *
+ * @param entry - The index entry: its key, the identity of another repository (absent for the same one), and what was declared.
+ * @param home - The short name and identity of the repository whose index holds the entry.
+ * @param byIdentity - The short name this project gives each repository it added, by identity.
+ */
+export function subscribableRef(
+    entry: { readonly key: string; readonly repo?: string | undefined; readonly declared: string },
+    home: { readonly name: string; readonly identity: string },
+    byIdentity: ReadonlyMap<string, string>,
+): { ref: string; repo?: string; identity: string } {
+    const identity = entry.repo ?? home.identity;
+    const added = entry.repo === undefined ? home.name : byIdentity.get(identity);
+
+    return added === undefined ? { ref: entry.declared, identity } : { ref: `${added}:${entry.key}`, repo: added, identity };
+}
+
+/**
  * Splits a stored `namespace/recipe` key, as the lockfile and the index write it, at its first `/`.
  *
  * ```ts

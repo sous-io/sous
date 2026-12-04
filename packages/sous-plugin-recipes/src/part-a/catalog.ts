@@ -12,12 +12,12 @@
  */
 
 import { SousError } from "@sous-io/sous-plugin-api";
-import type { IndexDependency, IndexFile, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
+import type { IndexDependency, IndexFile, IndexRecommendation, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { NamedRef, NamespaceRef, RecipeRef, SousRef } from "@sous-io/sous-plugin-refs/types";
-import { isManifestExpression } from "@sous-io/sous-plugin-formats";
+import { isManifestExpression, RECOMMENDATION_REASON_MAX_LENGTH, recommendationsOf } from "@sous-io/sous-plugin-formats";
 import semver from "semver";
 import { isInline } from "./contents.js";
-import type { NamespaceCoverage, NamespaceDetail, NamespaceListing, NamespaceSource, RecipeDetail, RecipeListing, VersionStatus } from "../types.js";
+import type { NamespaceCoverage, NamespaceDetail, NamespaceListing, NamespaceSource, RecipeDetail, RecipeListing, RecipeRecommendationListing, VersionStatus } from "../types.js";
 import type { DependencySource } from "./declarations.js";
 import { compareBytewise } from "./util.js";
 
@@ -175,6 +175,74 @@ export function writtenGroup(written: unknown): { kind: string; include: string[
     };
 }
 
+/** ANSI and other terminal escape sequences: CSI, OSC (ended by BEL or ST), and lone two-byte escapes. */
+// eslint-disable-next-line no-control-regex
+const ESCAPE_SEQUENCES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]|\u009b[0-?]*[ -/]*[@-~]/g;
+
+/** C0 and C1 control characters, line breaks and tabs included. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g;
+
+/**
+ * A recommendation's reason, ready to show: terminal escape sequences removed, every control
+ * character (line breaks included) read as a space, runs of spaces made one, and shortened to
+ * {@link RECOMMENDATION_REASON_MAX_LENGTH} characters, the last three `...` when it was cut.
+ * `undefined` when nothing is left.
+ *
+ * ```ts
+ * displayReason("\u001b[31mPairs\u001b[0m well\nwith it."); // "Pairs well with it."
+ * displayReason("x".repeat(300)); // 277 "x" then "..."
+ * ```
+ */
+export function displayReason(reason: string | undefined): string | undefined {
+    if (reason === undefined) {
+        return undefined;
+    }
+
+    const cleaned = reason.replace(ESCAPE_SEQUENCES, "").replace(CONTROL_CHARACTERS, " ").replace(/\s+/g, " ").trim();
+
+    if (cleaned.length === 0) {
+        return undefined;
+    }
+
+    const characters = Array.from(cleaned);
+
+    return characters.length <= RECOMMENDATION_REASON_MAX_LENGTH ? cleaned : `${characters.slice(0, RECOMMENDATION_REASON_MAX_LENGTH - 3).join("").trimEnd()}...`;
+}
+
+/**
+ * What one version recommends, for display: the index's settled list, else the manifest's entries
+ * under what they were written as. Each reason is cleaned and shortened by {@link displayReason}.
+ *
+ * ```ts
+ * recommendationListings([{ key: "quality/cov", declared: "quality/cov", range: "^1.0.0", reason: "Finds gaps." }], undefined);
+ * // [{ key: "quality/cov", declared: "quality/cov", range: "^1.0.0", reason: "Finds gaps." }]
+ * ```
+ */
+export function recommendationListings(recorded: readonly IndexRecommendation[] | undefined, manifest: RecipeManifest | undefined): RecipeRecommendationListing[] {
+    if (recorded !== undefined) {
+        return recorded.map((entry) => {
+            const reason = displayReason(entry.reason);
+
+            return {
+                key: entry.key,
+                declared: entry.declared,
+                ...(entry.range === undefined ? {} : { range: entry.range }),
+                ...(entry.repo === undefined ? {} : { repo: entry.repo }),
+                ...(reason === undefined ? {} : { reason }),
+            };
+        });
+    }
+
+    return manifest === undefined
+        ? []
+        : recommendationsOf(manifest).map((entry) => {
+              const reason = displayReason(entry.reason);
+
+              return { key: entry.ref.replace(/@.*$/, ""), declared: entry.ref, ...(reason === undefined ? {} : { reason }) };
+          });
+}
+
 export function describeRecipe(inputs: CatalogInputs, found: { repo: CatalogRepo; key: string }, manifest?: RecipeManifest): RecipeDetail {
     const subscriptions = new Set(inputs.subscriptions);
     const listing = recipeListing(found.key, found.repo, inputs, subscriptions);
@@ -190,6 +258,7 @@ export function describeRecipe(inputs: CatalogInputs, found: { repo: CatalogRepo
         versions: versionListings(entry.versions, listing.latest, listing.pinned),
         dependencies: dependencyListings(published?.dependencies, manifest, inputs),
         dependenciesRecorded: published?.dependencies !== undefined,
+        recommendations: recommendationListings(published?.recommends, manifest),
         contents: (manifest?.contents ?? []).map((written) => {
             const content = writtenGroup(written);
 

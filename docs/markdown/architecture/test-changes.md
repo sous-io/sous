@@ -2170,3 +2170,9 @@ All in `packages/sous-plugin-recipes/`. Ruling by the user, 2026-10-30 (ADR 0022
   - **Why:** a recommendation of a whole namespace is recorded in the index under the namespace's bare name, so settling says when the reading it kept named a namespace.
 - **Changed** `sous-plugin-authoring/test/support/standins.ts`: `testTools()` takes `recipeManifest`, the recipe manifest format both authoring and its `recipes.published` use.
   - **Why:** the recipe manifests are read by `recipes.published` (`readSnapshot`), so a test that needs the real format (one that drops an unknown key with a warning) hands it to both.
+
+### Recommendations are offered by `subscription add` and `update` (sous-plugin-recipes)
+
+- **Changed** the plan fixtures in "the update plan outputs" and "the subscription update outputs" (`sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`): each plan now carries `recommendations: []`.
+  - **Why:** an update plan lists the recommendations still outstanding, so `RecipeUpdatePlan` has a `recommendations` field.
+- **New** `sous-plugin-recipes/src/part-a/recommendations.spec.ts`; "the recommendation outputs" in `outputs.spec.ts`; "recommendations on subscription.add and update" in `intents.spec.ts`; `displayReason()` and `recommendationListings()` in `catalog.spec.ts`; the `declinedRecommendations` key in `config-keys.spec.ts`; dropping `declinedRecommendations` from a recipe's layer in `config-layers.spec.ts`.

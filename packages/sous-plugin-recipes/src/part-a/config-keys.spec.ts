@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { configKeys, isRepoUrl } from "./config-keys.js";
 
 /** The problems one key's schema finds in a value, each as `path: message`. */
-function problems(key: "repos" | "subscriptions" | "store", value: unknown): string[] {
+function problems(key: "repos" | "subscriptions" | "declinedRecommendations" | "store", value: unknown): string[] {
     const entity = configKeys().find((entry) => entry.id === key)!;
     const result = entity.schema["~standard"].validate(value) as { issues?: ReadonlyArray<{ path?: ReadonlyArray<PropertyKey | { key: PropertyKey }>; message: string }> };
 
@@ -98,5 +98,17 @@ describe("the repos, subscriptions and store config keys", () => {
         expect(problems("repos", { "sous-recipes": { url: "https://example.com/x", trusted: true } }).join("\n")).toContain("sous-recipes.trusted: Not a known key.");
         expect(problems("subscriptions", { workflow: { pinned: "1.0.0" } }).join("\n")).toContain("workflow.pinned: Not a known key.");
         expect(problems("store", { maxSize: 10 }).join("\n")).toContain("maxSize: Not a known key.");
+    });
+
+    /**
+     * `declinedRecommendations` lists recipes and namespaces in canonical form, as a subscription
+     * key is written; anything else is named with what to write instead.
+     *
+     * declinedRecommendations: ["quality/lint-rules", "workflow"] // -> no problems
+     * declinedRecommendations: ["acme:quality/x@^1"]              // -> "0: must be a recipe ... or a namespace ..."
+     */
+    it("should accept declined recipes and namespaces, and refuse anything else", () => {
+        expect(problems("declinedRecommendations", ["quality/lint-rules", "workflow"])).toEqual([]);
+        expect(problems("declinedRecommendations", ["acme:quality/x@^1"]).join("\n")).toContain("0: must be a recipe ('workflow/task-files') or a namespace ('workflow')");
     });
 });

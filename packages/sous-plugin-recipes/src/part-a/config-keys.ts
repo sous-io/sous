@@ -1,6 +1,6 @@
 /**
- * The config keys part A owns (`repos`, `subscriptions`, `store`), as `config-key` entities with
- * their schemas and defaults.
+ * The config keys part A owns (`repos`, `subscriptions`, `declinedRecommendations`, `store`), as
+ * `config-key` entities with their schemas and defaults.
  */
 
 import { jsonSchema, type ConfigKeyEntity, type JsonSchema, type SousSchema } from "@sous-io/sous-plugin-api";
@@ -186,6 +186,33 @@ function subscriptionIssues(subscriptions: Record<string, unknown>): Issue[] {
     return issues;
 }
 
+/** What is wrong with the entries of `declinedRecommendations`. */
+function declinedIssues(declined: readonly unknown[]): Issue[] {
+    return declined.flatMap((entry, index) =>
+        typeof entry === "string" && !SUBSCRIPTION_KEY_PATTERN.test(entry)
+            ? [{ path: [index], message: "must be a recipe ('workflow/task-files') or a namespace ('workflow'), lowercase, with no repository qualifier and no version range" }]
+            : [],
+    );
+}
+
+/** A list schema with the entry checks it cannot express itself, run after it. */
+function checkedList<T>(schema: JsonSchema, more: (value: readonly unknown[]) => Issue[]): SousSchema<T, T> {
+    const base = jsonSchema<T>(schema);
+    const standard = base["~standard"];
+
+    return {
+        "~standard": {
+            ...standard,
+            validate(value: unknown) {
+                const result = standard.validate(value) as { value?: T; issues?: ReadonlyArray<Issue> };
+                const extra = Array.isArray(value) ? more(value) : [];
+
+                return extra.length === 0 ? result : { issues: [...(result.issues ?? []), ...extra] };
+            },
+        },
+    } as SousSchema<T, T>;
+}
+
 /** What is wrong with the store's numbers: whole, and above zero (a zero-byte cap is not a cap). */
 function storeIssues(store: Record<string, unknown>): Issue[] {
     const issues: Issue[] = [];
@@ -236,6 +263,15 @@ export function configKeys(): ConfigKeyEntity[] {
             id: "subscriptions",
             description: "What this project subscribes to, keyed by namespace or namespace/recipe.",
             schema: checked({ type: "object", default: {}, additionalProperties: subscriptionEntry }, subscriptionIssues),
+        },
+        {
+            id: "declinedRecommendations",
+            description:
+                "The recommended recipes and namespaces this project declined, so sous does not offer them again. Sous adds one when you decline a recommendation, and removes one when you subscribe to it.",
+            schema: checkedList(
+                { type: "array", default: [], items: { type: "string", description: "A recipe ('namespace/recipe') or a namespace ('namespace')." } },
+                declinedIssues,
+            ),
         },
         {
             id: "store",

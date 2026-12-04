@@ -29,6 +29,20 @@ describe("filterRecipeConfigLayer()", () => {
         expect(warnings[0]).toContain("/r/layer.yaml");
     });
 
+    /**
+     * Only the project declines a recommendation, so a recipe's layer may not set the list.
+     *
+     * filterRecipeConfigLayer("acme/one", "/r/l.yaml", { declinedRecommendations: ["acme/two"] })
+     * // -> config {}, one warning: "... a recipe may not decline one for you ..."
+     */
+    it("should drop declinedRecommendations from a recipe's layer, saying why", () => {
+        const { config, warnings } = filterRecipeConfigLayer("acme/one", "/r/l.yaml", { declinedRecommendations: ["acme/two"] });
+
+        expect(config).toEqual({});
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain("only you decide which recommendations this project declines");
+    });
+
     it("should keep only recipes.skills under recipes", () => {
         const { config, warnings } = filterRecipeConfigLayer("acme/one", "/r/l.yaml", { recipes: { skills: { outputs: ["x"] }, memories: ["y"] } });
 

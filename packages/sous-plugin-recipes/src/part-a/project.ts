@@ -25,7 +25,7 @@ const REPOS_HEADER = [
 ];
 
 const SUBSCRIPTIONS_HEADER = [
-    "What this project subscribes to, written by `sous subscription add`.",
+    "What this project subscribes to, written by `sous subscription add`, and the recommendations it declined.",
     "Sous edits this file key by key; your own edits outside the keys it touches are kept.",
 ];
 
@@ -42,6 +42,13 @@ export function trustedRepos(config: ConfigReader): Record<string, RepoEntry> {
 /** Every subscription the config declares, switched-off ones included. */
 export function configuredSubscriptions(config: ConfigReader): Record<string, SubscriptionEntry> {
     return entryMap<SubscriptionEntry>(config.get("subscriptions"));
+}
+
+/** The recommendations the project declined, from every file that lists them. */
+export function declinedRecommendations(config: ConfigReader): string[] {
+    const value = config.get("declinedRecommendations");
+
+    return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
 /** Every subscription switched on on this machine. */
@@ -139,4 +146,34 @@ export function setSubscriptionEnabled(managed: ConfdManaged, key: string, enabl
         description: SUBSCRIPTIONS_HEADER,
         dryRun,
     });
+}
+
+/**
+ * Adds a declined recommendation to `declinedRecommendations` in `conf.d/510-subscriptions.jsonc`,
+ * or removes one (`declined: false`), keeping the rest of the list as written. Changes nothing when
+ * the file already says so.
+ */
+export async function setRecommendationDeclined(managed: ConfdManaged, target: string, declined: boolean, dryRun = false): Promise<ManagedEditResult> {
+    const data = await managed.read(SUBSCRIPTIONS_LAYER);
+    const raw = data?.declinedRecommendations;
+    const list = Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === "string") : [];
+    const has = list.includes(target);
+
+    return managed.edit(
+        SUBSCRIPTIONS_LAYER,
+        (root) => {
+            if (declined && !has) {
+                root.atPath(["declinedRecommendations"]).set([...list, target]);
+            } else if (!declined && has) {
+                const rest = list.filter((entry) => entry !== target);
+
+                if (rest.length === 0) {
+                    root.atPath(["declinedRecommendations"]).delete();
+                } else {
+                    root.atPath(["declinedRecommendations"]).set(rest);
+                }
+            }
+        },
+        { description: SUBSCRIPTIONS_HEADER, dryRun },
+    );
 }

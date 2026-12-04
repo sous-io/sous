@@ -8,7 +8,9 @@
 
 import { IntentOutput, type Context, type TableColumn } from "@sous-io/sous-plugin-api";
 import type {
+    OutstandingRecommendation,
     PlannedQuestion,
+    RecommendationOutcome,
     RecipeUpdatePlan,
     ResolvedRecipe,
     SubscriptionAddResult,
@@ -17,6 +19,7 @@ import type {
     SubscriptionUpdateResult,
 } from "../../types.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate } from "../update-plan.js";
+import { describeTarget, pendingLine, PENDING_FOOTER, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import {
     blockOutput,
     describeRange,
@@ -62,6 +65,54 @@ function reportCycles(ctx: Pick<Context, "reporter">, cycles: ReadonlyArray<read
     }
 }
 
+/**
+ * What happened to the recommendations a command offered: those subscribed to, declined, failed,
+ * and pending, each pending one with the ref to subscribe with and the switches that answer it. A
+ * dry run lists what it would offer.
+ */
+export function recommendationOutputs(outcome: RecommendationOutcome | undefined, dryRun: boolean): IntentOutput[] {
+    if (outcome === undefined) {
+        return [];
+    }
+
+    const outputs: IntentOutput[] = [];
+    const by = (recommendation: OutstandingRecommendation) => `${describeTarget(recommendation.target)}, recommended by '${recommendation.recommendedBy}'`;
+
+    if (dryRun) {
+        if (outcome.pending.length > 0) {
+            outputs.push(
+                listOutput(outcome.pending.map(pendingLine), {
+                    listTitle: "Recommendations that would be offered. '--accept-recommendations' would subscribe to every one, and '--decline-recommendations' would decline every one:",
+                }),
+            );
+        }
+
+        return outputs;
+    }
+
+    if (outcome.accepted.length > 0) {
+        outputs.push(listOutput(outcome.accepted.map(by), { listTitle: "Recommendations subscribed to, each now a subscription of this project's own:" }));
+    }
+
+    if (outcome.declined.length > 0) {
+        outputs.push(
+            listOutput(outcome.declined.map(by), {
+                listTitle: "Recommendations declined, recorded under 'declinedRecommendations' in conf.d/510-subscriptions.jsonc so they are not offered again:",
+            }),
+        );
+    }
+
+    if (outcome.failed.length > 0) {
+        outputs.push(listOutput(outcome.failed.map((entry) => `${by(entry)}: ${entry.problem}`), { listTitle: "Recommendations accepted, but sous could not subscribe to them:" }));
+    }
+
+    if (outcome.pending.length > 0) {
+        outputs.push(listOutput(outcome.pending.map(pendingLine), { listTitle: "Recommendations left pending, because there was no terminal to ask in:" }), noteOutput(PENDING_FOOTER));
+    }
+
+    return outputs;
+}
+
 /** The outputs of `subscription.add`. */
 export function subscriptionAddOutputs(ctx: Pick<Context, "reporter">, result: SubscriptionAddResult) {
     const outputs: IntentOutput[] = [];
@@ -89,6 +140,8 @@ export function subscriptionAddOutputs(ctx: Pick<Context, "reporter">, result: S
     if (result.dryRun && result.questions !== undefined) {
         outputs.push(...underHeading("Questions these recipes ask", questionPlanOutputs(result.questions, { answerHints: true })));
     }
+
+    outputs.push(...recommendationOutputs(result.recommendations, result.dryRun));
 
     if (result.dryRun) {
         outputs.push(sentence(`The subscription to '${result.key}' would be recorded with the version range '${describeRange(result.range)}'.`));
@@ -207,13 +260,17 @@ export function subscriptionToggleOutputs(ctx: Pick<Context, "reporter">, result
 export function subscriptionUpdateOutputs(ctx: Pick<Context, "reporter">, result: SubscriptionUpdateResult) {
     const scope = describeUpdateScope(result.plan.scope);
 
-    // The plan itself was reported before the question.
-    if (result.nothingToUpdate) {
-        return finish([], plainResult(result));
+    // The plan itself, its recommendations included, was reported before the question.
+    if (result.dryRun) {
+        return finish(result.nothingToUpdate ? [] : [dryRunOutput(`Nothing was written. Run the same command without '--dry-run' to update ${scope}.`)], plainResult(result));
     }
 
-    if (result.dryRun || !result.applied) {
-        return finish([dryRunOutput(`Nothing was written. Run the same command without '--dry-run' to update ${scope}.`)], plainResult(result));
+    if (result.nothingToUpdate || !result.applied) {
+        const offered = recommendationOutputs(result.recommendations, false);
+        const build: RanFollowUp | undefined = followUpOf(result, "build");
+        const built = followUpOutputs({ followUps: build === undefined ? [] : [build] });
+
+        return finish(offered.length === 0 ? [] : underHeading("Recommendations", offered), plainResult(result), { after: built.outputs, ...(built.failed ? { exitCode: 1 } : {}) });
     }
 
     const outputs: IntentOutput[] = [result.plan.diff.unchanged ? sentence("Nothing changed.", "Lockfile") : listOutput(lockDiffLines(result.plan.diff), { heading: "Lockfile" })];
@@ -228,6 +285,7 @@ export function subscriptionUpdateOutputs(ctx: Pick<Context, "reporter">, result
         outputs.push(...varsAskSection(ask.outputs.toArray()));
     }
 
+    outputs.push(...recommendationOutputs(result.recommendations, false));
     reportCycles(ctx, result.plan.cycles, "That is unusual but not broken, and the lockfile was updated.");
 
     const build: RanFollowUp | undefined = followUpOf(result, "build");
@@ -306,6 +364,10 @@ export function updatePlanOutputs(plan: RecipeUpdatePlan): IntentOutput[] {
                 },
             ),
         );
+    }
+
+    if (plan.recommendations.length > 0) {
+        outputs.push(listOutput(plan.recommendations.map(recommendationPlanLine), { listTitle: RECOMMENDATIONS_PLAN_TITLE }));
     }
 
     if (plan.newVariables.length > 0 || plan.unreadable.length > 0) {

@@ -359,6 +359,15 @@
       },
       "additionalProperties": false
     },
+    "declinedRecommendations": {
+      "description": "The recommended recipes and namespaces this project declined, so sous does not offer them again. Sous adds one when you decline a recommendation, and removes one when you subscribe to it.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string",
+        "description": "A recipe ('namespace/recipe') or a namespace ('namespace')."
+      }
+    },
     "editor": {
       "description": "Edits to files Sous does not own (editor.edits), applied, recorded and undone by the editor.",
       "type": "object",

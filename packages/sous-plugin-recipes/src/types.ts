@@ -939,6 +939,50 @@ export interface RetiredReplacement {
     readonly identity: string;
 }
 
+/**
+ * A recipe or namespace that a recipe this project holds through a subscription or `subscribes`
+ * recommends, and that the project neither subscribes to, holds, nor declined (ADR 0044).
+ */
+export interface OutstandingRecommendation {
+    /** The recommended recipe (`namespace/recipe`) or whole namespace (`namespace`), as `declinedRecommendations` records it. */
+    readonly target: string;
+    /**
+     * What to subscribe with: `<repository>:<target>` when this project has added the repository
+     * publishing it, else the locator the recommending recipe wrote.
+     */
+    readonly ref: string;
+    /** The recipe that recommends it, `namespace/recipe`. */
+    readonly recommendedBy: string;
+    /** Why, as the recommending recipe wrote it, with control characters and escapes removed and shortened to the reason cap. */
+    readonly reason?: string;
+    /** The short name this project gives the repository publishing it; absent when the project has not added it. */
+    readonly repo?: string;
+    /** The identity of the repository publishing it (`github.com/acme/recipes`). */
+    readonly identity: string;
+    /** In an update plan: true when the recommending recipe's pinned version did not recommend it. */
+    readonly new?: boolean;
+}
+
+/** What a command did with the recommendations it offered. */
+export interface RecommendationOutcome {
+    /** Subscribed to, each as the project's own subscription. */
+    readonly accepted: readonly OutstandingRecommendation[];
+    /** Declined, and recorded under `declinedRecommendations`. */
+    readonly declined: readonly OutstandingRecommendation[];
+    /** Neither: no terminal to ask in and no switch answering them, or a dry run. */
+    readonly pending: readonly OutstandingRecommendation[];
+    /** Accepted, but the subscription failed, each with why. */
+    readonly failed: ReadonlyArray<OutstandingRecommendation & { readonly problem: string }>;
+}
+
+/** Inputs that answer recommendations ahead of time (`--accept-recommendations`, `--decline-recommendations`). */
+export interface RecommendationFlags {
+    /** Subscribes to every recommendation offered, without asking. */
+    acceptRecommendations?: boolean;
+    /** Declines every recommendation offered, without asking. */
+    declineRecommendations?: boolean;
+}
+
 /** The lockfile: read, write, diff, restore. Works out a missing identity after parsing. */
 export interface RecipesLock {
     path(): string;
@@ -1614,6 +1658,22 @@ export interface SearchMatch {
     readonly latest?: string;
     /** The version this project pins of a matched recipe, from this repository. */
     readonly installed?: string;
+    /** What the newest version of a matched recipe recommends, as its index records it. */
+    readonly recommends?: readonly RecipeRecommendationListing[];
+}
+
+/** One recommendation of a published version, as `recipe show` and `search` list it. */
+export interface RecipeRecommendationListing {
+    /** The recommended recipe (`namespace/recipe`) or whole namespace (`namespace`); the entry as written when only the manifest was read. */
+    readonly key: string;
+    /** The entry's ref as the manifest wrote it. */
+    readonly declared?: string;
+    /** The range a recommended recipe may take. */
+    readonly range?: string;
+    /** The identity of another repository it lives in; absent for the same repository. */
+    readonly repo?: string;
+    /** Why, cleaned and shortened for display. */
+    readonly reason?: string;
 }
 
 /** What `repo.search` returns. */
@@ -1732,9 +1792,15 @@ export interface RepoUnlinkResult {
 }
 
 /** `subscription.add`. */
-export interface SubscriptionAddInput extends RecipeChangeFlags, AnswerFlags {
+export interface SubscriptionAddInput extends RecipeChangeFlags, AnswerFlags, RecommendationFlags {
     /** A recipe or namespace, in any form the command line allows. */
     ref: string;
+    /**
+     * The recipe whose recommendation this subscription accepts. Set by sous when it subscribes to
+     * an accepted recommendation: the subscribe question counts as answered, and an answer given
+     * up front that names nothing in this subscription is left for the others.
+     */
+    recommendedBy?: string;
     prerelease?: boolean;
     alwaysPull?: boolean;
     /** Trusts new repositories without asking (`--yes`, `--force`, `--trust`). */
@@ -1765,6 +1831,10 @@ export interface SubscriptionAddResult {
     readonly followUps: IntentFollowUp[];
     /** On a dry run: every question the recipes ask, from what their index records. */
     readonly questions?: PlannedQuestions;
+    /** What happened to the recommendations the new subscription brought; on a dry run, all are pending. */
+    readonly recommendations?: RecommendationOutcome;
+    /** Answers given up front that named no variable of anything subscribed, so nothing used them. */
+    readonly unusedAnswers?: readonly string[];
 }
 
 /** One question a recipe would ask, and whether something answers it already. */
@@ -1900,10 +1970,12 @@ export interface RecipeUpdatePlan {
     readonly switchedOff: string[];
     readonly failed: ReadonlyArray<{ readonly key: string; readonly reason: string }>;
     readonly cycles: string[][];
+    /** Every recommendation still outstanding once the update is applied; `new` marks one a new version adds. */
+    readonly recommendations: readonly OutstandingRecommendation[];
 }
 
 /** `update` (`sous update`): plans with `recipe.plan-update`, then applies. */
-export interface SubscriptionUpdateInput extends RecipeChangeFlags, AnswerFlags {
+export interface SubscriptionUpdateInput extends RecipeChangeFlags, AnswerFlags, RecommendationFlags {
     ref?: string;
     yes?: boolean;
     acceptFirst?: boolean;
@@ -1917,6 +1989,8 @@ export interface SubscriptionUpdateResult {
     readonly trusted: string[];
     readonly dryRun: boolean;
     readonly followUps: IntentFollowUp[];
+    /** What happened to the recommendations offered; on a dry run, all are pending. */
+    readonly recommendations?: RecommendationOutcome;
 }
 
 /** `lock.rebuild`: resolves every subscription again and rewrites the lockfile. */
@@ -2034,6 +2108,8 @@ export interface RecipeDetail {
         readonly repo?: string;
     }>;
     readonly dependenciesRecorded: boolean;
+    /** What the described version recommends: from the index, else from its manifest. */
+    readonly recommendations: readonly RecipeRecommendationListing[];
     readonly contents: ReadonlyArray<{ readonly kind: ContentKind; readonly include: string[]; readonly destinations: string[] }>;
     readonly variables: VariableDefinition[];
     readonly manifestRead: boolean;
@@ -2141,6 +2217,7 @@ declare module "@sous-io/sous-plugin-api" {
     interface SousConfig {
         repos: Record<string, RepoEntry>;
         subscriptions: Record<string, SubscriptionEntry>;
+        declinedRecommendations: string[];
         store: StoreSettings;
         projectRecipes: ProjectRecipesSettings;
     }
