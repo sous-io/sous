@@ -18,7 +18,7 @@ import hostPlugin from "@sous-io/sous-plugin-host";
 import refsPlugin from "@sous-io/sous-plugin-refs";
 import variablesPlugin from "@sous-io/sous-plugin-variables";
 import { gitTagSource } from "@sous-io/sous-lib-repository-hosts";
-import { PublishedData, publishedToolsFrom, TagsIndexBuilder } from "@sous-io/sous-plugin-recipes";
+import { PublishedData, publishedToolsFrom, RecipeFinder, TagsIndexBuilder } from "@sous-io/sous-plugin-recipes";
 import type { RecipeTreeOptions, RepositoryHostContext, RepositoryHostEntity, TagFetchRequest } from "@sous-io/sous-plugin-recipes/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import { authoringPlugin } from "../src/index.js";
@@ -100,6 +100,17 @@ const recipesStandIn = definePlugin({
             sous.entities.define("repository-host", { "~standard": { version: 1, vendor: "test", validate: (value: unknown) => ({ value }) } });
         }
 
+        sous.services.add(
+            "recipes.finder",
+            () =>
+                new RecipeFinder({
+                    manifests: sous.services.get("formats.manifests"),
+                    recipeManifest: sous.services.get("formats.recipe-manifest"),
+                    namespaceManifest: sous.services.get("formats.namespace-manifest"),
+                    globs: sous.services.get("host.globs"),
+                }),
+            { lifetime: "singleton" },
+        );
         sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => ({ ...ctx, reporter: reporter ?? sous.reporter }))), {
             lifetime: "config",
         });
@@ -205,7 +216,7 @@ describe("an index built from tags", () => {
      * tag whose message carries `Sous-Hash` and a tag made by hand (none) give the same hash.
      */
     it("should equal the index a release writes for the same repository", { timeout: 60_000 }, async () => {
-        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nnamespaces:\n  core:\n    description: The core.\n  tools: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n  - recipes/tools/x\n");
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core:\n    description: The core.\n  tools: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n  - recipes/tools/x\n");
         writeFile(repo, "recipes/core/user/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: user\nversion: 1.0.0\ndescription: Uses base.\ndepends:\n  - core/base@^2\n");
         writeFile(repo, "recipes/core/user/skills/user.md", "user\n");
         writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\nvariables:\n  - name: baseLevel\n    prompt: How deep should the base go?\n    description: How deep the base goes.\n    type: string\n    example: low\n");
@@ -230,7 +241,7 @@ describe("an index built from tags", () => {
         expect((await release({ bump: "minor" })).tagged).toEqual(["core/base@2.1.0"]);
 
         // Retire tools/x in favour of core/user, publishing a new core/user with it.
-        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nnamespaces:\n  core:\n    description: The core.\n  tools: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\nretired:\n  tools/x:\n    replacements:\n      - core/user\n");
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core:\n    description: The core.\n  tools: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\nretired:\n  tools/x:\n    replacements:\n      - core/user\n");
         fs.rmSync(path.join(repo, "recipes", "tools"), { recursive: true });
         writeFile(repo, "recipes/core/user/skills/user.md", "user, edited\n");
         commitAll(repo, "retire tools/x");

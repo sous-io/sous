@@ -107,8 +107,10 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
     const pending: PendingRelease[] = [];
     const namespaces: IndexFile["namespaces"] = {};
 
-    // Every namespace a recipe is in, and every one described, with its description.
-    for (const name of [...new Set([...validation.recipes.map((recipe) => recipe.manifest.namespace), ...validation.namespaceDescriptions.keys()])].sort()) {
+    // Every namespace a recipe is in, every one the repository manifest lists, and every one described.
+    const names = [...validation.recipes.map((recipe) => recipe.manifest.namespace), ...Object.keys(validation.manifest.namespaces ?? {}), ...validation.namespaceDescriptions.keys()];
+
+    for (const name of [...new Set(names)].sort()) {
         const description = validation.namespaceDescriptions.get(name);
 
         namespaces[name] = description === undefined ? {} : { description };
