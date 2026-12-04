@@ -201,7 +201,7 @@ describe("an index built from tags", () => {
     /**
      * For the same repository, the index a client builds from tags equals the one a release writes:
      * every version with its hash, tag, release date, dependency ranges, lists and variables; the
-     * recipes' paths and descriptions; the namespaces; and a retired recipe with its replacements. A
+     * recipes' paths and descriptions; the namespaces; recommendations; and a retired recipe with its replacements. A
      * tag whose message carries `Sous-Hash` and a tag made by hand (none) give the same hash.
      */
     it("should equal the index a release writes for the same repository", { timeout: 60_000 }, async () => {
@@ -210,7 +210,7 @@ describe("an index built from tags", () => {
         writeFile(repo, "recipes/core/user/skills/user.md", "user\n");
         writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\nvariables:\n  - name: baseLevel\n    prompt: How deep should the base go?\n    description: How deep the base goes.\n    type: string\n    example: low\n");
         writeFile(repo, "recipes/core/base/skills/base.md", "base\n");
-        writeFile(repo, "recipes/tools/x/sous.recipe.yaml", "formatVersion: 1\nnamespace: tools\nname: x\nversion: 0.1.0\nsubscribes:\n  - core\n");
+        writeFile(repo, "recipes/tools/x/sous.recipe.yaml", "formatVersion: 1\nnamespace: tools\nname: x\nversion: 0.1.0\nsubscribes:\n  - core\nrecommends:\n  - ref: core/user\n    reason: Pairs well with x.\n");
         writeFile(repo, "recipes/tools/x/skills/x.md", "x\n");
         commitAll(repo, "three recipes");
 
@@ -255,6 +255,7 @@ describe("an index built from tags", () => {
         expect(Object.keys(fromRelease.retired ?? {})).toEqual(["tools/x"]);
         expect(fromRelease.retired?.["tools/x"]?.replacements).toEqual([{ key: "core/user", declared: "core/user" }]);
         expect(fromRelease.recipes["core/user"]!.versions["1.0.0"]!.dependencies).toEqual({ "core/base": { range: "^2", declared: "core/base@^2", kind: "depends" } });
+        expect(fromRelease.retired?.["tools/x"]?.versions["0.1.0"]?.recommends).toHaveLength(1);
         expect(facts(fromTags)).toEqual(facts(fromRelease));
     });
 
