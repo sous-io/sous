@@ -28,6 +28,21 @@ describe("CommandTree", () => {
             expect(tree.commands().map((command) => command.intent).sort()).toEqual(["namespace.list", "repo.add", "repo.add.alternate"]);
         });
 
+        /**
+         * A hidden alias runs the command but is never listed: not in the command's aliases, and
+         * not as a canonical group.
+         *
+         * migrations.run at ["migrate"], hidden alias ["migrations", "run"] -> both run it; aliasesOf lists neither
+         */
+        it("should run a command by a hidden alias without listing it", () => {
+            const tree = CommandTree.build([intent("migrations.run", "m", { command: ["migrate"], hiddenAliases: [["migrations", "run"]] })], []);
+            const command = tree.find(["migrate"]).node.command!;
+
+            expect(tree.find(["migrations", "run"]).node.command).toBe(command);
+            expect(tree.aliasesOf(command)).toEqual([]);
+            expect(tree.find(["migrations"]).node.canonical).toBe(false);
+        });
+
         /** Internal intents get no command. */
         it("should leave internal intents out", () => {
             const tree = CommandTree.build([intent("secret.thing", "a", undefined, { internal: true })], []);

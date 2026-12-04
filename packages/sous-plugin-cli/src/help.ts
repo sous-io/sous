@@ -102,7 +102,9 @@ export function renderHelp(node: CommandNode, context: HelpContext): string {
         sections.push(block("EXAMPLES", examples.map((example) => (example.startsWith("$ ") ? example : `$ ${example}`))));
     }
 
-    const globals = context.globals.filter((spec) => !spec.hidden);
+    // A global argument the command's own flag already answers to (`--yes`) is listed once, as that flag.
+    const claimed = new Set(command?.flags.flatMap((flag) => [flag.name, ...flag.aliases]) ?? []);
+    const globals = context.globals.filter((spec) => !spec.hidden && !claimed.has(spec.name));
 
     sections.push(
         table("GLOBAL FLAGS", [

@@ -92,7 +92,14 @@ export function createCliPlugin(options: CliPluginOptions = {}): PluginDefinitio
                 "cli-global-argument",
                 jsonSchema({
                     type: "object",
-                    properties: { id: { type: "string" }, description: { type: "string" }, short: { type: "string" }, valueName: { type: "string" }, hidden: { type: "boolean" } },
+                    properties: {
+                        id: { type: "string" },
+                        description: { type: "string" },
+                        short: { type: "string" },
+                        aliases: { type: "array", items: { type: "string" } },
+                        valueName: { type: "string" },
+                        hidden: { type: "boolean" },
+                    },
                     required: ["id", "schema", "description"],
                 }),
                 { description: "An argument every command accepts." },

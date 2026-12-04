@@ -70,7 +70,7 @@ export function parseLine(argv: readonly string[], tree: CommandTree, globalSpec
     if (passThrough) {
         parsed.positionals = passThrough.passed;
     }
-    const globals = collectValues(globalSpecs, parsed.values);
+    const globals = collectValues(globalSpecs, claimedGlobals(globalSpecs, command?.flags ?? [], parsed.values));
 
     if (parsed.error) {
         return { kind: "error", message: parsed.error.message, details: parsed.error.details, node, globals: globals.values, showHelp: true };
@@ -143,6 +143,10 @@ function tokenMap(specs: readonly FlagSpec[]): Map<string, FlagSpec> {
     for (const spec of specs) {
         map.set(`--${spec.name}`, spec);
 
+        for (const alias of spec.aliases) {
+            map.set(`--${alias}`, spec);
+        }
+
         if (spec.kind === "boolean") {
             map.set(`--no-${spec.name}`, spec);
         }
@@ -203,10 +207,44 @@ function splitPassThrough(args: readonly string[], flags: readonly FlagSpec[]): 
     return { own, passed };
 }
 
+/**
+ * A command's flags, then the global arguments its own flags leave room for. A global whose name
+ * one of the command's flags answers to (`--yes` on `sous clear`, whose `--force` is also spelled
+ * `--yes`) is left out, and takes that flag's value (`claimedGlobals`). A global keeps only the
+ * aliases and letters no flag of the command uses.
+ */
 function mergeFlags(own: readonly FlagSpec[], globals: readonly FlagSpec[]): FlagSpec[] {
     const names = new Set(own.flatMap((flag) => [flag.name, ...flag.aliases]));
+    const letters = new Set(own.flatMap((flag) => [flag.short, ...flag.shorts]).filter((letter) => letter !== undefined));
+    const room = globals
+        .filter((flag) => !names.has(flag.name))
+        .map((flag) => ({
+            ...flag,
+            aliases: flag.aliases.filter((alias) => !names.has(alias)),
+            short: flag.short !== undefined && !letters.has(flag.short) ? flag.short : undefined,
+            shorts: flag.shorts.filter((letter) => !letters.has(letter)),
+        }));
 
-    return [...own, ...globals.filter((flag) => !names.has(flag.name))];
+    return [...own, ...room];
+}
+
+/**
+ * The parsed values, with each global argument that one of the command's own flags answers to
+ * given that flag's value: `sous clear --force` (whose flag is also spelled `--yes`) sets the
+ * global `--yes` too.
+ */
+function claimedGlobals(globals: readonly FlagSpec[], own: readonly FlagSpec[], values: Record<string, unknown>): Record<string, unknown> {
+    const view = { ...values };
+
+    for (const global of globals) {
+        const claimant = own.find((flag) => flag.name === global.name || flag.aliases.includes(global.name));
+
+        if (claimant !== undefined) {
+            view[global.name] = values[claimant.name];
+        }
+    }
+
+    return view;
 }
 
 interface RawParse {

@@ -1,4 +1,4 @@
-import { definePlugin, SousError } from "@sous-io/sous-plugin-api";
+import { definePlugin, jsonSchema, SousError } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { askingPlugin, loudPlugin, namespacesPlugin, reposPlugin, verbosePlugin } from "./fixtures.js";
@@ -337,6 +337,32 @@ describe("the CLI front end", () => {
             expect(JSON.parse(before.stdout)).toEqual({ verbose: true, debug: false });
             expect(JSON.parse(after.stdout)).toEqual({ verbose: true, debug: true });
             expect((await runCli([verbosePlugin], ["--help"])).stdout).toMatch(/--verbose\s+Print more detail/);
+        });
+
+        /**
+         * A global argument's aliases and letters work and are named in help; a command whose own
+         * flag is the global's (repo add's --yes) lists it once, as its own flag.
+         *
+         * sous show globals -f        // -> ctx.globals.yes is true
+         * sous repo add --help        // -> GLOBAL FLAGS has no --yes
+         */
+        it("should read a global's aliases, and list it once on a command with its own flag of that name", async () => {
+            const yesPlugin = definePlugin({
+                name: "sous-plugin-yes",
+                register(sous) {
+                    sous.entities.add("cli-global-argument", { id: "yes", schema: jsonSchema({ type: "boolean", default: false }), short: "y", aliases: ["force"], description: "Say yes" });
+                    sous.intents.add({ intent: "show.yes", summary: "Show yes", handle: (_input, ctx) => data({ yes: ctx.globals.yes ?? false }) });
+                },
+            });
+
+            expect(JSON.parse((await runCli([yesPlugin], ["show", "yes", "-f"])).stdout)).toEqual({ yes: true });
+            expect(JSON.parse((await runCli([yesPlugin], ["show", "yes", "--force"])).stdout)).toEqual({ yes: true });
+            expect((await runCli([yesPlugin], ["show", "yes", "--help"])).stdout).toMatch(/-y, --yes\s+Say yes \(also -f, --force\)/);
+
+            const own = (await runCli([yesPlugin, reposPlugin], ["repo", "add", "--help"])).stdout;
+
+            expect(own.slice(own.indexOf("GLOBAL FLAGS"))).not.toContain("--yes");
+            expect(own.slice(0, own.indexOf("GLOBAL FLAGS"))).toContain("--yes");
         });
 
         /**

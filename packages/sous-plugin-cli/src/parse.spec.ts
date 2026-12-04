@@ -71,6 +71,37 @@ describe("parseLine()", () => {
         expect(parseLine(["build", "--jobs", "many"], tree, globals)).toMatchObject({ kind: "error", message: '--jobs takes a whole number, not "many".' });
     });
 
+    /**
+     * A global argument answers to its aliases and to `-y` and `-f` when spelled `--yes` or
+     * `--force`; a command whose own flag answers to the global's name (`sous clear`, whose
+     * `--force` is also spelled `--yes`) shares its value with the global.
+     *
+     * parseLine(["build", "-f"])            // -> globals: { yes: true }
+     * parseLine(["clear", "--force"])       // -> input: { force: true }, globals: { yes: true }
+     */
+    it("should read a global's aliases and share a value with the command's own flag of that name", () => {
+        const withYes = globalSpecs([...BUILT_IN_GLOBAL_ARGUMENTS, { id: "yes", schema: jsonSchema({ type: "boolean", default: false }), description: "Yes", short: "y", aliases: ["force"] }]);
+        const commands = CommandTree.build(
+            [
+                info("build"),
+                info("clear", { type: "object", properties: { force: { type: "boolean" } } }, { flags: { force: { short: "f", aliases: ["yes"] } } }),
+                info("init", { type: "object", properties: { yes: { type: "boolean" }, force: { type: "boolean" } } }, { flags: { yes: { short: "y" } } }),
+            ],
+            [],
+        );
+
+        for (const spelling of ["--yes", "--force", "-y", "-f"]) {
+            expect(parseLine(["build", spelling], commands, withYes)).toMatchObject({ kind: "run", globals: { yes: true } });
+        }
+
+        expect(parseLine(["clear", "--force"], commands, withYes)).toMatchObject({ kind: "run", input: { force: true }, globals: { yes: true } });
+        expect(parseLine(["clear", "--yes"], commands, withYes)).toMatchObject({ kind: "run", input: { force: true }, globals: { yes: true } });
+        // `sous init`'s own --force keeps its meaning; only its --yes is the global's.
+        expect(parseLine(["init", "--force"], commands, withYes)).toMatchObject({ kind: "run", input: { force: true } });
+        expect((parseLine(["init", "--force"], commands, withYes) as { globals: Record<string, unknown> }).globals.yes).toBeUndefined();
+        expect(parseLine(["init", "-y"], commands, withYes)).toMatchObject({ kind: "run", input: { yes: true }, globals: { yes: true } });
+    });
+
     /** A positional argument is converted by its field's type. */
     it("should reject a positional value of the wrong type", () => {
         const typed = CommandTree.build([info("n.set", { type: "object", properties: { n: { type: "number" } } }, { positional: ["n"] })], []);

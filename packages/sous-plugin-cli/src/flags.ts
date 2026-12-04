@@ -101,7 +101,8 @@ export function argumentsFromSchema(schema: JsonSchema | undefined, cli: CliSect
 /** Letters a flag also answers to, besides its declared `short`. */
 const CONFIRMATION_SHORTS: Readonly<Record<string, string>> = { yes: "y", force: "f" };
 
-function extraShorts(kind: ValueKind, names: readonly string[], options: { aliases?: readonly string[] }): string[] {
+/** The one-letter forms a flag answers to besides its `short`: one-letter aliases, and `-y` and `-f` for `--yes` and `--force`. */
+export function extraShorts(kind: ValueKind, names: readonly string[], options: { aliases?: readonly string[] }): string[] {
     const letters = (options.aliases ?? []).filter((alias) => alias.length === 1);
 
     if (kind === "boolean") {

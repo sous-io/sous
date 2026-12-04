@@ -27,6 +27,11 @@ export interface CliSection {
     command?: readonly string[];
     /** More command words that run it, in any group (`["ns", "list"]`, `["list", "namespaces"]`). */
     aliases?: ReadonlyArray<readonly string[]>;
+    /**
+     * More command words that run it, which help never lists: an old name kept working after a
+     * rename (`["migrations", "run"]` for `migrate`).
+     */
+    hiddenAliases?: ReadonlyArray<readonly string[]>;
     /** Input fields given as positional arguments, in order. The last may be an array, taking the rest. */
     positional?: readonly string[];
     /**
