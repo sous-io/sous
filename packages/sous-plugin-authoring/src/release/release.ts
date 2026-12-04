@@ -1171,7 +1171,9 @@ function reportPlan(tools: AuthoringTools, plan: ReleasePlan, context: PlanConte
                     ? "Cut one annotated tag per version, dependency-first, each carrying its content hash."
                     : `Cut no tags: this is the branch '${context.branch}', not the default one.`,
                 context.push
-                    ? `Push the commit${context.willTag ? " and the tags" : ""} to ${UPSTREAM_REMOTE}, with any release tags still missing there.`
+                    ? store.form === "tags" && context.ci
+                        ? `Push the tags to ${UPSTREAM_REMOTE}, with any release tags still missing there, and leave the branch alone.`
+                        : `Push the commit${context.willTag ? " and the tags" : ""} to ${UPSTREAM_REMOTE}, with any release tags still missing there.`
                     : "Push nothing; pass '--push' to push what it makes.",
             ],
             { title: "This run would" },
