@@ -27,8 +27,9 @@ questions:
    `reason` says why. A release settles each ref as it settles a `subscribes` entry and writes the
    list, each `reason` included, into `sous.index.json`.
 2. **Sous asks once per recommendation**, showing its reason: when `sous subscription add` subscribes
-   to a recipe that recommends others, and when `sous update` moves to a version that recommends a
-   recipe the older one did not. It never asks during `sous build`. The recommendations of a recipe
+   to a recipe that recommends others, and on every `sous update`, which offers each recommendation
+   the project has neither subscribed to nor declined, so one left pending earlier is asked again. It
+   never asks during `sous build`. The recommendations of a recipe
    held through `subscribes` are offered; those of one held only through `depends` are not. An
    accepted recommendation becomes the project's own subscription, and its own recommendations are
    offered in turn.
