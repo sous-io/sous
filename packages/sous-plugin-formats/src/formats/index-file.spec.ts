@@ -417,6 +417,87 @@ describe("the retired section", () => {
   });
 });
 
+describe("a version's recommendations", () => {
+  /** `validIndex` with `recommends` set on its first published version. */
+  function indexRecommending(recommends: unknown[]) {
+    const index = validIndex() as Record<string, any>;
+    const version = index.recipes["workflow/task-files"].versions["1.0.0"];
+    version.depends = [];
+    version.subscribes = [];
+    version.recommends = recommends;
+    return index;
+  }
+
+  /**
+   * Each recommendation records its key, where it lives, the ref as written,
+   * its range and its reason. A whole namespace is recorded by its bare name,
+   * with no range.
+   *
+   * { key: "workflow/sat", declared: "workflow/sat", range: "^1.2.0", reason: "Plans." }
+   * { key: "review", repo: "github.com/acme/recipes", declared: "github://acme/recipes/review" }
+   */
+  it("should read recipe and namespace recommendations, with and without a reason", () => {
+    const recommends = [
+      { key: "workflow/sat", declared: "workflow/sat", range: "^1.2.0", reason: "Plans the work first." },
+      { key: "review", repo: "github.com/acme/recipes", declared: "github://acme/recipes/review" },
+    ];
+
+    const parsed = parseIndexFile(indexRecommending(recommends), SOURCE);
+    const entry = parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!;
+
+    expect(entry.recommends).toEqual(recommends);
+    expect(entry.dependencies).toBeUndefined();
+  });
+
+  /**
+   * An empty list means the version recommends nothing, and is kept, so it
+   * reads differently from an index that never recorded recommendations.
+   */
+  it("should keep an empty list, and accept a version recorded before recommendations", () => {
+    const empty = parseIndexFile(indexRecommending([]), SOURCE);
+    expect(empty.recipes["workflow/task-files"]!.versions["1.0.0"]!.recommends).toEqual([]);
+
+    const older = parseIndexFile(validIndex(), SOURCE);
+    expect(older.recipes["workflow/task-files"]!.versions["1.0.0"]!.recommends).toBeUndefined();
+  });
+
+  /**
+   * A key that is not a namespace or `namespace/recipe`, a missing `declared`
+   * and a range that is not a range are refused, naming the field.
+   */
+  it("should reject a bad key, a missing declared and a bad range", () => {
+    const path = "recipes.workflow/task-files.versions.1.0.0.recommends[0]";
+    expect(expectRejectMessage(indexRecommending([{ key: "a/b/c", declared: "a/b/c" }]))).toContain(`${path}.key`);
+    expect(expectRejectMessage(indexRecommending([{ key: "workflow/sat" }]))).toContain(`${path}.declared`);
+    expect(
+      expectRejectMessage(indexRecommending([{ key: "workflow/sat", declared: "workflow/sat", range: "soon" }]))
+    ).toContain(`${path}.range`);
+  });
+
+  /**
+   * A field a later sous adds to a recommendation is kept, as everywhere in
+   * the index.
+   */
+  it("should keep a field it does not define", () => {
+    const recommends = [{ key: "workflow/sat", declared: "workflow/sat", priority: 1 }];
+    const parsed = parseIndexFile(indexRecommending(recommends), SOURCE);
+    expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.recommends).toEqual(recommends);
+  });
+
+  /**
+   * Recommendations survive being written and read back.
+   *
+   * parseIndexFile(JSON.parse(stringifyIndexFile(index)));  // -> the same index
+   */
+  it("should round-trip through stringifyIndexFile", () => {
+    const index = parseIndexFile(
+      indexRecommending([{ key: "review", declared: "review", reason: "Catches mistakes." }]),
+      SOURCE
+    );
+    expect(parseIndexFile(JSON.parse(stringifyIndexFile(index)), SOURCE)).toEqual(index);
+  });
+});
+
 describe("stringifyIndexFile()", () => {
   /**
    * The index is written with every key sorted and a trailing newline, so

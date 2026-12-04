@@ -235,7 +235,7 @@ function missingRecipeManifestMessage(recipeDir: string): string {
 
 /** Where `createManifests` gets what it cannot do itself. */
 export interface ManifestsDeps {
-  /** Checks a `depends` or `subscribes` ref; see `DependencyRefChecker`. */
+  /** Checks a `depends`, `subscribes` or `recommends` ref; see `DependencyRefChecker`. */
   checkRef?: DependencyRefChecker;
 }
 
@@ -256,16 +256,18 @@ export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
   async function read<T>(
     directory: string,
     kind: ManifestKind,
-    parse: (value: unknown, source: string) => T
+    parse: (value: unknown, source: string, onWarning: (message: string) => void) => T
   ): Promise<FoundManifest<T> | undefined> {
     const file = find(directory, kind);
     if (file === undefined) return undefined;
-    return { path: file, manifest: parse(await readManifestFile(file), file) };
+    const warnings: string[] = [];
+    const manifest = parse(await readManifestFile(file), file, (message) => warnings.push(message));
+    return warnings.length > 0 ? { path: file, manifest, warnings } : { path: file, manifest };
   }
 
   const readRecipe = (directory: string) =>
-    read(directory, "recipe", (value, source) =>
-      parseRecipeManifest(value, source, deps.checkRef) as RecipeManifest
+    read(directory, "recipe", (value, source, onWarning) =>
+      parseRecipeManifest(value, source, deps.checkRef, onWarning) as RecipeManifest
     );
   const readRepo = (directory: string) =>
     read(directory, "repo", (value, source) => parseRepoManifest(value, source) as unknown as RepoManifest);

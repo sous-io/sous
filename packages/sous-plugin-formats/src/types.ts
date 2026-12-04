@@ -40,10 +40,17 @@ export interface FormatParser<T> {
     readonly label: string;
     /** The file name it lives in, when it has a fixed one (`sous.lock.json`). */
     readonly fileName?: string;
-    /** Checks a parsed value; throws a `ConfigError` naming `sourceLabel` and every problem. */
-    parse(value: unknown, sourceLabel: string): T;
-    /** The same, returning the problems instead of throwing. */
-    check(value: unknown, sourceLabel: string): { value: T; issues?: undefined } | { value?: undefined; issues: string[] };
+    /**
+     * Checks a parsed value; throws a `ConfigError` naming `sourceLabel` and every problem. A
+     * format that drops what it does not know (the recipe manifest drops an unknown key) reports
+     * each drop to `onWarning`, in plain language, for the command layer to show.
+     */
+    parse(value: unknown, sourceLabel: string, onWarning?: (message: string) => void): T;
+    /** The same, returning the problems instead of throwing, and any warnings beside the value. */
+    check(
+        value: unknown,
+        sourceLabel: string,
+    ): { value: T; issues?: undefined; warnings?: string[] } | { value?: undefined; issues: string[]; warnings?: undefined };
 }
 
 /** A format sous also writes: stable JSON with sorted keys and a trailing newline. */
@@ -208,6 +215,17 @@ export interface RecipeRequirements {
     plugins?: Record<string, string>;
 }
 
+/**
+ * One `recommends` entry, as a manifest writes it in object form, and as `recommendationsOf` reads
+ * either form.
+ */
+export interface RecommendationEntry {
+    /** The recommended recipe or namespace, written as a `subscribes` entry would be. */
+    ref: string;
+    /** Why it is recommended, as written; shown trimmed and cleaned. */
+    reason?: string;
+}
+
 /** A recipe's manifest. */
 export interface RecipeManifest extends Extensions {
     formatVersion: FormatVersion;
@@ -222,6 +240,11 @@ export interface RecipeManifest extends Extensions {
     depends?: string[];
     /** Refs of recipes the project also subscribes to. */
     subscribes?: string[];
+    /**
+     * Recipes or namespaces the project is offered, never added without its consent; not
+     * dependencies. Read both forms as one with `recommendationsOf`.
+     */
+    recommends?: Array<string | RecommendationEntry>;
     /** Default `[]`. A group may itself be an expression. */
     contents: Array<Expressible<RecipeContent>>;
     variables?: VariableDefinition[];
@@ -424,6 +447,11 @@ export interface IndexVersion {
     variables?: VariableDefinition[];
     depends?: string[];
     subscribes?: string[];
+    /**
+     * The version's `recommends` list, settled at release. Written, even when empty, beside
+     * `depends` and `subscribes`; absent on a version released by a sous that predates it.
+     */
+    recommends?: IndexRecommendation[];
     /** Unknown keys of a newer format are kept. */
     [key: string]: unknown;
 }
@@ -434,6 +462,24 @@ export interface IndexRecipe {
     description?: string;
     /** At least one, keyed by version. */
     versions: Record<string, IndexVersion>;
+    [key: string]: unknown;
+}
+
+/**
+ * One recommendation a published version records, settled at release. It is not a dependency:
+ * nothing resolves or pins it until the project accepts it.
+ */
+export interface IndexRecommendation {
+    /** `namespace/recipe`, or a bare `namespace` for a whole namespace. */
+    key: string;
+    /** The identity of another repository it lives in; absent for this same repository. */
+    repo?: string;
+    /** The entry's ref exactly as the manifest wrote it. */
+    declared: string;
+    /** The range a recipe recommendation may take; absent for a namespace. */
+    range?: string;
+    /** Why it is recommended, as the manifest wrote it. */
+    reason?: string;
     [key: string]: unknown;
 }
 
@@ -529,6 +575,11 @@ export interface FoundManifest<T> {
     /** The file it was read from (`sous.recipe.yaml`, `.yml`, `.json` or `.jsonc`). */
     readonly path: string;
     readonly manifest: T;
+    /**
+     * What the command layer should show: one plain-language line per key the manifest holds that
+     * this sous does not know and dropped (recipe manifests only). Absent when there are none.
+     */
+    readonly warnings?: readonly string[];
 }
 
 /** Reading files in the formats sous reads, from disk. */

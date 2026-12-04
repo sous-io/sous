@@ -28,6 +28,7 @@ import {
   namespaceNameSchema,
   parseFormat,
   recipeKeySchema,
+  refKeySchema,
   relativePathSchema,
   repoIdentitySchema,
   repoNameSchema,
@@ -97,6 +98,43 @@ export const indexDependencySchema = forwardCompatibleObject({
     "release resolved it to",
 });
 
+/**
+ * One recommendation of one published version, as the release settled it from
+ * the manifest's `recommends` list. It is NOT a dependency, so it never sits
+ * under `dependencies`: nothing fetches, resolves or pins it until a project
+ * accepts it, and then it becomes that project's own subscription.
+ *
+ * Shaped like a retired recipe's replacement (`indexReplacementSchema`), plus
+ * the range and the reason. A whole namespace is recommended by its bare name
+ * as `key` (`workflow`), the same as a manifest's `subscribes` names one, and
+ * carries no range.
+ */
+export const indexRecommendationSchema = forwardCompatibleObject({
+  /** The recommended recipe (`namespace/recipe`) or whole namespace (`namespace`). */
+  key: refKeySchema,
+  /**
+   * The canonical identity of the repository publishing it
+   * (`github.com/acme/recipes`). Omitted for this same repository.
+   */
+  repo: repoIdentitySchema.optional(),
+  /**
+   * The entry's ref exactly as the manifest wrote it. A consumer subscribes
+   * with it when the project has not added that repository yet.
+   */
+  declared: z.string().min(1, "must not be empty"),
+  /**
+   * The range a recommended recipe may take, settled the way a dependency's is:
+   * the declared range, or `^<its version at release>` for a sibling named
+   * with none. Absent for a namespace.
+   */
+  range: semverRangeSchema.optional(),
+  /**
+   * Why it is recommended, exactly as the manifest wrote it. A consumer trims
+   * it and removes control characters before showing it.
+   */
+  reason: z.string().optional(),
+});
+
 /** One published version of one recipe. */
 export const indexVersionSchema = forwardCompatibleObject({
   /** Content hash of the recipe folder at this version, verified after every fetch. */
@@ -154,6 +192,14 @@ export const indexVersionSchema = forwardCompatibleObject({
    */
   depends: z.array(z.string().min(1, "must not be empty")).optional(),
   subscribes: z.array(z.string().min(1, "must not be empty")).optional(),
+  /**
+   * The recipes and namespaces this version recommends, settled at release, in
+   * manifest order; see `indexRecommendationSchema`. Written, even when empty,
+   * beside `depends` and `subscribes`, so "recommends nothing" and "not
+   * recorded" read differently; absent on a version released by a sous that
+   * predates recommendations.
+   */
+  recommends: z.array(indexRecommendationSchema).optional(),
 });
 
 /** One recipe, with every version the repo publishes of it. */
@@ -346,6 +392,9 @@ export type IndexVersion = z.infer<typeof indexVersionSchema>;
 
 /** One resolved dependency of one published version. */
 export type IndexDependency = z.infer<typeof indexDependencySchema>;
+
+/** One recommendation of one published version. */
+export type IndexRecommendation = z.infer<typeof indexRecommendationSchema>;
 
 /** One retired recipe in a repo index. */
 export type IndexRetiredRecipe = z.infer<typeof indexRetiredRecipeSchema>;

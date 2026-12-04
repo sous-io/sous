@@ -151,5 +151,6 @@ export {
     isManifestExpression,
     parseRecipeContentGroup,
     possibleContentKinds,
+    recommendationsOf,
 } from "./formats/recipe-manifest.js";
 export type * from "./types.js";

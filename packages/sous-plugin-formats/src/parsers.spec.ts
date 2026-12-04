@@ -165,4 +165,26 @@ describe("the recipe manifest format", () => {
     it("should accept dependencies when no checker is given", () => {
         expect(createRecipeManifestFormat().parse(manifest, SOURCE).contents).toEqual([]);
     });
+
+    /**
+     * A key the format does not know is dropped, never refused: `parse` hands each warning to
+     * the callback, and `check` returns them beside the value.
+     *
+     * format.check({ ...manifest, recommendz: [] }, SOURCE);
+     * // -> { value: manifest without recommendz, warnings: ["The recipe manifest at ... 'recommendz' ..."] }
+     */
+    it("should drop an unknown key and report it as a warning", () => {
+        const format = createRecipeManifestFormat();
+        const withUnknown = { ...manifest, recommendz: [] };
+
+        const warnings: string[] = [];
+        expect(format.parse(withUnknown, SOURCE, (message) => warnings.push(message))).not.toHaveProperty("recommendz");
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain(`The recipe manifest at ${SOURCE} has the key 'recommendz' at the top level`);
+
+        const checked = format.check(withUnknown, SOURCE);
+        expect(checked.issues).toBeUndefined();
+        expect(checked.warnings).toEqual(warnings);
+        expect(format.check(manifest, SOURCE).warnings).toBeUndefined();
+    });
 });

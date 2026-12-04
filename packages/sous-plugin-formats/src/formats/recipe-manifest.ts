@@ -15,7 +15,12 @@
  *   its files DO enter the output. A curated bundle is simply a recipe made
  *   mostly of `subscribes` entries.
  *
- * Both lists name their targets BY LOCATION:
+ * A third list, `recommends`, is not a dependency: it names recipes the
+ * project is OFFERED when it subscribes here, which it may accept or decline.
+ * An entry is a ref, or `{ ref, reason }` to say why it is recommended;
+ * `recommendationsOf` reads both forms as one shape.
+ *
+ * All three lists name their targets BY LOCATION:
  *
  *     workflow/sat                                  a sibling in this repository
  *     github://sous-io/sous-recipes/workflow/sat    a recipe in another one
@@ -82,6 +87,70 @@ function refListSchema(label: string, check: DependencyRefChecker) {
       }
       seen.add(trimmed);
     });
+  });
+}
+
+// --- Recommendations ---------------------------------------------------------------------------
+
+/** A `recommends` entry written as an object: the ref, and why it is recommended. */
+function recommendationObjectSchema(check: DependencyRefChecker) {
+  return extensibleObject({
+    /** The recommended recipe or namespace, written as a `subscribes` entry would be. */
+    ref: dependencyRefSchema(check),
+    /** Why it is recommended, shown when the project is offered it. */
+    reason: z.string().optional(),
+  });
+}
+
+/**
+ * One `recommends` entry as a manifest may write it: a ref, or an object with
+ * the ref and an optional reason.
+ */
+function recommendationSchema(check: DependencyRefChecker) {
+  return z.union([dependencyRefSchema(check), recommendationObjectSchema(check)], {
+    error: "must be a ref, or an object with a 'ref' and an optional 'reason'",
+  });
+}
+
+/** The `recommends` list: the same target listed twice, in either form, is rejected. */
+function recommendationListSchema(check: DependencyRefChecker) {
+  return z.array(recommendationSchema(check)).superRefine((entries, ctx) => {
+    const seen = new Set<string>();
+    entries.forEach((entry, index) => {
+      const ref = (typeof entry === "string" ? entry : entry.ref).trim();
+      if (seen.has(ref)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index],
+          message: `'${ref}' is listed more than once in 'recommends'`,
+        });
+      }
+      seen.add(ref);
+    });
+  });
+}
+
+/** One `recommends` entry, read as one shape whichever form the manifest wrote. */
+export interface RecommendationEntry {
+  /** The ref exactly as the manifest wrote it, trimmed. */
+  ref: string;
+  /** Why it is recommended, as written; absent when the manifest gave none. */
+  reason?: string;
+}
+
+/**
+ * A manifest's `recommends` list, each entry read as `{ ref, reason? }`; an
+ * empty list when it has none.
+ *
+ * ```ts
+ * recommendationsOf({ recommends: ["workflow/sat", { ref: "review", reason: "Pairs well." }] });
+ * // -> [{ ref: "workflow/sat" }, { ref: "review", reason: "Pairs well." }]
+ * ```
+ */
+export function recommendationsOf(manifest: { recommends?: ReadonlyArray<string | RecommendationEntry> | undefined }): RecommendationEntry[] {
+  return (manifest.recommends ?? []).map((entry) => {
+    if (typeof entry === "string") return { ref: entry.trim() };
+    return entry.reason === undefined ? { ref: entry.ref.trim() } : { ref: entry.ref.trim(), reason: entry.reason };
   });
 }
 
@@ -253,6 +322,12 @@ export function createRecipeManifestSchema(check: DependencyRefChecker = acceptA
   /** Co-subscriptions: subscribing here subscribes the project to these too. */
   subscribes: refListSchema("'subscribes'", check).optional(),
   /**
+   * Recommendations: recipes or namespaces the project is offered when it
+   * subscribes here, never added without its consent. Each entry is a ref, or
+   * `{ ref, reason }`.
+   */
+  recommends: recommendationListSchema(check).optional(),
+  /**
    * The files this recipe contributes. A curated bundle contributes no files of
    * its own, so this may be omitted; it then defaults to an empty list.
    */
@@ -396,19 +471,30 @@ export function branchValues(expression: Record<string, unknown>): unknown[] {
 
 /**
  * Validates a parsed recipe manifest, throwing a ConfigError that names the
- * file and the path of every bad field.
+ * file and the path of every bad field. A key the manifest format does not
+ * know is not an error: it is dropped, and reported through `onWarning`, so a
+ * manifest written for a newer sous still reads here.
  *
  * @param value - The parsed contents of the manifest file.
  * @param sourceLabel - The manifest's file path, named in error messages.
+ * @param check - Checks each ref in `depends`, `subscribes` and `recommends`.
+ * @param onWarning - Receives one warning per unknown key dropped.
  */
 export function parseRecipeManifest(
   value: unknown,
   sourceLabel: string,
-  check?: DependencyRefChecker
+  check?: DependencyRefChecker,
+  onWarning?: (message: string) => void
 ): RecipeManifest {
   const schema = check === undefined ? recipeManifestSchema : createRecipeManifestSchema(check);
-  return parseFormat(schema, value, sourceLabel, "recipe manifest");
+  return parseFormat(schema, value, sourceLabel, RECIPE_MANIFEST_LABEL, {
+    unknownKeys: "warn",
+    ...(onWarning === undefined ? {} : { onWarning }),
+  });
 }
+
+/** The recipe manifest's name in messages. */
+export const RECIPE_MANIFEST_LABEL = "recipe manifest";
 
 /**
  * The recipe's key (`namespace/name`), which is how it is stored in an index,

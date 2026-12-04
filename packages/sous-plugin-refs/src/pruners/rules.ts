@@ -12,7 +12,7 @@ import type { DroppedRef, RefPruneResult, RefPrunerEntity, RefSource, SousRef } 
 export const SOURCE_LABELS: Readonly<Record<string, string>> = {
     commandLine: "on the command line",
     config: "as a subscription key in a config file",
-    manifest: "in a recipe manifest's 'depends' or 'subscribes' list",
+    manifest: "in a recipe manifest's 'depends', 'subscribes' or 'recommends' list",
     lockfile: "as a key sous stores",
     include: "in an include line",
 };
