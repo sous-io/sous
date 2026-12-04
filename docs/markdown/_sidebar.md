@@ -42,6 +42,7 @@
   - [What sous init writes, and sous init hooks](architecture/specifications/S14-init-and-git-hooks.md)
   - [Claude Code](architecture/specifications/S15-claude-code.md)
   - [Codex](architecture/specifications/S16-codex.md)
+  - [Publishing](architecture/specifications/S17-publishing.md)
 - **ADRs**
   - [0001: Repositories](adrs/0001-repositories.md)
   - [0002: Recipe answers in the template scope](adrs/0002-recipe-answers-in-templates.md)
@@ -87,3 +88,4 @@
   - [0042: Retired recipes stay in the index and name their replacements](adrs/0042-retired-recipes.md)
   - [0043: Every command runs the waiting migrations first](adrs/0043-migrations-before-every-command.md)
   - [0044: A recipe can recommend other recipes, and sous asks before subscribing to them](adrs/0044-recipe-recommendations.md)
+  - [0045: `core` comes from `sous`, and `the-pantry` replaces `sous-recipes`](adrs/0045-core-in-sous-and-the-pantry.md)

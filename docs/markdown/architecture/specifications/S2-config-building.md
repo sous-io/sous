@@ -410,6 +410,27 @@ with the project recipe's key as its holder. Following law L8, `recipes.project`
 project's own `sous.repo.yaml` as `recipes.repository` and every `sous.namespace.yaml` the search
 passed as `recipes.namespaces` (S12).
 
+### The built-in entries
+
+The contributor `recipes.core` (`sous-plugin-recipes`) runs before the user's config files and merges
+three entries into the config, each exactly as a person could have written it, marked
+`addedBy: "sous"`:
+
+- `repos.sous`: `https://github.com/sous-io/sous`, the sous repository, which publishes only the
+  `core` namespace (S17, tags only);
+- `repos.the-pantry`: `https://github.com/sous-io/the-pantry`, the official recipe repository;
+- `subscriptions.core`: the range is exactly the running sous version.
+
+Neither repository entry names a `provider`: the URL says which host reads it, so a project that sets
+only `repos.the-pantry.url` (a mirror, a local copy) gets the host that URL needs. The user's files
+merge over these entries field by field, so each opt-out is one field:
+`subscriptions: { core: { enabled: false } }` drops `core` (the only way to), and
+`repos: { "the-pantry": { enabled: false } }` stops trusting the official recipe repository. The `sous`
+repository cannot be switched off: the `repos` key's validation refuses `repos.sous.enabled: false`,
+naming the `core` setting instead. A `repos` entry holding only `enabled: false` needs no `url`, so an
+entry that switches off a repository sous no longer provides (`sous-recipes`) stays valid and names
+nothing.
+
 ### Speed
 
 > "every "build config" step should be fast as fuck... with exceptions when something is missing."
@@ -865,6 +886,20 @@ previewed or dry-run before it is written.
 None.
 
 ## Changes
+
+### 2026-12-03: Two built-in repositories
+
+"The built-in entries" is new. `recipes.core` adds the repositories `sous` and `the-pantry`, in place
+of the one official repository `sous-recipes`, which is no longer built in; `sous` cannot be switched
+off, and an entry that only switches a repository off needs no `url`. Luke's rulings (2026-12-03):
+
+> "There will be no way to turn off the new, core, repo. But you can disable it via `{ "subscriptions": {
+> "core": { "enabled": false } } }`. Nothing else will "automatically" disable the core recipe
+> subscription(s)."
+>
+>   -- **Luke Chavers** in an agent session (2026-12-03)
+
+The built-in entries naming no `provider` is the agent's choice; not yet reviewed by Luke.
 
 ### 2026-12-03: The project's own recipes
 

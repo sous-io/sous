@@ -17,6 +17,12 @@ holds: a plugin, including one a recipe ships, may change the config. See
 is now also a sous project with a `.sous/` directory, because `sous repo init` runs `sous init`. The
 `sous repo` commands still find the repository by its manifest rather than by config discovery.
 
+!> **Superseded in part by [ADR 0045](0045-core-in-sous-and-the-pantry.md) (2026-12-03):** `sous-recipes` is
+no longer the official repository. Two repositories are built in: `sous` (`sous-io/sous`), which publishes
+`core` itself, tags only, and cannot be switched off; and `the-pantry` (`sous-io/the-pantry`), the official
+recipe repository. No pipeline pushes `core` into another repository, and no deploy key exists. ADR 0045
+lists each superseded line.
+
 This is the permanent decision record for the initial version of the repositories system. It
 records what was decided and why; the living answer to "how does it work right now?" is the
 [Repositories](repositories.md) documentation, and the process record, including the

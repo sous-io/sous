@@ -6,6 +6,9 @@
 longer writes `CLAUDE.md` or `AGENTS.md`. `sous repo init` runs `sous init` after the scaffold, so a recipe
 repository is a sous project whose `CLAUDE.md` and `AGENTS.md` are compiled build output.
 
+!> **Superseded in part by [ADR 0045](0045-core-in-sous-and-the-pantry.md) (2026-12-03):** `the-pantry`
+replaces `sous-recipes` as the official recipe repository, and so as the model a scaffold follows.
+
 This record amends [ADR 0001](0001-repositories.md) in one place: what `sous repo init` scaffolds.
 Everything else it says about the command still holds. The living answer is
 [Create a repository](../repositories-authoring.md#create-a-repository).
