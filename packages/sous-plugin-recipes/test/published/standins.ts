@@ -1,14 +1,28 @@
 /**
  * Stand-ins for the owners the published-data code works through: a ref parser for the forms the
  * tests write (the same forms sous-plugin-authoring's stand-ins parse), the ref format, and the
- * repository hosts a test names. The index parser is the real one.
+ * repository hosts a test names. The formats and the git runner are the real ones.
  */
 
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { BufferedReporter, ConfigError, type EntityReader } from "@sous-io/sous-plugin-api";
-import { indexFileFormat } from "@sous-io/sous-plugin-formats";
+import {
+    createManifests,
+    createRecipeManifestFormat,
+    indexFileFormat,
+    locateRepoManifest,
+    publishedDataOf,
+    REPO_MANIFEST_DIRECTORIES,
+    repoManifestFormat,
+} from "@sous-io/sous-plugin-formats";
+import { createGitRunner } from "@sous-io/sous-plugin-git";
+import { createProcesses } from "@sous-io/sous-plugin-host";
 import type { NamedRef, NamespaceRef, RecipeRef, RefLocation, RefsFormat, RefsResolver, RepoRef, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type { PublishedTools } from "../../src/part-b/published/tools.js";
 import type { RepositoryHostEntity } from "../../src/types.js";
+import { tempDir } from "../part-b/helpers.js";
 
 /** A location for a locator, as sous-plugin-refs would give it. */
 export function locationFor(provider: string, host: string, repoPath: string): RefLocation {
@@ -220,7 +234,66 @@ export function testTools(options: TestToolsOptions = {}): PublishedTools {
         format: refsFormat,
         declarations: undefined,
         indexFile: indexFileFormat,
+        manifests: createManifests(),
+        repoLocation: {
+            directories: REPO_MANIFEST_DIRECTORIES,
+            find: (root, isFile) => locateRepoManifest(root, isFile),
+            publishedData: (manifest, location, exists) => publishedDataOf(manifest, location, exists),
+        },
+        repoManifest: repoManifestFormat,
+        recipeManifest: createRecipeManifestFormat(),
+        git: createGitRunner({ processes: createProcesses({ env: process.env }), env: process.env }),
         entities,
         hostContext: () => ({ reporter }) as never,
     };
+}
+
+// --- A repository on disk ---------------------------------------------------------------------------
+
+/** The environment every git command of a test runs with: no user or system config, a fixed author. */
+const GIT_ENV = {
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "Sous Test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "Sous Test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+};
+
+/** Runs git in a directory, throwing on failure. */
+export function runGit(cwd: string, ...args: string[]): string {
+    const result = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+
+    if (result.status !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+    }
+
+    return result.stdout.trim();
+}
+
+/** Writes files under a directory, creating their folders; keys are paths with forward slashes. */
+export function writeFiles(root: string, files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) {
+        const target = path.join(root, ...file.split("/"));
+
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, text);
+    }
+}
+
+/** Makes a git repository in a new temporary directory, on the branch `main`. */
+export function makeGitRepo(): string {
+    const root = tempDir("sous-published-");
+
+    runGit(root, "init", "-q", "-b", "main");
+
+    return root;
+}
+
+/** Commits everything in a repository, returning the commit's hash. */
+export function commitAll(root: string, message: string): string {
+    runGit(root, "add", "-A");
+    runGit(root, "commit", "-q", "-m", message);
+
+    return runGit(root, "rev-parse", "HEAD");
 }

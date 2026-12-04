@@ -27,6 +27,7 @@ import type {
     Lockfile,
     RecipeManifest,
     RepoManifest,
+    RepoManifestLocation,
     StoreEntry,
     VariableDefinition,
 } from "@sous-io/sous-plugin-formats/types";
@@ -1042,13 +1043,16 @@ export interface PublishedProblem {
 /** A recipe manifest that names its namespace and its version, as publishing needs. */
 export type PublishableRecipeManifest = RecipeManifest & { namespace: string; version: string };
 
-/** One recipe of a repository, as describing what it publishes needs it. */
+/**
+ * One recipe of a repository, as describing what it publishes needs it. Its manifest names its
+ * namespace; a version it leaves out counts as none when a sibling's range is worked out.
+ */
 export interface PublishedRecipe {
     /** `namespace/name`. */
     readonly key: string;
     /** The folder, relative to the repository root, as the repository manifest lists it. */
     readonly path: string;
-    readonly manifest: PublishableRecipeManifest;
+    readonly manifest: RecipeManifest & { namespace: string };
 }
 
 /** A repository, as describing what it publishes needs it. */
@@ -1058,6 +1062,76 @@ export interface PublishedRepo {
     readonly manifest: RepoManifest;
     /** Every recipe it lists, in order. */
     readonly recipes: readonly PublishedRecipe[];
+}
+
+/**
+ * Reads the files of one repository tree: a working tree on disk, or a commit in the git object
+ * store, read with no checkout. Paths are relative to the repository root, with forward slashes.
+ */
+export interface TreeReader {
+    /** The repository root on disk, absolute: the working tree, or the repository the objects are read from. */
+    readonly root: string;
+    /** What is read, for messages: the root, or the root and the ref. */
+    readonly label: string;
+    /** The name a file is given in messages and parse errors: its absolute path, or `<ref>:<path>`. */
+    nameOf(relativePath: string): string;
+    /** Whether a path is a file of the tree. */
+    isFile(relativePath: string): boolean;
+    /** Whether a path is a directory of the tree; `""` is the root. */
+    isDirectory(relativePath: string): boolean;
+    /** A file's text, or `undefined` when the tree has no such file. */
+    readText(relativePath: string): Promise<string | undefined>;
+    /** Several files' texts at once, keyed by path; a path the tree lacks is left out. */
+    readTexts(relativePaths: readonly string[]): Promise<Map<string, string>>;
+    /** Every file below a directory (default the root), sorted; a working tree's `.git` is left out. */
+    listFiles(relativeDir?: string): string[];
+}
+
+/**
+ * Turns the entries of a repository manifest's `recipes` list into recipe folders, relative to the
+ * root, with a problem for each entry it cannot turn into any.
+ */
+export type RecipePathExpander = (
+    entries: readonly string[],
+    context: {
+        readonly reader: TreeReader;
+        /** The repository manifest's file name, as messages name it. */
+        readonly manifestName: string;
+    },
+) => { paths: string[]; problems: PublishedProblem[] };
+
+/** What `readSnapshot` may be told. */
+export interface ReadSnapshotOptions {
+    /**
+     * How `recipes` entries become folders. The default takes each entry as a folder and reports a
+     * glob pattern as an error.
+     */
+    readonly expand?: RecipePathExpander;
+}
+
+/** One recipe read from a repository tree. */
+export interface SnapshotRecipe extends PublishedRecipe {
+    /** The folder, absolute (under the reader's root; at a commit, not on disk). */
+    readonly dir: string;
+    /** The recipe manifest, absolute (as `dir`). */
+    readonly manifestPath: string;
+    /** The manifest exactly as it was parsed, `x-` keys included. */
+    readonly raw: unknown;
+}
+
+/** A repository as one tree holds it: its manifest and every recipe the manifest lists. */
+export interface RepoSnapshot extends PublishedRepo {
+    /** The repository root, absolute. */
+    readonly rootDir: string;
+    /** Where the repository manifest is: at the root, or in `.sous/`. */
+    readonly location: RepoManifestLocation;
+    /** The repository manifest, absolute. */
+    readonly manifestPath: string;
+    readonly manifest: RepoManifest;
+    /** Every recipe that could be read and names its namespace, in the order the manifest lists them. */
+    readonly recipes: SnapshotRecipe[];
+    /** Every entry that could not be read, as an error. */
+    readonly problems: PublishedProblem[];
 }
 
 /** What one dependency written several ways settled on, at release. */
@@ -1141,6 +1215,20 @@ export interface RecipesPublished {
     declaredDependencies(repo: PublishedRepo, recipe: PublishedRecipe, settled?: Map<string, SettledDependency>): DeclaredDependencies;
     /** What a version of a recipe records beyond its hash, tag and date; recorded even when empty. */
     describeVersion(repo: PublishedRepo, recipe: PublishedRecipe, options?: DescribeVersionOptions): VersionDescription;
+    /** Reads the working tree at `root`. */
+    workingTree(root: string): TreeReader;
+    /**
+     * Reads the tree of a commit (a tag, a branch, a hash) in the repository at `root` from the git
+     * object store, with no checkout.
+     */
+    treeAt(root: string, ref: string): Promise<TreeReader>;
+    /**
+     * Reads a repository from a tree: finds its manifest (at the root, then in `.sous/`), reads it,
+     * and reads the manifest of every recipe it lists.
+     *
+     * @throws ConfigError when the tree holds no repository manifest, or it cannot be read.
+     */
+    readSnapshot(reader: TreeReader, options?: ReadSnapshotOptions): Promise<RepoSnapshot>;
     /** The keys of the recipes in the same repository a recipe depends on, a location left out. */
     siblingKeys(repo: PublishedRepo, key: string): string[];
     /** The replacements a repository manifest names for one retired recipe, each settled to one recipe. */

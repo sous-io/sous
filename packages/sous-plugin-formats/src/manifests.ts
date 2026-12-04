@@ -32,7 +32,7 @@ import {
 import { parseRecipeManifest, type DependencyRefChecker } from "./formats/recipe-manifest.js";
 import { parseRepoManifest } from "./formats/repo-manifest.js";
 import { parseNamespaceManifest } from "./formats/namespace-manifest.js";
-import { findManifest } from "./find-manifest.js";
+import { findManifest, isFileOnDisk, type FileProbe } from "./find-manifest.js";
 import { locateRepoManifest } from "./repo-location.js";
 import type {
   FormatsManifests,
@@ -43,7 +43,7 @@ import type {
   RepoManifest,
 } from "./types.js";
 
-export { findManifest } from "./find-manifest.js";
+export { findManifest, isFileOnDisk, type FileProbe } from "./find-manifest.js";
 
 /** Reads a file as UTF-8, raising a ConfigError naming it when that fails. */
 function readFileText(filePath: string, label: string): string {
@@ -165,27 +165,30 @@ export function loadJsonFile(filePath: string, label: string): unknown {
  * (`locateRepoManifest`).
  *
  * @param repoRoot - The repository's root directory.
+ * @param isFile - Whether a path is a file; the filesystem unless another tree is read.
  */
-export function findRepoManifest(repoRoot: string): string | undefined {
-  return locateRepoManifest(repoRoot)?.path;
+export function findRepoManifest(repoRoot: string, isFile: FileProbe = isFileOnDisk): string | undefined {
+  return locateRepoManifest(repoRoot, isFile)?.path;
 }
 
 /**
  * Finds the namespace manifest in a directory.
  *
  * @param directory - The directory to look in.
+ * @param isFile - Whether a path is a file; the filesystem unless another tree is read.
  */
-export function findNamespaceManifest(directory: string): string | undefined {
-  return findManifest(directory, NAMESPACE_MANIFEST_BASENAME, "namespace manifest");
+export function findNamespaceManifest(directory: string, isFile: FileProbe = isFileOnDisk): string | undefined {
+  return findManifest(directory, NAMESPACE_MANIFEST_BASENAME, "namespace manifest", isFile);
 }
 
 /**
  * Finds the recipe manifest in a recipe folder.
  *
  * @param recipeDir - The recipe's directory.
+ * @param isFile - Whether a path is a file; the filesystem unless another tree is read.
  */
-export function findRecipeManifest(recipeDir: string): string | undefined {
-  return findManifest(recipeDir, RECIPE_MANIFEST_BASENAME, "recipe manifest");
+export function findRecipeManifest(recipeDir: string, isFile: FileProbe = isFileOnDisk): string | undefined {
+  return findManifest(recipeDir, RECIPE_MANIFEST_BASENAME, "recipe manifest", isFile);
 }
 
 /**
@@ -244,10 +247,10 @@ export interface ManifestsDeps {
 export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
   const label = (kind: ManifestKind) => `${kind} manifest`;
 
-  const find = (directory: string, kind: ManifestKind) => {
-    if (kind === "repo") return findRepoManifest(directory);
-    if (kind === "namespace") return findNamespaceManifest(directory);
-    return findRecipeManifest(directory);
+  const find = (directory: string, kind: ManifestKind, isFile: FileProbe = isFileOnDisk) => {
+    if (kind === "repo") return findRepoManifest(directory, isFile);
+    if (kind === "namespace") return findNamespaceManifest(directory, isFile);
+    return findRecipeManifest(directory, isFile);
   };
 
   async function read<T>(

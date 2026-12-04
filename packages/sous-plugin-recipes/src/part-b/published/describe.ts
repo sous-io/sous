@@ -132,7 +132,11 @@ export function siblingState(validation: PublishedRepo, publishing?: Readonly<Re
     const settled = new Map<string, string>();
 
     for (const recipe of validation.recipes) {
-        settled.set(recipe.key, publishing?.[recipe.key] ?? recipe.manifest.version);
+        const version = publishing?.[recipe.key] ?? recipe.manifest.version;
+
+        if (version !== undefined) {
+            settled.set(recipe.key, version);
+        }
     }
 
     return { settled };

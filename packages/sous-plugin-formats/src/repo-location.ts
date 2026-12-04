@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { INDEX_FILENAME, REPO_MANIFEST_BASENAME, SOUS_DIRNAME } from "./formats/common.js";
 import { INDEX_EMBEDDED, INDEX_TAGS } from "./formats/repo-manifest.js";
-import { findManifest } from "./find-manifest.js";
+import { findManifest, isFileOnDisk, type FileProbe } from "./find-manifest.js";
 import type { PublishedDataLocation, RepoManifest, RepoManifestLocation } from "./types.js";
 
 /**
@@ -32,14 +32,15 @@ export const REPO_MANIFEST_DIRECTORIES: readonly string[] = [".", SOUS_DIRNAME];
  * ```
  *
  * @param root - The repository root.
+ * @param isFile - Whether a path is a file; the filesystem unless another tree (a git commit) is read.
  * @throws ConfigError when one directory holds two manifests (`sous.repo.yaml` and `sous.repo.json`).
  */
-export function locateRepoManifest(root: string): RepoManifestLocation | undefined {
+export function locateRepoManifest(root: string, isFile: FileProbe = isFileOnDisk): RepoManifestLocation | undefined {
   const resolvedRoot = path.resolve(root);
 
   for (const relative of REPO_MANIFEST_DIRECTORIES) {
     const directory = path.join(resolvedRoot, relative);
-    const found = findManifest(directory, REPO_MANIFEST_BASENAME, "repo manifest");
+    const found = findManifest(directory, REPO_MANIFEST_BASENAME, "repo manifest", isFile);
 
     if (found !== undefined) {
       return { path: found, directory, root: resolvedRoot };

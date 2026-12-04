@@ -21,12 +21,12 @@ import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
 import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
-import type { DeclaredDependencies, DeclaredDependency, SettledDependency, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
+import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SnapshotRecipe, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
 import { describeError } from "../shared/problems.js";
-import { INDEX_FILE, toPosix, validateRepo, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
+import { INDEX_FILE, toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import { tagFor } from "@sous-io/sous-plugin-formats";
 import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import { groupTagsByKey, listRecipeTags } from "./tags.js";
@@ -550,60 +550,59 @@ async function rebuildTaggedVersion(
     settled?: Map<string, SettledDependency>,
     section: "recipes" | "retired" = "recipes",
 ): Promise<RebuiltVersion> {
-    return git.withTree(tag.tag, ".", async (treeDir) => {
-        let snapshot: RepoValidation | undefined;
-        let tagged: ValidatedRecipe | undefined;
-        let reason = `The repository manifest at that tag does not list '${key}'.`;
+    let snapshot: RepoSnapshot | undefined;
+    let tagged: SnapshotRecipe | undefined;
+    let reason = `The repository manifest at that tag does not list '${key}'.`;
 
-        try {
-            snapshot = await validateRepo(tools, treeDir);
-            tagged = snapshot.recipes.find((entry) => entry.key === key);
-        } catch (error) {
-            reason = describeError(error);
-        }
+    // The manifests are read from the git object store; only the recipe's own folder is checked out, to hash it.
+    try {
+        snapshot = await tools.published.readSnapshot(await tools.published.treeAt(git.rootDir, tag.tag));
+        tagged = snapshot.recipes.find((entry) => entry.key === key);
+    } catch (error) {
+        reason = describeError(error);
+    }
 
-        const where = `${INDEX_FILE} ${section}['${key}'].versions['${tag.version}']`;
-        const recipePath = knownPath ?? tagged?.path;
+    const where = `${INDEX_FILE} ${section}['${key}'].versions['${tag.version}']`;
+    const recipePath = knownPath ?? tagged?.path;
 
-        if (recipePath === undefined) {
-            return {
-                description: {},
-                problems: [
-                    {
-                        level: "warning",
-                        recipe: key,
-                        where,
-                        message: `version ${tag.version} is left out of the index, because sous could not find the recipe's folder at the tag '${tag.tag}'.\n  ${reason}`,
-                    },
-                ],
-            };
-        }
-
-        const hash = await tools.hash.hashDirectory(path.join(treeDir, ...recipePath.split("/")));
-        const summary = tagged?.manifest.description === undefined ? {} : { summary: tagged.manifest.description };
-
-        if (snapshot !== undefined && tagged !== undefined) {
-            const description = tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) });
-
-            return { hash, path: recipePath, ...summary, description, problems: [] };
-        }
-
+    if (recipePath === undefined) {
         return {
-            hash,
-            path: recipePath,
             description: {},
             problems: [
                 {
                     level: "warning",
                     recipe: key,
                     where,
-                    message:
-                        `version ${tag.version} was rebuilt from the tag '${tag.tag}' without its dependencies, because sous ` +
-                        `could not read the recipe at that tag.\n  ${reason}`,
+                    message: `version ${tag.version} is left out of the index, because sous could not find the recipe's folder at the tag '${tag.tag}'.\n  ${reason}`,
                 },
             ],
         };
-    });
+    }
+
+    const hash = await git.withTree(tag.tag, recipePath, (dir) => tools.hash.hashDirectory(dir));
+    const summary = tagged?.manifest.description === undefined ? {} : { summary: tagged.manifest.description };
+
+    if (snapshot !== undefined && tagged !== undefined) {
+        const description = tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) });
+
+        return { hash, path: recipePath, ...summary, description, problems: [] };
+    }
+
+    return {
+        hash,
+        path: recipePath,
+        description: {},
+        problems: [
+            {
+                level: "warning",
+                recipe: key,
+                where,
+                message:
+                    `version ${tag.version} was rebuilt from the tag '${tag.tag}' without its dependencies, because sous ` +
+                    `could not read the recipe at that tag.\n  ${reason}`,
+            },
+        ],
+    };
 }
 
 async function releasedAtOf(git: RepoGit, tag: string): Promise<{ releasedAt?: string }> {

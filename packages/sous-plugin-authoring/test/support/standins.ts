@@ -28,6 +28,7 @@ import type {
     FormatParser,
     FormatsManifests,
     FormatsRecipeHash,
+    FormatsRepoLocation,
     IndexFile,
     RecipeManifest,
     RepoManifest,
@@ -260,10 +261,10 @@ export const indexFileParser: WritableFormatParser<IndexFile> = {
 };
 
 export const manifests: FormatsManifests = {
-    find(directory, kind) {
+    find(directory, kind, isFile = (file) => fs.existsSync(file) && fs.statSync(file).isFile()) {
         const base = kind === "repo" ? "sous.repo" : kind === "namespace" ? "sous.namespace" : "sous.recipe";
 
-        return EXTENSIONS.map((extension) => path.join(directory, `${base}${extension}`)).find((file) => fs.existsSync(file));
+        return EXTENSIONS.map((extension) => path.join(directory, `${base}${extension}`)).find((file) => isFile(file));
     },
     async readRecipe(directory) {
         const file = this.find(directory, "recipe");
@@ -302,6 +303,17 @@ export const manifests: FormatsManifests = {
     async readFile(file) {
         return parseText(fs.readFileSync(file, "utf8"), file);
     },
+};
+
+/** Where a repository manifest is: at the root only, as the stand-in `manifests.find` looks. */
+export const repoLocation: FormatsRepoLocation = {
+    directories: ["."],
+    find(root, isFile) {
+        const found = manifests.find(root, "repo", isFile);
+
+        return found === undefined ? undefined : { path: found, directory: path.dirname(found), root: path.resolve(root) };
+    },
+    publishedData: () => ({ kind: "none" }),
 };
 
 /** The recipe hash: every file's path, length and bytes, in bytewise order; links and `.git` skipped. */
@@ -657,9 +669,10 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const reporter = options.reporter ?? new BufferedReporter();
     const hostContext = (() => ({ reporter })) as AuthoringTools["hostContext"];
     const refs = refsResolver(options.known);
+    const git = options.git ?? realGit();
 
     return {
-        git: options.git ?? realGit(),
+        git,
         manifests,
         recipeManifest: recipeManifestParser,
         repoManifest: repoManifestParser,
@@ -670,7 +683,19 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         locations: refsLocations(() => hosts),
         declarations: undefined,
         names: variableNames,
-        published: new PublishedData({ refs, format: refsFormat, declarations: undefined, indexFile: indexFileParser, entities, hostContext }),
+        published: new PublishedData({
+            refs,
+            format: refsFormat,
+            declarations: undefined,
+            indexFile: indexFileParser,
+            manifests,
+            repoLocation,
+            repoManifest: repoManifestParser,
+            recipeManifest: recipeManifestParser,
+            git,
+            entities,
+            hostContext,
+        }),
         entities,
         env: {},
         reporter,

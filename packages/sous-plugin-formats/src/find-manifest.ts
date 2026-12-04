@@ -8,8 +8,11 @@ import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { MANIFEST_EXTENSIONS } from "./formats/common.js";
 
+/** Whether a path is a file. Defaults to the filesystem; a caller reading another tree (a git commit) hands in its own. */
+export type FileProbe = (file: string) => boolean;
+
 /** True when the path exists and is a regular file. */
-function isFile(candidate: string): boolean {
+export function isFileOnDisk(candidate: string): boolean {
   try {
     return fs.statSync(candidate).isFile();
   } catch {
@@ -29,11 +32,13 @@ function isFile(candidate: string): boolean {
  * @param directory - The directory to look in.
  * @param baseName - The manifest base name, without an extension.
  * @param label - Plain-language name of the manifest, used in error messages.
+ * @param isFile - Whether a path is a file; the filesystem unless another tree is read.
  */
 export function findManifest(
   directory: string,
   baseName: string,
-  label: string
+  label: string,
+  isFile: FileProbe = isFileOnDisk
 ): string | undefined {
   const found: string[] = [];
   for (const extension of MANIFEST_EXTENSIONS) {

@@ -13,19 +13,36 @@ import type {
     PublishedProblem,
     PublishedRecipe,
     PublishedRepo,
+    ReadSnapshotOptions,
     RecipesPublished,
+    RepoSnapshot,
     SettledDependency,
     SettleReplacementsInput,
     SettleResult,
+    TreeReader,
     VersionDescription,
 } from "../../types.js";
 import { declaredDependencies, describeVersion, settleReplacements, siblingKeysOf, siblingState } from "./describe.js";
 import { needsSettling, readIndexThroughHost, settleDependencyLocations } from "./settle.js";
+import { readRepoSnapshot } from "./snapshot.js";
 import type { PublishedTools } from "./tools.js";
+import { gitTreeReader, workingTreeReader } from "./tree-reader.js";
 
 /** The `recipes.published` service, over the owners it works through. */
 export class PublishedData implements RecipesPublished {
     constructor(private readonly tools: PublishedTools) {}
+
+    workingTree(root: string): TreeReader {
+        return workingTreeReader(root);
+    }
+
+    treeAt(root: string, ref: string): Promise<TreeReader> {
+        return gitTreeReader(this.tools.git, root, ref);
+    }
+
+    readSnapshot(reader: TreeReader, options?: ReadSnapshotOptions): Promise<RepoSnapshot> {
+        return readRepoSnapshot(this.tools, reader, options);
+    }
 
     declaredDependencies(repo: PublishedRepo, recipe: PublishedRecipe, settled?: Map<string, SettledDependency>): DeclaredDependencies {
         return declaredDependencies(this.tools, recipe, repo, settled);
