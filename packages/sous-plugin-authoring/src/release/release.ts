@@ -28,7 +28,7 @@ import { findRepoRoot, INDEX_FILE, toPosix, validateRepo, type RepoValidation } 
 import { bumpRecipeVersion } from "./bump.js";
 import { buildIndex, describeIndexDrift, indexFilePath, readIndexFile } from "./index-builder.js";
 import { buildReleasePlan, describeScope, releaseScope, scopeProblems, type PlannedRelease, type ReleasePlan } from "./plan.js";
-import { settleDependencyLocations, type SettledDependency } from "./settle.js";
+import type { SettledDependency } from "@sous-io/sous-plugin-recipes/types";
 import { checkSubmissions } from "./submissions.js";
 
 /** Where `repo.release` runs: the chain's working directory (`ctx.cwd`), or a test's. */
@@ -96,7 +96,7 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
     reporter.detail(`Read ${describeCount(validation.recipes.length, "recipe")}.`);
 
     // Settled before anything is planned or written, so an unreachable repository changes nothing.
-    const settling = await settleDependencyLocations(tools, validation);
+    const settling = await tools.published.settle(validation, (location) => tools.published.readIndex(location, tools.reporter));
 
     reportProblems(tools, settling.problems);
     stopOnErrors(settling.problems);

@@ -25,6 +25,7 @@ import {
     refsPicker,
     refsResolver,
     repoManifestParser,
+    testTools,
     variableNames,
 } from "./support/standins.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -102,7 +103,7 @@ function engineWith(extra: PluginDefinition[] = [], reporter = new BufferedRepor
             "refs.picker": refsPicker,
         }),
         standIn("@sous-io/sous-plugin-variables", { "variables.names": variableNames }),
-        standIn("@sous-io/sous-plugin-recipes", {}, [["repository-host", host]]),
+        standIn("@sous-io/sous-plugin-recipes", { "recipes.published": testTools({ hosts: [host] }).published }, [["repository-host", host]]),
         standIn("@sous-io/sous-plugin-config-files", { "config-files.loader": { findMain: () => undefined } }),
         initStandIn,
         authoringPlugin,

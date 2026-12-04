@@ -15,6 +15,7 @@ import gitPlugin from "@sous-io/sous-plugin-git";
 import hostPlugin from "@sous-io/sous-plugin-host";
 import refsPlugin from "@sous-io/sous-plugin-refs";
 import variablesPlugin from "@sous-io/sous-plugin-variables";
+import { PublishedData, publishedToolsFrom } from "@sous-io/sous-plugin-recipes";
 import { authoringPlugin } from "../src/index.js";
 import { commitAll, git, initRepo, makeTmpDir, writeFile, type TmpDir } from "./support/git-repo.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -32,7 +33,10 @@ afterEach(() => {
     tmp.cleanup();
 });
 
-/** sous-plugin-recipes, stood in: it only defines the `repository-host` kind here. */
+/**
+ * sous-plugin-recipes, stood in: it defines the `repository-host` kind, and provides its real
+ * `recipes.published` service.
+ */
 const recipesStandIn = definePlugin({
     name: "@sous-io/sous-plugin-recipes",
     version: packageJson.version,
@@ -40,6 +44,10 @@ const recipesStandIn = definePlugin({
         if (!sous.entities.kinds().includes("repository-host")) {
             sous.entities.define("repository-host", { "~standard": { version: 1, vendor: "test", validate: (value: unknown) => ({ value }) } });
         }
+
+        sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => ({ ...ctx, reporter: reporter ?? sous.reporter }))), {
+            lifetime: "config",
+        });
     },
 });
 

@@ -36,6 +36,7 @@ import type {
 } from "@sous-io/sous-plugin-formats/types";
 import { stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
+import { PublishedData } from "@sous-io/sous-plugin-recipes";
 import type { RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
 import type {
     NamedRef,
@@ -654,6 +655,8 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         kinds: () => ["repository-host"],
     };
     const reporter = options.reporter ?? new BufferedReporter();
+    const hostContext = (() => ({ reporter })) as AuthoringTools["hostContext"];
+    const refs = refsResolver(options.known);
 
     return {
         git: options.git ?? realGit(),
@@ -662,11 +665,12 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         repoManifest: repoManifestParser,
         indexFile: indexFileParser,
         hash: recipeHash,
-        refs: refsResolver(options.known),
+        refs,
         format: refsFormat,
         locations: refsLocations(() => hosts),
         declarations: undefined,
         names: variableNames,
+        published: new PublishedData({ refs, format: refsFormat, declarations: undefined, indexFile: indexFileParser, entities, hostContext }),
         entities,
         env: {},
         reporter,
@@ -674,7 +678,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         results: [],
         commandVariables: (extra = {}) => new IntentOutput({ title: "Command Variables", result: new VariableSet(extra), style: ReportEntryStyle.CommandVariables }),
         sousVersion: options.sousVersion ?? "1.0.0-test",
-        hostContext: () => ({ reporter }) as never,
+        hostContext,
         links: () => options.links,
         picker: () => refsPicker,
         cloneDirectories: () => options.cloneDirectories ?? [],

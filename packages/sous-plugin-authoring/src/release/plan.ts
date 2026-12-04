@@ -15,7 +15,6 @@ import semver from "semver";
 import type { ReleaseBump, ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
-import { isNamedRef, keyOf, locationOf, namespaceNameOf, readingsOf } from "../shared/refs.js";
 import { toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import { nextVersion } from "./bump.js";
 import { tagOfKey } from "@sous-io/sous-plugin-formats";
@@ -263,7 +262,7 @@ export function orderByDependencies(tools: AuthoringTools, releases: readonly Pl
 
         visiting.add(key);
 
-        for (const sibling of siblingKeysOf(tools, validation, key)) {
+        for (const sibling of tools.published.siblingKeys(validation, key)) {
             place(sibling);
         }
 
@@ -280,44 +279,6 @@ export function orderByDependencies(tools: AuthoringTools, releases: readonly Pl
 }
 
 /**
- * The keys of the recipes in this repository a recipe depends on. A dependency written with a
- * location lives somewhere else and has nothing to do with the order tags are cut in here.
- */
-export function siblingKeysOf(tools: AuthoringTools, validation: RepoValidation, key: string): string[] {
-    const recipe = validation.recipes.find((entry) => entry.key === key);
-
-    if (recipe === undefined) {
-        return [];
-    }
-
-    const keys: string[] = [];
-
-    for (const written of [...(recipe.manifest.depends ?? []), ...(recipe.manifest.subscribes ?? [])]) {
-        const parsed = readingsOf(tools, written)?.[0];
-
-        if (parsed === undefined || !isNamedRef(parsed) || locationOf(tools, parsed) !== undefined) {
-            continue;
-        }
-
-        if (parsed.kind === "recipe") {
-            keys.push(keyOf(tools, parsed));
-            continue;
-        }
-
-        // A whole-namespace dependency means every recipe in it.
-        const namespace = namespaceNameOf(tools, parsed);
-
-        for (const entry of validation.recipes) {
-            if (entry.manifest.namespace === namespace && entry.key !== key) {
-                keys.push(entry.key);
-            }
-        }
-    }
-
-    return [...new Set(keys)];
-}
-
-/**
  * The sibling rule: everything a released recipe depends on here must exist once this run's tags
  * count. A sibling never tagged is an error; one tagged and changed since, outside the scope, is a
  * warning, since the release then depends on its last tag.
@@ -328,7 +289,7 @@ function checkSiblings(tools: AuthoringTools, validation: RepoValidation, releas
     const byKey = new Map(states.map((state) => [state.key, state]));
 
     for (const release of releases) {
-        for (const siblingKey of siblingKeysOf(tools, validation, release.key)) {
+        for (const siblingKey of tools.published.siblingKeys(validation, release.key)) {
             if (releasing.has(siblingKey)) {
                 continue;
             }

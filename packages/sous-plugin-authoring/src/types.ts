@@ -14,6 +14,7 @@ import type {
     CheckoutFlags,
     ProposalStatus,
     ProposalSummary,
+    PublishedProblem,
     RepoLinkResult,
     RepoUnlinkResult,
 } from "@sous-io/sous-plugin-recipes/types";
@@ -21,16 +22,8 @@ import type {
 /** How a version is bumped. */
 export type ReleaseBump = "patch" | "minor" | "major" | "prerelease";
 
-/** One problem validation found. */
-export interface ReleaseProblem {
-    readonly level: "error" | "warning";
-    /** Where it was found: a repository-relative file, with a field path when there is one, or a flag. */
-    readonly where: string;
-    /** The recipe, `namespace/recipe`, or `undefined` for the repository. */
-    readonly recipe?: string;
-    readonly file?: string;
-    readonly message: string;
-}
+/** One problem validation found: the published-data owner's problem, under authoring's name. */
+export type ReleaseProblem = PublishedProblem;
 
 /** What a release does to one recipe. */
 export interface ReleasePlanEntry {

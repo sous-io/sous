@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { possibleContentKinds } from "@sous-io/sous-plugin-formats";
-import type {} from "@sous-io/sous-plugin-recipes/types";
+import type { PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
 import type { RecipeManifest, RepoManifest } from "@sous-io/sous-plugin-formats/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
@@ -31,9 +31,9 @@ export const MANIFEST_EXTENSIONS = [".yaml", ".yml", ".json", ".jsonc"] as const
 
 /**
  * A recipe manifest a release can publish: it names its namespace and its version. The manifest
- * format leaves both optional; a release requires them.
+ * format leaves both optional; a release requires them. Owned by sous-plugin-recipes.
  */
-export type PublishableRecipeManifest = RecipeManifest & { namespace: string; version: string };
+export type { PublishableRecipeManifest };
 
 /** A repository manifest a release can work from: it names the repository. */
 export type ReleasableRepoManifest = RepoManifest & { name: string };

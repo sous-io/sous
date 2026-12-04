@@ -26,6 +26,8 @@ import { explainMissing } from "./namespaces/explain-missing.js";
 import { ActiveNamespaceResolver } from "./namespaces/namespace-resolver.js";
 import { pluginsContributor, writeRecipeTypes } from "./plugins/recipe-plugins.js";
 import { ResolverService } from "./resolver/resolver-service.js";
+import { PublishedData } from "./published/published-data.js";
+import { publishedToolsFrom } from "./published/tools.js";
 import { PartBRuntime } from "./runtime.js";
 import { activeRecipeSchema, lockRebuildInputSchema, lockShowInputSchema, repoGcInputSchema, repoLinkInputSchema, repoUnlinkInputSchema } from "./schemas.js";
 
@@ -83,6 +85,9 @@ export async function registerPartB(sous: Sous): Promise<void> {
 function registerServices(sous: Sous, runtime: PartBRuntime): void {
     sous.services.add("recipes.lock", (_config, ctx) => new LockService(ctx, runtime), { lifetime: "config" });
     sous.services.add("recipes.resolver", (_config, ctx) => new ResolverService(ctx, runtime), { lifetime: "config" });
+    sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => runtime.hostContext(reporter ?? sous.reporter))), {
+        lifetime: "config",
+    });
 
     sous.services.add(
         "recipes.links",
