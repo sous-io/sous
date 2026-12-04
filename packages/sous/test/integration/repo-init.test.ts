@@ -21,7 +21,7 @@ describe("sous repo init over existing files", () => {
   let directory: string;
 
   function runSous(...args: string[]): RunResult {
-    const env = { ...process.env, SOUS_HOME: path.join(tmp.path, "sous-home") };
+    const env: NodeJS.ProcessEnv = { ...process.env, SOUS_HOME: path.join(tmp.path, "sous-home") };
     delete env.SOUS_CONFIG;
     delete env.SOUS_DIR;
     delete env.SOUS_CONFD;
