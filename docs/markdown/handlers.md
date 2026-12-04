@@ -96,7 +96,9 @@ export async function checkJiraSignIn(sous) {
 The rules for a recipe's handlers:
 
 - **Trust.** A handler is code, so it runs only from a repository the project trusts, as a recipe's
-  plugin does. Nothing inside a repository runs before it is trusted.
+  plugin does. Nothing inside a repository runs before it is trusted. A handler of one of the project's
+  own recipes (see [Your project's own recipes](project-recipes.md)) runs with no trust question, since
+  it is code in the project itself.
 - **One self-contained file each.** sous never runs `npm install` for a recipe, so a handler file cannot
   import packages. Bundle anything it needs into the file.
 - **Only subscribed recipes.** A recipe held only through `depends` is a library and contributes no

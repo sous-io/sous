@@ -147,7 +147,10 @@ A disabled entry is meant to stay in the config, so the opt-out is visible, and 
 Decided:
 
 1. A build compiles only the locked recipes reached from the subscriptions switched on on this
-   machine. Outputs of the others are pruned.
+   machine, and from the project's own recipes (S2, "The project's own recipes"). Outputs of the
+   others are pruned. A locked recipe with the same key as one of the project's own recipes is not
+   built either: it keeps its pin, and the build prints one line saying the project's own recipe is
+   used instead (no line when only `core` holds it).
 2. A switched-off subscription keeps its pins in the committed lockfile, so one developer switching
    a recipe off never removes it for the others.
 3. Variables declared only by recipes that are not built are neither asked by `sous vars ask` nor
@@ -189,6 +192,9 @@ sous skip a recipe by platform on its own.
 
 ## Changes
 
+- **2026-12-03:** decision 1 gains the project's own recipes: what they need from other repositories
+  is reached as a subscription's recipes are, and a locked recipe of the same key is replaced. From
+  gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").
 - **2026-11-20:** by the user's rulings on #230 (items 7, 8 and 10), #212 and #213: a refused token
   sends the next source's token and is warned about once; a remembered strategy or clone URL stays
   first for `store.strategyMemorySeconds` (seven days by default); GitLab reads revalidate through

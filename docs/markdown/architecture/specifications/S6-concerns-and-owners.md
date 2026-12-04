@@ -449,6 +449,8 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Resolving subscriptions to versions, and keeping only what is reachable | `recipes.resolver` | service, config |
 | The lockfile | `recipes.lock` | service, config; `lock.rebuild` intent |
 | Downloading what subscribed recipes need, during config building, cached | `recipes.fetch` | contributor |
+| The project's own recipes, read from its working tree on every build as active recipes of the reserved repository `project`; the project's `sous.repo.yaml` and `sous.namespace.yaml` files added to the config as `recipes.repository` and `recipes.namespaces` (law L8) | `recipes.project` | contributor, before `recipes.fetch` |
+| Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none; used for the project's own recipes and linked checkouts | `recipes.finder` | service, singleton |
 | The machine-wide recipe store | `recipes.store` | service, singleton |
 | Cached repository indexes, when to look upstream, reading an index upstream without caching it, and making sure a pinned recipe version is in the store | `recipes.index-cache` | service, singleton |
 | The core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
@@ -461,7 +463,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Index and lockfile lookups for refs | `ref-lookup` entities | entities |
 | Browsing namespaces and recipes | `catalog.list`, `catalog.show` | intents |
 | Planning an update of pinned versions | `recipe.update` | intent |
-| The config keys `repos`, `subscriptions`, `store` | `config-key` entities | entities |
+| The config keys `repos`, `subscriptions`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
 
 Removing a repository reports what it deletes from the compiler's state file (ruled 2026-10-29):
 
@@ -1054,6 +1056,11 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-03: The project's own recipes
+
+sous-plugin-recipes gains the contributor `recipes.project`, the service `recipes.finder`, and the
+config keys `projectRecipes`, `recipes.repository` and `recipes.namespaces`. From gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").
 
 ### 2026-12-03: The migrations plugin adds `--yes` and `--skip-failed-migrations`
 

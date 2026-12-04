@@ -73,6 +73,11 @@ prefer the on-disk copies.
   `recipes.skills.outputs`; with neither, the build skips the skills and says why.
   `recipes.memories.first` and `recipes.memories.exclude` (globs over `namespace/recipe`, or
   `/regex/` strings) order and filter the recipe memories.
+- `projectRecipes.paths` (`string[] = [".sous/recipes/*"]`, folders or globs relative to the
+  project root) says where the project's own recipes are; `[]` turns them off.
+  `projectRecipes.exclude` (`string[] = []`) leaves some out by namespace, `namespace/recipe` key,
+  glob or `/regex/`. The repository name `project` is reserved for them, so `repos.project` is an
+  error. See `{{ sousRootPath }}/docs/markdown/project-recipes.md`.
 - A target in `compilation.targets` wins over a plugin's or a recipe's target that would write
   the same file. A project that compiles its own memories file replaces the one the Claude Code
   plugin builds (`.claude/rules/SOUS-MEMORIES.md`, from `.sous/MEMORIES.tpl.md`; the config

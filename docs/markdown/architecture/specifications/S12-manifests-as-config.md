@@ -126,6 +126,36 @@ sous.config.contribute({
 });
 ```
 
+## The Project's Own Manifests: `recipes.project`
+
+The project's own recipes (S2, "The project's own recipes") are `active-recipe` entities like any
+other, so `recipes.manifests` adds their `contents` and `edits` as above, with `dir` their folder in the
+working tree. The contributor that finds them, `recipes.project`, adds the project's other declarations
+as values too:
+
+- the project's own `sous.repo.yaml`, when it has one, as `recipes.repository`:
+  `{ file, manifest }`;
+- every `sous.namespace.yaml` between one of its recipes and the project root, as
+  `recipes.namespaces`: a list of `{ file, dir, name?, description? }`.
+
+The catalog reads the namespace descriptions it shows for the project's own recipes from these keys,
+never from the files.
+
+```jsonc
+{
+    "recipes": {
+        "namespaces": [
+            {
+                "file": "/home/me/widget/.sous/recipes/tooling/sous.namespace.yaml",
+                "dir": "/home/me/widget/.sous/recipes/tooling",
+                "name": "tooling",
+                "description": "Helpers for the team's own tools."
+            }
+        ]
+    }
+}
+```
+
 ## Expressions in a Manifest
 
 Expressions (S5) may appear on any value of `contents` and `edits`: a whole group, a group's
@@ -243,4 +273,9 @@ and config expressions as the text `"false"`, which Liquid treats as true. The e
 
 ## Changes
 
-None yet.
+### 2026-12-03: The project's own manifests
+
+"The Project's Own Manifests" is new: the contributor `recipes.project` adds the project's own
+`sous.repo.yaml` as `recipes.repository` and its `sous.namespace.yaml` files as `recipes.namespaces`,
+and the project's own recipes' manifests go through `recipes.manifests` like any active recipe's. From
+gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").

@@ -26,7 +26,7 @@ const result = (await ctx.run("build", { dryRun: true })).toPlain();   // BuildR
 
 - `src/index.ts`: registers the intents, services and config keys.
 - `src/build.ts`, `src/prepare.ts`: the build and its preparation step.
-- `src/watch/`: watch mode.
+- `src/watch/`: watch mode. `src/watch/paths.ts` decides what is watched, the project's own recipe paths (`projectRecipes.paths`) among the files whose change rebuilds the config.
 - `src/pid.ts`, `src/runtime-context.ts`: the PID file and the runtime context file.
 
 ## Testing

@@ -780,6 +780,10 @@ contributor may set, a recipe included. Adding one is a change to this specifica
     >
     >   -- **Luke Chavers** in an agent session (2026-10-25)
 
+    The project's own recipes (S2, "The project's own recipes") are files in the project itself, so
+    their plugins load with no trust question. `mayRunCode` in sous-plugin-recipes decides this for
+    recipe plugins and handlers alike.
+
 4. Anything in a recipe that runs (plugins, helper scripts, hooks) is one self-contained bundle:
 
     > "Anything in a recipe must be a bundle because Sous will never manage a `npm install`; this
@@ -930,6 +934,12 @@ project loads no other plugin:
 None. (The name `sous-plugin-recipes` is an agent decision the user may overrule.)
 
 ## Changes
+
+### 2026-12-03: The project's own recipes may run code
+
+"Where plugins come from", rule 3, gains the project's own recipes: their plugins load with no
+trust question, through `mayRunCode` (sous-plugin-recipes), which handlers use too (S13). From
+gh-47 ("A project uses its own recipes from the paths its config names, `.sous/recipes/*` by default").
 
 ### 2026-12-03: Global arguments take aliases; commands take hidden aliases
 

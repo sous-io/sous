@@ -204,6 +204,11 @@ keeps a project from running what it has no use for and keeps unrelated recipes 
 everything in a trusted repository is already trusted. Nothing inside a repository runs, a sous
 plugin included, until the repository is trusted.
 
+The project's own recipes, under `.sous/recipes/` by default, are active whenever the project's
+recipe paths cover them, with no subscription and no trust question: they are files in the
+project's own repository. Sous lists them under the reserved repository name `project`. See
+[Your project's own recipes](project-recipes.md).
+
 A subscription can be switched off on one machine and left on for everyone else, for example from
 a `conf.d` file of your own. A switched-off subscription is not built: its outputs are pruned, its
 variables are not asked, and its pins stay in the committed lockfile. `sous subscription disable <ref>`
@@ -317,6 +322,7 @@ checks, so every build announces it loudly. See
 | `.sous/conf.d/500-repos.jsonc` | the repositories the project trusts | yes |
 | `.sous/conf.d/510-subscriptions.jsonc` | what the project subscribes to | yes |
 | `.sous/conf.d/520-var-mappings.jsonc` | environment variable mapping records | yes |
+| `.sous/recipes/` | the project's own recipes, by default (`projectRecipes.paths`) | yes |
 | `.sous/sous.links.json` | this project's linked working copies | no |
 | `.sous/repos/` | working copies cloned by `sous repo link` | no |
 | `~/.sous/cache/` | the machine-wide recipe store | not in a project at all |
@@ -379,6 +385,7 @@ listed it), the error names it:
 
 - [Quickstart](repositories-quickstart.md): an empty project to a compiled skill, in order
 - [Consuming recipes](repositories-consuming.md): adding, subscribing, building, removing
+- [Your project's own recipes](project-recipes.md): recipes kept in the project and used live
 - [Authoring a repository](repositories-authoring.md): writing recipes, releasing, contributing
 - [Recipe variables](repositories-variables.md): the resolution ladder and the question flow
 - [Providers](repositories-providers.md): `github`, `gitlab` and `local`, and what each one can do
