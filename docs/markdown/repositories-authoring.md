@@ -343,7 +343,7 @@ recommends:
     reason: >-
       /review flags untested changes much more precisely when the coverage skill is present. Skip it if your
       project has no test suite.
-  - ref: github://sous-io/sous-recipes/workflow/task-files@^1.2
+  - ref: github://sous-io/the-pantry/workflow/task-files@^1.2
     reason: Lets /review attach its findings to the current task file.
 ```
 

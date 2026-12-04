@@ -41,8 +41,8 @@ export function describeTarget(target: string): string {
  * subscribe with.
  *
  * ```ts
- * pendingLine({ target: "quality/coverage", recommendedBy: "quality/review", reason: "Finds untested changes.", ref: "sous-recipes:quality/coverage", identity: "..." });
- * // "'quality/coverage', recommended by 'quality/review': Finds untested changes. Subscribe with 'sous subscription add sous-recipes:quality/coverage'."
+ * pendingLine({ target: "quality/coverage", recommendedBy: "quality/review", reason: "Finds untested changes.", ref: "the-pantry:quality/coverage", identity: "..." });
+ * // "'quality/coverage', recommended by 'quality/review': Finds untested changes. Subscribe with 'sous subscription add the-pantry:quality/coverage'."
  * ```
  */
 export function pendingLine(recommendation: OutstandingRecommendation): string {

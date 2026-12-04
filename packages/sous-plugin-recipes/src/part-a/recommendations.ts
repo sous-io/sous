@@ -47,7 +47,7 @@ type Found = Omit<OutstandingRecommendation, "new">;
  * // quality/review (held, subscribed) recommends quality/coverage and quality/lint-rules;
  * // declinedRecommendations: ["quality/lint-rules"]
  * outstandingRecommendations(ctx, { lock });
- * // -> [{ target: "quality/coverage", ref: "sous-recipes:quality/coverage", recommendedBy: "quality/review", ... }]
+ * // -> [{ target: "quality/coverage", ref: "the-pantry:quality/coverage", recommendedBy: "quality/review", ... }]
  * ```
  */
 export function outstandingRecommendations(ctx: Context, options: OutstandingOptions): OutstandingRecommendation[] {
