@@ -100,7 +100,12 @@ describe("a project's own recipes", () => {
     // recipe from the fixture repository. tooling/linting replaces the subscribed one.
     projectRecipe(
       ".sous/recipes/tooling/review-helpers",
-      { name: "review-helpers", description: "Our review helpers", subscribes: ["workflow/task-files"], contents: [{ kind: "skills", include: ["skills/**"] }] },
+      {
+        name: "review-helpers",
+        description: "Our review helpers",
+        subscribes: ["workflow/task-files"],
+        variables: [{ name: "reviewer", type: "string", prompt: "Who reviews?", description: "The person who reviews changes.", example: "ana", default: "ana" }],
+        contents: [{ kind: "skills", include: ["skills/**"] }] },
       { "skills/review-helpers/SKILL.md": "# Review helpers\n" },
     );
     projectRecipe(
@@ -178,6 +183,20 @@ describe("a project's own recipes", () => {
       const shown = sousOk(projectRoot, "recipe", "show", "project:tooling/review-helpers");
       expect(shown.output).toContain("Namespace from");
       expect(shown.output).toContain("the folder holding it");
+    },
+    CLI_TIMEOUT,
+  );
+
+  /**
+   * `vars show` names a project recipe's variable as coming from its working copy.
+   *
+   * sous vars show reviewer // Recipe: tooling/review-helpers, this project's own recipe (its working copy)
+   */
+  it(
+    "should label a project recipe's variables as from its working copy",
+    () => {
+      const shown = sousOk(projectRoot, "vars", "show", "reviewer");
+      expect(shown.output.replace(/\s+/g, " ")).toContain("tooling/review-helpers, this project's own recipe (its working copy)");
     },
     CLI_TIMEOUT,
   );
