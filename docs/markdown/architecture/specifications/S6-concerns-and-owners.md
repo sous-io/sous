@@ -151,7 +151,7 @@ Four packages are not plugins. Every other package is a built-in plugin, private
 | `sous-plugin-host` (agent decision, which the user may overrule) | the machine sous runs on: running processes, HTTP, globs and paths, sous home, sous's own self-describing directories, the sous block in `.gitignore`, package identity |
 | `sous-plugin-git` | the one git runner |
 | `sous-plugin-refs` | parsing and resolving refs, picking among matches, `#` names, repository locations and identity |
-| `sous-plugin-formats` | one parser per on-disk format, and the recipe content hash |
+| `sous-plugin-formats` | one parser per on-disk format, where a repository's manifest and published data are, release tag names and the `Sous-Hash` line of a tag message, and the recipe content hash |
 | `sous-plugin-variables` | `${var}` substitution, `_vars` resolution, auto-variables (`projectRoot` among them), variable names, which values are secret |
 | `sous-plugin-liquid` | building a configured LiquidJS engine, and the Liquid tags and filters plugins add |
 | `sous-plugin-expressions` | config expressions (S5, config expressions) and the expression languages plugins add |
@@ -236,7 +236,7 @@ top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-
 | `sous-plugin-build` | `sous-plugin-compiler`, `sous-plugin-recipes`, `sous-plugin-recipe-answers`, `sous-plugin-git` |
 | `sous-plugin-harnesses` | `sous-plugin-build`, `sous-plugin-host` |
 | `sous-plugin-authoring` | `sous-plugin-recipes`, `sous-plugin-formats`, `sous-plugin-refs`, `sous-plugin-variables`, `sous-plugin-git`, `sous-plugin-init`, `sous-plugin-config-files` |
-| `sous-plugin-init` | `sous-plugin-build`, `sous-plugin-config-files`, `sous-plugin-host`, `sous-plugin-update` |
+| `sous-plugin-init` | `sous-plugin-build`, `sous-plugin-config-files`, `sous-plugin-formats`, `sous-plugin-host`, `sous-plugin-update` |
 | `sous-plugin-update` | `sous-plugin-host` |
 | `sous-plugin-cli`, `sous-plugin-mcp`, `sous-plugin-inspect` | nothing |
 | `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn` | `sous-plugin-update` |
@@ -392,8 +392,10 @@ for (const target of config.entities("memory-target")) {
 | Settling which of several matches a run proceeds with | `refs.picker` | `sous-plugin-refs` | service; asks through the chain's `Prompter` |
 | `#` names (`#project`, `#memories`) and what each stands for | `hash-name` | `sous-plugin-refs` | entity kind |
 | Repository locations (`github://...`) and canonical identity | `refs.locations` | `sous-plugin-refs` | service; reads `repository-host` entities |
-| One parser per on-disk format: lockfile, recipe manifest, repo manifest, index file, links map, store entry, variable definition | `formats.<name>` | `sous-plugin-formats` | service each, singleton |
+| One parser per on-disk format: lockfile, recipe manifest, repo manifest (which also writes one whole), namespace manifest, index file, links map, store entry, variable definition | `formats.<name>` | `sous-plugin-formats` | service each, singleton |
 | Reading a manifest file from disk | `formats.manifests` | `sous-plugin-formats` | service, singleton |
+| Where a repository's manifest is (the root, then `.sous/`) and where its published data is (embedded, a file, tags, or nothing yet) | `formats.repo-location` | `sous-plugin-formats` | service, singleton |
+| Release tag names (`namespace/recipe@version`) and the `Sous-Hash: sha256-...` line of an annotated tag's message | `formats.tags` | `sous-plugin-formats` | service, singleton |
 | The content hash a release writes and the store checks | `formats.recipe-hash` | `sous-plugin-formats` | service, singleton |
 | `${var}` substitution, the `_vars` loop, the four scope levels, auto-variables | `variables.resolver` | `sous-plugin-variables` | service, config |
 | Extra sources of variables, such as recipe answers | `variable-source` | `sous-plugin-variables` | entity kind |

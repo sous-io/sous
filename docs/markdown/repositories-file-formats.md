@@ -4,8 +4,8 @@ The reference for every file and config key in the Repositories system; the page
 are listed at the end. You write the repository manifest and one recipe manifest per recipe; sous writes the
 rest: the published index, a project's lockfile, the marker on a store entry, and the links map.
 
-Every one carries `formatVersion: 1`; a future incompatible change raises that number, so an older sous
-refuses a file it would otherwise misread.
+Every one carries `formatVersion: 1` (the repository manifest may leave it out); a future incompatible
+change raises that number, so an older sous refuses a file it would otherwise misread.
 
 ?> Both hand-written manifests are YAML or JSON, never JavaScript: `.yaml`, `.yml`, `.json` or `.jsonc`
 (both JSON forms allow comments and trailing commas). Two in one directory is an error, not a first-match
@@ -35,8 +35,11 @@ repository. Only a consuming project writes the `repo:` qualifier; it is that pr
 
 ## `sous.repo.yaml`: the repository manifest
 
+Sous looks for it at the repository root, then in the repository's `.sous/` directory; when both hold
+one, the one at the root is used.
+
 ```yaml
-formatVersion: 1                    # every format on this page carries it
+formatVersion: 1                    # optional; 1 when given
 name: qa-recipes                    # suggested short name; a project records its own
 namespaces:
   workflow:
@@ -53,12 +56,16 @@ retired:                            # optional: replacements for recipes no long
       - github://acme/recipes/quality/qa-remote-dep            # in another repository
 ```
 
+Only `recipes` is required for the file to be valid. `sous repo release` needs more: a `name`, and every
+recipe's namespace under `namespaces`.
+
 | Field | Required | Notes |
 |-------|----------|-------|
-| `name` | yes | A suggestion only; `sous repo add --name` decides what a project calls it |
+| `recipes` | yes | One path, or a list of paths, relative to the repository root, each holding a recipe manifest; a single string is read as a list of one, and a path listed twice is an error. A path may be a glob pattern (`recipes/*`), but `sous repo release` refuses one: list each recipe folder |
+| `name` | to release | A suggestion only; `sous repo add --name` decides what a project calls it |
+| `namespaces` | to release | Keyed by namespace name; each entry takes an optional `description`. A release refuses a recipe whose namespace is not listed here |
 | `description`, `contribute` | no | A summary for anyone reading the repository, and where to send a contribution when a provider cannot support `sous repo submit` |
-| `namespaces` | yes | Keyed by namespace name; each entry takes an optional `description` |
-| `recipes` | yes | Relative paths, each holding a recipe manifest; a path listed twice is an error |
+| `index`, `published` | no | Where the published data lives: `index` is `embedded`, `tags`, or the path of a `.json` file relative to the repository root, and `published` holds the same data as `sous.index.json` apart from `formatVersion` and `name`. A `published` block beside an `index` of `tags` or a path is an error. This version of sous accepts both and still publishes and reads `sous.index.json` |
 | `submissions` | no | Whether the repository's recipes take proposed changes; see [The submissions block](#the-submissions-block) |
 | `retired` | no | Keyed `namespace/recipe`; see [Retired recipes](#retired-recipes) |
 
@@ -98,8 +105,9 @@ contents:                           # what a subscriber actually receives
 
 | Field | Required | Notes |
 |-------|----------|-------|
-| `namespace`, `name` | yes | The namespace must be declared by the repository manifest; the name is unique within it |
-| `version` | yes | An exact semantic version; the manifest is the source of truth and the git tag follows it |
+| `name` | yes | Unique within the recipe's namespace |
+| `namespace` | to release | The recipe's namespace; `sous repo release` refuses a recipe that names none, or one the repository manifest does not declare |
+| `version` | to release | An exact semantic version; the manifest is the source of truth and the git tag follows it. `sous repo release` refuses a recipe that names none |
 | `description` | no | Copied into the index at release time; shown by `sous recipe list` and `sous repo search` |
 | `depends`, `subscribes` | no | Build dependencies and co-subscriptions; within either list, no entry may repeat |
 | `contents`, `variables` | no | Contents default to an empty list, which is what a curated bundle publishes; a duplicated variable name, or two definitions claiming one `env`, is an error. Any value in `contents` may be an expression; see [Contents are config](#contents-are-config) |
