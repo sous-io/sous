@@ -23,6 +23,7 @@ await ctx.run("repo.release", { check: true });
 
 - `src/index.ts`: registers the four intents; each handler loads only when it runs.
 - `src/release/`, `src/submit/`, `src/contribute/`, `src/scaffold/`: one folder per intent.
+- Reading a repository and describing what each version publishes belong to sous-plugin-recipes (`recipes.published`); `src/shared/repository.ts` adds the checks a release makes, and `src/release/index-builder.ts` assembles the index from them.
 - `src/schemas.ts`: the inputs the commands accept.
 
 ## Testing
