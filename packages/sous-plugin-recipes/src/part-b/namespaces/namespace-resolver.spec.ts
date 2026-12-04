@@ -3,7 +3,7 @@ import { hostGlobs } from "@sous-io/sous-plugin-host";
 import type { RefsResolver } from "@sous-io/sous-plugin-refs/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cleanTemp, startEngine, tempDir } from "../../../test/part-b/helpers.js";
-import type { ActiveRecipeEntity } from "../../types.js";
+import type { ActiveRecipeEntity, LockedActiveRecipe } from "../../types.js";
 import { ActiveNamespaceResolver } from "./namespace-resolver.js";
 
 // Absolute on every platform (`D:\store` on Windows), as a real store root is.
@@ -21,7 +21,7 @@ beforeAll(async () => {
 afterAll(() => cleanTemp());
 
 /** An active recipe in the fake store. */
-function recipe(id: string, requestedBy: string[] = ["project"], repo = "acme", dir = path.join(STORE, id)): ActiveRecipeEntity {
+function recipe(id: string, requestedBy: string[] = ["project"], repo = "acme", dir = path.join(STORE, id)): LockedActiveRecipe {
     const [namespace, name] = id.split("/");
 
     return { id, namespace, name, repo, identity: `fake.test/${repo}`, version: "1.0.0", hash: "sha256-0", kind: "subscribes", requestedBy, dir, source: "store", manifest: { formatVersion: 1, namespace, name, version: "1.0.0", contents: [] } };
@@ -197,7 +197,7 @@ describe("ActiveNamespaceResolver explainMissing", () => {
 
 describe("ActiveNamespaceResolver: versions pinned for one holder (ADR 0023, decision 4)", () => {
     const pinnedDir = path.join(STORE, "lib/base@1.0.0");
-    const recipes = (): ActiveRecipeEntity[] => [
+    const recipes = (): LockedActiveRecipe[] => [
         recipe("w/one"),
         recipe("w/two"),
         {

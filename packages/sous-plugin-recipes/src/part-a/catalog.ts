@@ -17,7 +17,7 @@ import type { NamedRef, NamespaceRef, RecipeRef, SousRef } from "@sous-io/sous-p
 import { isManifestExpression } from "@sous-io/sous-plugin-formats";
 import semver from "semver";
 import { isInline } from "./contents.js";
-import type { NamespaceCoverage, NamespaceDetail, NamespaceListing, RecipeDetail, RecipeListing, VersionStatus } from "../types.js";
+import type { NamespaceCoverage, NamespaceDetail, NamespaceListing, NamespaceSource, RecipeDetail, RecipeListing, VersionStatus } from "../types.js";
 import type { DependencySource } from "./declarations.js";
 import { compareBytewise } from "./util.js";
 
@@ -28,6 +28,19 @@ export interface CatalogRepo {
     /** Its canonical identity, so a ref written as a location finds it. */
     readonly identity?: string;
     readonly index: IndexFile;
+    /**
+     * Set only for the project's own recipes (repository `project`): its index lists them with no
+     * published versions, and this says where each one is and where its namespace came from.
+     */
+    readonly project?: ProjectCatalog;
+}
+
+/** The project's own recipes, as the catalog shows them. */
+export interface ProjectCatalog {
+    /** Each recipe, by key. */
+    readonly recipes: Readonly<Record<string, { readonly dir: string; readonly path: string; readonly namespaceFrom: NamespaceSource; readonly manifest: RecipeManifest }>>;
+    /** Each namespace, with every way one of its recipes' namespace was worked out. */
+    readonly namespaceFrom: Readonly<Record<string, readonly NamespaceSource[]>>;
 }
 
 /** Where one published recipe's files would be read from. */
@@ -83,7 +96,8 @@ export function listNamespaces(inputs: CatalogInputs): NamespaceListing[] {
                 namespace,
                 ...(declared.description === undefined ? {} : { description: declared.description }),
                 recipeCount: recipeKeysIn(repo.index, namespace).length,
-                subscribed: coverageOf(namespace, repo.index, subscriptions),
+                subscribed: coverageOf(namespace, repo, subscriptions),
+                ...projectNamespaceFields(repo, namespace),
             });
         }
     }
@@ -115,7 +129,8 @@ export function describeNamespace(inputs: CatalogInputs, found: { repo: CatalogR
         ...(found.repo.url === undefined ? {} : { repoUrl: found.repo.url }),
         namespace: found.namespace,
         ...(declared.description === undefined ? {} : { description: declared.description }),
-        subscribed: coverageOf(found.namespace, found.repo.index, subscriptions),
+        subscribed: coverageOf(found.namespace, found.repo, subscriptions),
+        ...projectNamespaceFields(found.repo, found.namespace),
         recipes: recipeKeysIn(found.repo.index, found.namespace).map((key) => recipeListing(key, found.repo, inputs, subscriptions)),
     };
 }
@@ -191,6 +206,11 @@ export function describeRecipe(inputs: CatalogInputs, found: { repo: CatalogRepo
  */
 export function narrowToInstalled(inputs: CatalogInputs): CatalogInputs {
     const repos = inputs.repos.map((repo) => {
+        // The project's own recipes are all in use.
+        if (repo.project !== undefined) {
+            return repo;
+        }
+
         const recipes = Object.fromEntries(Object.entries(repo.index.recipes).filter(([key]) => inputs.lock.recipes[key]?.repo === repo.name));
         const held = new Set(Object.keys(recipes).map(namespaceOfKey));
         const namespaces = Object.fromEntries(Object.entries(repo.index.namespaces).filter(([namespace]) => held.has(namespace)));
@@ -348,7 +368,19 @@ function recipeKeysIn(index: IndexFile, namespace: string): string[] {
         .sort(compareBytewise);
 }
 
-function coverageOf(namespace: string, index: IndexFile, subscriptions: Set<string>): NamespaceCoverage {
+/** The fields only a namespace of the project's own recipes has. */
+function projectNamespaceFields(repo: CatalogRepo, namespace: string): Pick<NamespaceListing, "origin" | "namespaceFrom"> {
+    return repo.project === undefined ? {} : { origin: "project", namespaceFrom: repo.project.namespaceFrom[namespace] ?? [] };
+}
+
+/** How much of a namespace is used: every recipe of the project's own is, unless excluded (and so not listed). */
+function coverageOf(namespace: string, repo: CatalogRepo, subscriptions: Set<string>): NamespaceCoverage {
+    const index = repo.index;
+
+    if (repo.project !== undefined) {
+        return "whole namespace";
+    }
+
     if (subscriptions.has(namespace)) {
         return "whole namespace";
     }
@@ -366,6 +398,8 @@ export function recipeListing(key: string, repo: CatalogRepo, inputs: Pick<Catal
     const pinned = locked !== undefined && locked.repo === repo.name ? locked.version : undefined;
     const linkedPath = pinned === undefined ? undefined : inputs.linked?.[repo.name];
 
+    const own = repo.project?.recipes[key];
+
     return {
         key,
         namespace,
@@ -374,8 +408,10 @@ export function recipeListing(key: string, repo: CatalogRepo, inputs: Pick<Catal
         ...(latest === undefined ? {} : { latest }),
         ...(pinned === undefined ? {} : { pinned }),
         ...(linkedPath === undefined ? {} : { linkedPath }),
-        subscribed: subscriptions.has(key) || subscriptions.has(namespace),
+        // The project's own recipes are used whenever its recipe paths cover them.
+        subscribed: own !== undefined || subscriptions.has(key) || subscriptions.has(namespace),
         ...(entry.description === undefined ? {} : { description: entry.description }),
+        ...(own === undefined ? {} : { origin: "project" as const, namespaceFrom: own.namespaceFrom, projectPath: own.path }),
     };
 }
 

@@ -7,7 +7,7 @@
 import path from "node:path";
 import { IntentOutput, type TableColumn, Table, VariableSet, type VariableEntry } from "@sous-io/sous-plugin-api";
 import { answeredBy, inheritedSameness, OPTIONAL_HINT, OPTIONAL_REASON, reportedOnce } from "./ask.js";
-import { recipeKey } from "./definitions.js";
+import { recipeKey, WORKING_COPY_LABEL } from "./definitions.js";
 import { describeSource, ENV_FILE_NAMES, RUNG_LABELS, SOURCE_LABELS } from "./ladder.js";
 import { displayValue } from "./sources.js";
 import type { AnsweredVariable, DefinedVariable, DefiningRecipe, VariableDetail, VariableListing, VarsAskResult } from "./types.js";
@@ -168,7 +168,10 @@ export function variableDetailOutputs(detail: VariableDetail, hidden: string, so
                 Question: definition.prompt,
                 About: definition.description,
                 "For example": String(definition.example),
-                Recipe: `${key} version ${variable.recipe.version} from ${variable.recipe.repo}`,
+                Recipe:
+                    variable.recipe.version === WORKING_COPY_LABEL
+                        ? `${key}, this project's own recipe (its working copy)`
+                        : `${key} version ${variable.recipe.version} from ${variable.recipe.repo}`,
                 "Stored in": resolved === undefined ? "nowhere yet" : resolved.source.file === "shell" ? sourceLabel("shell") : envFileShown(resolved.source.file, sousDir),
                 "Saved to": `${envFileShown(detail.storeIn, sousDir)} (where new answers go)`,
                 Value:

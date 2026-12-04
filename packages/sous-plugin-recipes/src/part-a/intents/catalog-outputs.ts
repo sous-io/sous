@@ -13,6 +13,7 @@ import type {
     NamespaceCoverage,
     NamespaceDetail,
     NamespaceListing,
+    NamespaceSource,
     RecipeDetail,
     RecipeListing,
     RepoListing,
@@ -111,6 +112,10 @@ const SUBSCRIPTION_COLUMNS: TableColumn[] = [
     { key: "enabled", header: "Enabled", priority: "medium" },
 ];
 
+/** What a listing says about the project's own recipes. */
+export const PROJECT_NOTE =
+    "The recipes of the repository 'project' are this project's own: its recipe paths (projectRecipes.paths, .sous/recipes/* by default) cover them, and every build uses them from the working tree.";
+
 /** What a listing says about the linked recipes it marked. */
 export const LINKED_NOTE = "A recipe marked linked is pinned at the version shown, but builds currently read it from the linked checkout of its repository.";
 
@@ -135,11 +140,49 @@ export function recipeRows(listings: readonly RecipeListing[]): Array<Record<str
     return listings.map((entry) => ({
         key: entry.key,
         repo: entry.repo,
-        latest: entry.latest ?? "none published",
+        latest: entry.origin === "project" ? WORKING_COPY : (entry.latest ?? "none published"),
         pinned: pinnedCell(entry.pinned, entry.linkedPath),
-        subscribed: entry.subscribed ? "yes" : "no",
+        subscribed: entry.origin === "project" ? "yes, its own" : entry.subscribed ? "yes" : "no",
         description: entry.description ?? "no description published",
+        ...(entry.namespaceFrom === undefined ? {} : { namespaceFrom: describeNamespaceSource(entry.namespaceFrom) }),
     }));
+}
+
+/** What the latest version of one of the project's own recipes is: what its working tree holds. */
+export const WORKING_COPY = "working copy";
+
+/** The column saying where a namespace of the project's own recipes came from, shown only when one is listed. */
+const NAMESPACE_FROM_COLUMN: TableColumn = { key: "namespaceFrom", header: "Namespace from", overflow: "wrap", priority: "low", minWidth: 14 };
+
+/** The columns, with "Namespace from" when a row is one of the project's own. */
+function withNamespaceFrom(columns: TableColumn[], rows: ReadonlyArray<{ readonly origin?: "project" }>): TableColumn[] {
+    return rows.some((row) => row.origin === "project") ? [...columns, NAMESPACE_FROM_COLUMN] : columns;
+}
+
+/**
+ * Where a namespace of the project's own recipes came from, in words.
+ *
+ * ```ts
+ * describeNamespaceSource("folder"); // "the folder holding it"
+ * ```
+ */
+export function describeNamespaceSource(source: NamespaceSource): string {
+    switch (source) {
+        case "manifest":
+            return "its manifest";
+        case "namespace-file":
+            return "a sous.namespace.yaml file";
+        case "folder":
+            return "the folder holding it";
+        case "config-name":
+            return "the project's name in its sous config";
+        case "package-json":
+            return "the name in package.json";
+        case "git-origin":
+            return "the git origin's repository name";
+        case "project-folder":
+            return "the project folder's name";
+    }
 }
 
 /** Plain wording for how much of a namespace the project subscribes to. */
@@ -262,13 +305,14 @@ export function namespaceListOutputs(ctx: Context, input: BrowsingFlags, result:
         [
             browsingVariables(ctx, input),
             tableOutput(
-                columns,
+                withNamespaceFrom(columns, result),
                 result.map((entry) => ({
                     namespace: entry.namespace,
                     repo: entry.repo,
                     recipes: String(entry.recipeCount),
-                    subscribed: describeCoverage(entry.subscribed),
+                    subscribed: entry.origin === "project" ? "yes, its own" : describeCoverage(entry.subscribed),
                     description: entry.description ?? "no description published",
+                    ...(entry.namespaceFrom === undefined ? {} : { namespaceFrom: entry.namespaceFrom.map(describeNamespaceSource).join(", ") }),
                 })),
                 {
                     heading: installed ? "Namespaces this project has installed recipes from" : "Namespaces in the repositories this project trusts",
@@ -289,15 +333,16 @@ export function namespaceShowOutputs(ctx: Context, input: CatalogShowInput, deta
         browsingVariables(ctx, input, { Namespace: input.ref }),
         blockOutput(
             [
-                { label: "Repository", value: detail.repo },
+                { label: "Repository", value: detail.repo === "project" ? "project (this project's own recipes)" : detail.repo },
                 ...factIf("Location", detail.repoUrl),
                 ...factIf("About", detail.description),
                 { label: installed ? "Installed recipes" : "Recipes", value: String(detail.recipes.length) },
-                { label: "Subscribed", value: describeCoverage(detail.subscribed) },
+                { label: "Subscribed", value: detail.origin === "project" ? "yes, its own" : describeCoverage(detail.subscribed) },
+                ...factIf("Namespace from", detail.namespaceFrom?.map(describeNamespaceSource).join(", ")),
             ],
             { heading: `The namespace ${detail.namespace}` },
         ),
-        tableOutput(recipeColumns(installed), recipeRows(detail.recipes), {
+        tableOutput(withNamespaceFrom(recipeColumns(installed), detail.recipes), recipeRows(detail.recipes), {
             tableTitle: `Recipes in ${detail.namespace}`,
             empty: `The repository ${detail.repo} publishes no recipes in this namespace.`,
         }),
@@ -317,7 +362,7 @@ export function recipeListOutputs(ctx: Context, input: BrowsingFlags, result: re
     const installed = input.installed === true;
     const outputs = [
         browsingVariables(ctx, input),
-        tableOutput(recipeColumns(installed), recipeRows(result), {
+        tableOutput(withNamespaceFrom(recipeColumns(installed), result), recipeRows(result), {
             heading: installed ? "Recipes this project has installed" : "Recipes in the repositories this project trusts",
             empty: installed ? "This project has installed no recipe from the repositories it trusts." : "The repositories this project trusts publish no recipes.",
         }),
@@ -325,6 +370,10 @@ export function recipeListOutputs(ctx: Context, input: BrowsingFlags, result: re
 
     if (result.some((entry) => entry.linkedPath !== undefined)) {
         outputs.push(noteOutput(LINKED_NOTE));
+    }
+
+    if (result.some((entry) => entry.origin === "project")) {
+        outputs.push(noteOutput(PROJECT_NOTE));
     }
 
     return finish(outputs, { recipes: [...result] });
@@ -374,35 +423,47 @@ export function recipeShowOutputs(ctx: Context, input: CatalogShowInput, detail:
         browsingVariables(ctx, input, { Recipe: input.ref }),
         blockOutput(
             [
-                { label: "Repository", value: detail.repo },
+                { label: "Repository", value: detail.repo === "project" ? "project (this project's own recipes)" : detail.repo },
                 ...factIf("Location", detail.repoUrl),
                 ...factIf("About", detail.description),
                 { label: "Folder", value: detail.path },
-                { label: "Latest version", value: detail.latest ?? "none published" },
-                { label: installed ? "Installed version" : "Pinned version", value: detail.pinned ?? "this project pins none" },
-                ...factIf("Linked", detail.linkedPath === undefined ? undefined : `builds currently read this recipe from the checkout at ${detail.linkedPath}`),
-                { label: "Subscribed", value: detail.subscribed ? "yes" : "no" },
+                ...(detail.origin === "project"
+                    ? [
+                          { label: "Used from", value: "its working copy: every build reads it as it is now, with no lockfile entry" },
+                          ...factIf("Namespace from", detail.namespaceFrom === undefined ? undefined : describeNamespaceSource(detail.namespaceFrom)),
+                      ]
+                    : [
+                          { label: "Latest version", value: detail.latest ?? "none published" },
+                          { label: installed ? "Installed version" : "Pinned version", value: detail.pinned ?? "this project pins none" },
+                          ...factIf("Linked", detail.linkedPath === undefined ? undefined : `builds currently read this recipe from the checkout at ${detail.linkedPath}`),
+                          { label: "Subscribed", value: detail.subscribed ? "yes" : "no" },
+                      ]),
                 ...factIf("Described below", detail.describing),
             ],
             { heading: detail.key },
         ),
-        tableOutput(
-            VERSION_COLUMNS,
-            detail.versions.map((entry) => ({
-                version: entry.version,
-                status: describeVersionStatus(entry.status),
-                prerelease: entry.prerelease ? "yes" : "no",
-                released: entry.releasedAt ?? "not recorded",
-            })),
-            { tableTitle: "Published versions" },
-        ),
+        // The project's own recipe has no published versions to list.
+        ...(detail.origin === "project"
+            ? []
+            : [
+                  tableOutput(
+                      VERSION_COLUMNS,
+                      detail.versions.map((entry) => ({
+                          version: entry.version,
+                          status: describeVersionStatus(entry.status),
+                          prerelease: entry.prerelease ? "yes" : "no",
+                          released: entry.releasedAt ?? "not recorded",
+                      })),
+                      { tableTitle: "Published versions" },
+                  ),
+              ]),
         tableOutput(
             DEPENDENCY_COLUMNS,
             detail.dependencies.map((entry) => ({
                 key: entry.key,
                 declared: entry.declared === undefined ? "not recorded in the index" : describeDeclaration(entry.declared),
                 resolved: entry.resolvedVersion ?? (entry.resolvedRange === undefined ? "not recorded in the index" : `the range ${entry.resolvedRange}`),
-                repo: entry.repo ?? "this repository",
+                repo: entry.repo ?? (detail.origin === "project" ? "any repository this project trusts" : "this repository"),
                 kind: describeDependencyKind(entry.kind),
             })),
             {
@@ -412,7 +473,9 @@ export function recipeShowOutputs(ctx: Context, input: CatalogShowInput, detail:
         ),
     ];
 
-    if (detail.describing === undefined) {
+    if (detail.origin === "project") {
+        // The project's own recipe is in use already: there is nothing to subscribe to.
+    } else if (detail.describing === undefined) {
         outputs.push(sentence("This recipe publishes no version a subscription would install, so nothing is described below."));
     } else if (detail.installsProblem !== undefined || detail.installs === undefined || detail.questions === undefined) {
         outputs.push(sentence(detail.installsProblem ?? "Sous could not work out what subscribing would install."));

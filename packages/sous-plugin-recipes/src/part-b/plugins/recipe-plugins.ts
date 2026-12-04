@@ -3,8 +3,9 @@
  *
  * A recipe ships a plugin as one bundled file (`plugin.bundle` in its manifest), never something
  * needing `npm install`. The `recipes.plugins` contributor adds each active recipe's bundle to
- * `plugins.load` as a `file:` URL, so the loop loads it; only recipes from repositories the
- * project trusts and has switched on are active, so nothing inside an untrusted repository runs.
+ * `plugins.load` as a `file:` URL, so the loop loads it. Only a recipe that may run code
+ * (`mayRunCode`) has its plugin loaded: one from a repository the project trusts and has switched
+ * on, or one of the project's own recipes. Nothing inside an untrusted repository runs.
  *
  * Every recipe plugin's `.d.ts`, from the locked version loaded, is copied into `.sous/types/`
  * with an `index.d.ts` referencing them all, rewritten on every build.
@@ -65,6 +66,26 @@ export function insideRecipe(dir: string, relative: string): string | undefined 
     return from === "" || from.startsWith("..") || path.isAbsolute(from) ? undefined : file;
 }
 
+/**
+ * Whether code a recipe ships (its plugin, its handlers) may run: true for one of the project's own
+ * recipes, and for a recipe from a repository the project trusts and has switched on. Shared by
+ * recipe plugins and sous-plugin-handlers.
+ *
+ * ```ts
+ * mayRunCode({ source: "project", repo: "project" }, {}); // true
+ * mayRunCode({ source: "store", repo: "acme" }, { acme: { url, enabled: false } }); // false
+ * ```
+ */
+export function mayRunCode(recipe: Pick<ActiveRecipeEntity, "source" | "repo">, repos: Readonly<Record<string, RepoEntry>>): boolean {
+    if (recipe.source === "project") {
+        return true;
+    }
+
+    const repo = repos[recipe.repo];
+
+    return repo !== undefined && repo.enabled !== false;
+}
+
 /** The `recipes.plugins` contributor. */
 export function pluginsContributor(): ContributorDefinition {
     return {
@@ -75,10 +96,8 @@ export function pluginsContributor(): ContributorDefinition {
             const repos = config.atPath("repos").get<Record<string, RepoEntry>>() ?? {};
 
             for (const recipe of config.entities("active-recipe")) {
-                const repo = repos[recipe.repo];
-
                 // Never run anything inside a repository the project does not trust.
-                if (repo === undefined || repo.enabled === false) {
+                if (!mayRunCode(recipe, repos)) {
                     continue;
                 }
 

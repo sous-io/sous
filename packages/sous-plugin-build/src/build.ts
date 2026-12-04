@@ -211,6 +211,13 @@ async function runBuild(input: BuildInput, ctx: Context): Promise<BuildResult> {
         for (const recipe of ctx.services.get("recipes.active").switchedOffButBuilt?.() ?? []) {
             ctx.reporter.notice(recipe.message);
         }
+
+        // A subscribed recipe the project's own recipe of the same key replaces; `core` is replaced quietly.
+        for (const recipe of ctx.services.get("recipes.active").replacedByProject?.() ?? []) {
+            if (!recipe.quiet) {
+                ctx.reporter.notice(recipe.message);
+            }
+        }
     }
 
     if (compiled) {

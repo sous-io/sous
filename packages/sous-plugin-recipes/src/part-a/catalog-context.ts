@@ -12,9 +12,12 @@ import path from "node:path";
 import type { Context } from "@sous-io/sous-plugin-api";
 import type { RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { SousRef } from "@sous-io/sous-plugin-refs/types";
-import type { BrowsingFlags, CachedIndex } from "../types.js";
+import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
+import type { BrowsingFlags, CachedIndex, NamespaceSource, ProjectNamespaceDeclaration, ProjectRepositoryDeclaration } from "../types.js";
+import { PROJECT_NAMESPACES_KEY, PROJECT_RECIPES_REPO, PROJECT_REPOSITORY_KEY } from "../part-b/constants.js";
+import { projectRecipesOf } from "../part-b/project/project-recipes.js";
 import type { IndexCacheCore } from "../part-b/index-cache/index-cache.js";
-import { findInCatalog, narrowToInstalled, type CatalogInputs, type CatalogMatch, type CatalogRepo, type RecipeLocation } from "./catalog.js";
+import { findInCatalog, narrowToInstalled, type CatalogInputs, type CatalogMatch, type CatalogRepo, type ProjectCatalog, type RecipeLocation } from "./catalog.js";
 import { isBuiltInEntry } from "./defaults.js";
 import { destinationsFor } from "./destinations.js";
 import { emptyLockfile } from "./lock-holds.js";
@@ -119,6 +122,13 @@ export async function loadCatalog(ctx: Reader, flags: BrowsingFlags = {}): Promi
         return { name, index: cached.index, ...(url === undefined ? {} : { url }), ...(identity === undefined ? {} : { identity }) };
     });
 
+    const own = projectCatalogRepo(ctx);
+
+    if (own !== undefined) {
+        // The project's own recipes come first: a bare ref means them first.
+        repos.unshift(own);
+    }
+
     const linked: Record<string, string> = {};
 
     if (ctx.services.has("recipes.links")) {
@@ -154,6 +164,68 @@ export async function loadCatalog(ctx: Reader, flags: BrowsingFlags = {}): Promi
     };
 
     return { ...read, inputs: flags.installed === true ? narrowToInstalled(inputs) : inputs };
+}
+
+/**
+ * The project's own recipes as a catalog repository named `project`: an index listing each with no
+ * published versions, and where each one is. `undefined` when the project has none.
+ * Namespace descriptions come from the project's `sous.namespace.yaml` files and its own
+ * `sous.repo.yaml`, as the `recipes.project` contributor added them to the config (law L8).
+ */
+export function projectCatalogRepo(ctx: Reader): CatalogRepo | undefined {
+    const recipes = projectRecipesOf(ctx.entities);
+
+    if (recipes.length === 0) {
+        return undefined;
+    }
+
+    const descriptions = projectNamespaceDescriptions(ctx);
+    const root = ctx.project?.root;
+    const index: IndexFile = { formatVersion: 1, name: PROJECT_RECIPES_REPO, generatedAt: "", generator: "", namespaces: {}, recipes: {} };
+    const project: { recipes: Record<string, ProjectCatalog["recipes"][string]>; namespaceFrom: Record<string, NamespaceSource[]> } = { recipes: {}, namespaceFrom: {} };
+
+    for (const recipe of recipes) {
+        const relative = root === undefined ? recipe.dir : path.relative(root, recipe.dir).split(path.sep).join("/");
+        const description = descriptions.get(recipe.namespace);
+
+        index.namespaces[recipe.namespace] ??= description === undefined ? {} : { description };
+        index.recipes[recipe.id] = { path: relative, versions: {}, ...(recipe.manifest.description === undefined ? {} : { description: recipe.manifest.description }) };
+        project.recipes[recipe.id] = { dir: recipe.dir, path: relative, namespaceFrom: recipe.namespaceFrom, manifest: recipe.manifest };
+
+        const from = (project.namespaceFrom[recipe.namespace] ??= []);
+
+        if (!from.includes(recipe.namespaceFrom)) {
+            from.push(recipe.namespaceFrom);
+        }
+    }
+
+    return { name: PROJECT_RECIPES_REPO, index, project };
+}
+
+/**
+ * The description of each namespace the project describes: in a `sous.namespace.yaml` (its `name`,
+ * else its folder's name), else under `namespaces` in its own `sous.repo.yaml`.
+ */
+function projectNamespaceDescriptions(ctx: Reader): Map<string, string> {
+    const found = new Map<string, string>();
+    const files = ctx.config.get<ProjectNamespaceDeclaration[]>(PROJECT_NAMESPACES_KEY) ?? [];
+    const repository = ctx.config.get<ProjectRepositoryDeclaration>(PROJECT_REPOSITORY_KEY);
+
+    for (const file of files) {
+        const name = file.name ?? path.basename(file.dir);
+
+        if (file.description !== undefined && !found.has(name)) {
+            found.set(name, file.description);
+        }
+    }
+
+    for (const [name, declared] of Object.entries(repository?.manifest.namespaces ?? {})) {
+        if (declared.description !== undefined && !found.has(name)) {
+            found.set(name, declared.description);
+        }
+    }
+
+    return found;
 }
 
 /** The directory one published recipe's files are read from: a linked checkout, or its store entry. */

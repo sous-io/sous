@@ -1,5 +1,5 @@
 import { IntentOutputs, type Context } from "@sous-io/sous-plugin-api";
-import type { LockDiff, RecipesLock, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry } from "@sous-io/sous-plugin-recipes/types";
+import type { LockDiff, RecipesLock, RecipesResolver, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry } from "@sous-io/sous-plugin-recipes/types";
 import semver from "semver";
 import type { BuildPrepareInput, BuildPrepareResult } from "./types.js";
 
@@ -62,10 +62,12 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     let current = lock.read();
     let locked: LockDiff = NO_CHANGE;
 
-    // 2. Lock new subscriptions.
+    // 2. Lock new subscriptions, and what the project's own recipes need from other repositories.
     const unlocked = Object.entries(subscriptions).filter(([key, entry]) => !isLocked(key, entry, current));
+    const projectRequests = resolver.projectRequests?.() ?? [];
+    const projectChanged = !projectHoldsMatch(projectRequests, current);
 
-    if (unlocked.length > 0) {
+    if (unlocked.length > 0 || projectChanged) {
         try {
             // A recipe whose index does not record what it depends on is downloaded to read it;
             // a dry run downloads nothing.
@@ -83,7 +85,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
                 ctx.reporter.problem(unreadableNotWritten(resolved.unreadable));
             }
         } catch (error) {
-            const keys = unlocked.map(([key]) => `'${key}'`).join(", ");
+            const keys = [...unlocked.map(([key]) => `'${key}'`), ...(projectChanged ? ["what this project's own recipes depend on"] : [])].join(", ");
 
             ctx.reporter.problem(`Sous could not work out which version of ${keys} to use, so nothing from it was compiled.`, { cause: describe(error) });
         }
@@ -354,6 +356,58 @@ export function isLocked(key: string, entry: SubscriptionEntry, lockfile: Lockfi
 
         return semver.satisfies(locked.version, range, { includePrerelease });
     });
+}
+
+/** One request a project recipe makes, as `recipes.resolver` gives it. */
+type ProjectRequest = ReturnType<NonNullable<RecipesResolver["projectRequests"]>>[number];
+
+/**
+ * Whether the lockfile holds exactly what the project's own recipes request: every request is
+ * pinned for its project recipe within its range, and nothing is pinned for a holder that is
+ * neither the project, a pinned recipe, nor a request's project recipe still asking for it.
+ *
+ * ```ts
+ * // tooling/review-helpers depends on workflow/task-files; the lockfile pins it for that holder
+ * projectHoldsMatch([{ ref, requestedBy: "tooling/review-helpers", kind: "depends" }], lock); // true
+ * ```
+ */
+export function projectHoldsMatch(requests: readonly ProjectRequest[], lockfile: Lockfile): boolean {
+    const covers = new Map<string, Array<{ key: string; namespace: boolean }>>();
+
+    for (const request of requests) {
+        const ref = request.ref;
+        const key = ref.kind === "namespace" ? ref.name : `${ref.namespace?.name ?? ""}/${ref.name}`;
+        const namespace = ref.kind === "namespace";
+        const range = (ref.kind === "recipe" ? ref.range : undefined) ?? request.range;
+        const held = Object.entries(lockfile.recipes).filter(
+            ([locked, entry]) => (namespace ? locked.startsWith(`${key}/`) : locked === key) && entry.requestedBy.includes(request.requestedBy),
+        );
+
+        if (held.length === 0) {
+            return false;
+        }
+
+        if (range !== undefined && range !== "*" && held.some(([, entry]) => !semver.satisfies(entry.pins?.[request.requestedBy]?.version ?? entry.version, range, { includePrerelease: request.prerelease === true }))) {
+            return false;
+        }
+
+        covers.set(request.requestedBy, [...(covers.get(request.requestedBy) ?? []), { key, namespace }]);
+    }
+
+    // A hold left by a project recipe that no longer asks for it (or no longer exists).
+    for (const [locked, entry] of Object.entries(lockfile.recipes)) {
+        for (const holder of entry.requestedBy) {
+            if (holder === PROJECT_HOLDER || Object.hasOwn(lockfile.recipes, holder)) {
+                continue;
+            }
+
+            if (!(covers.get(holder) ?? []).some((cover) => (cover.namespace ? locked.startsWith(`${cover.key}/`) : locked === cover.key))) {
+                return false;
+            }
+        }
+    }
+
+    return true;
 }
 
 /** Reports what a resolve could not do: a repository to trust, a manifest it could not read, a cycle. */

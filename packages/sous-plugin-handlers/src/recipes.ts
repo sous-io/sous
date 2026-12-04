@@ -5,15 +5,16 @@
  * `handler` entity for each one.
  *
  * Only a recipe held through `subscribes` contributes handlers (one held only through `depends` is
- * a library), and only from a repository the project trusts and has switched on, as for a
- * recipe's plugin: nothing inside a repository runs before it is trusted. A handler file is one
+ * a library), and only from a recipe that may run code (`mayRunCode`, shared with recipe plugins):
+ * one of the project's own recipes, or one from a repository the project trusts and has switched
+ * on. Nothing inside a repository runs before it is trusted. A handler file is one
  * self-contained JavaScript file in the recipe, imported only when one of its handlers first runs.
  */
 
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { HANDLER_PURPOSES, SousError, type ConfigBuilder, type ContributorDefinition } from "@sous-io/sous-plugin-api";
-import { insideRecipe } from "@sous-io/sous-plugin-recipes";
+import { insideRecipe, mayRunCode } from "@sous-io/sous-plugin-recipes";
 import type { ActiveRecipeEntity, RepoEntry } from "@sous-io/sous-plugin-recipes/types";
 import type { HandlerEntity, RecipeHandlerDeclaration } from "./types.js";
 
@@ -24,25 +25,22 @@ export const RECIPE_HANDLERS_CONTRIBUTOR = "handlers/recipes";
 /** The config key holding a recipe's handlers as values. */
 export const RECIPE_HANDLERS_KEY = "recipes.handlers";
 
-/** The contributor of sous-plugin-recipes that adds `active-recipe` entities. */
+/** The contributors of sous-plugin-recipes that add `active-recipe` entities. */
 const FETCH_CONTRIBUTOR = "recipes.fetch";
+const PROJECT_RECIPES_CONTRIBUTOR = "recipes.project";
 
-/** The active recipes that may contribute handlers: held through `subscribes`, from a trusted, switched-on repository. */
+/** The active recipes that may contribute handlers: held through `subscribes`, and allowed to run code. */
 function handlerRecipes(config: ConfigBuilder): ActiveRecipeEntity[] {
     const repos = config.atPath("repos").get<Record<string, RepoEntry>>() ?? {};
 
-    return config.entities("active-recipe").filter((recipe) => {
-        const repo = repos[recipe.repo];
-
-        return recipe.kind === "subscribes" && repo !== undefined && repo.enabled !== false;
-    });
+    return config.entities("active-recipe").filter((recipe) => recipe.kind === "subscribes" && mayRunCode(recipe, repos));
 }
 
 /** `handlers/recipe-declarations`: each active recipe's manifest `handlers`, as `recipes.handlers` values. */
 export function recipeDeclarationsContributor(): ContributorDefinition {
     return {
         id: RECIPE_DECLARATIONS_CONTRIBUTOR,
-        after: [FETCH_CONTRIBUTOR],
+        after: [FETCH_CONTRIBUTOR, PROJECT_RECIPES_CONTRIBUTOR],
 
         contribute(config) {
             for (const recipe of handlerRecipes(config)) {
@@ -94,7 +92,7 @@ export function loadRecipeHandler(declaration: RecipeHandlerDeclaration, file: s
 export function recipeHandlersContributor(): ContributorDefinition {
     return {
         id: RECIPE_HANDLERS_CONTRIBUTOR,
-        after: [RECIPE_DECLARATIONS_CONTRIBUTOR, FETCH_CONTRIBUTOR],
+        after: [RECIPE_DECLARATIONS_CONTRIBUTOR, FETCH_CONTRIBUTOR, PROJECT_RECIPES_CONTRIBUTOR],
 
         contribute(config) {
             const recipes = new Map(handlerRecipes(config).map((recipe) => [recipe.id, recipe]));
