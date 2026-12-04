@@ -693,7 +693,13 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const refs = refsResolver(options.known);
     const git = options.git ?? realGit();
     const recipeManifest = options.recipeManifest ?? recipeManifestParser;
-    const finder = new RecipeFinder({ manifests, recipeManifest, namespaceManifest: namespaceManifestFormat, globs: hostGlobs });
+    const finder = new RecipeFinder({
+        manifests,
+        recipeManifest,
+        namespaceManifest: namespaceManifestFormat,
+        globs: hostGlobs,
+        remoteUrl: (cwd, remote) => git.remoteUrl(cwd, remote),
+    });
 
     return {
         git,

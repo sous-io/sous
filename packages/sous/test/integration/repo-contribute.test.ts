@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { makeTmpDir, type TmpDir } from "../utils/tmp.js";
-import { commitAll, git, writeFile } from "../utils/git-repo.js";
+import { commitAll, git, pinIndexFile, writeFile } from "../utils/git-repo.js";
 import { fakeCommandEnv, writeFakeCommand } from "../utils/fake-command.js";
 
 import { binPath } from "../utils/sous-bin.js";
@@ -127,6 +127,8 @@ describe("sous repo contribute", () => {
     // The recipe repository, released so it publishes an index with real tags.
     const init = runSousIn(root, "repo", "init", author, "--name", "demo-recipes", "--namespace", "demo");
     if (init.status !== 0) throw new Error(`repo init failed: ${init.output}`);
+    // Published to an index file, which every client reads, rather than embedded in the manifest.
+    pinIndexFile(author);
     git(author, "init", "--quiet", "--initial-branch", "main");
     git(author, "config", "user.name", "Sous Test");
     git(author, "config", "user.email", "test@example.com");

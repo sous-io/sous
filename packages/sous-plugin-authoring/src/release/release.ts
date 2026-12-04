@@ -675,8 +675,10 @@ function namespaceFileFor(folder: string, namespace: string, keys: string[]): Na
  * The namespace files a release writes before publishing: one beside each recipe it publishes
  * whose namespace came from the config's name, a `package.json`, the git remote or the folder's
  * name (`NAMESPACE_SOURCES_TO_RECORD`), so the published key can never change. The file goes in
- * the folder holding the recipe, which is where the inference looks first. A recipe at the
- * repository root has no folder above it inside the repository: that is an error.
+ * the folder holding the recipe, which is where the inference looks first. A recipe below that
+ * folder whose namespace came from its own folder gets a file in that folder too, so the new file
+ * does not change its key. A recipe at the repository root has no folder above it inside the
+ * repository: that is an error.
  */
 function namespaceFilesToWrite(validation: RepoValidation, releases: readonly PlannedRelease[]): { files: NamespaceFileToWrite[]; problems: ReleaseProblem[] } {
     const byFolder = new Map<string, NamespaceFileToWrite>();
@@ -710,6 +712,24 @@ function namespaceFilesToWrite(validation: RepoValidation, releases: readonly Pl
         } else {
             entry.keys.push(recipe.key);
         }
+    }
+
+    // A file above recipes whose namespace came from their folder would win over that folder, so
+    // each of those gets a file of its own in its namespace folder, naming the same namespace.
+    const planned = [...byFolder.keys()];
+
+    for (const recipe of validation.recipes) {
+        if (recipe.namespaceFrom !== "folder" || !planned.some((folder) => insideRoot(folder, recipe.dir))) {
+            continue;
+        }
+
+        const folder = namespaceFolderOf(validation.rootDir, recipe.dir, recipe.manifest.namespace);
+
+        if (folder === undefined || byFolder.has(folder) || !planned.some((above) => above !== folder && insideRoot(above, folder))) {
+            continue;
+        }
+
+        byFolder.set(folder, namespaceFileFor(folder, recipe.manifest.namespace, [recipe.key]));
     }
 
     return { files: [...byFolder.values()], problems };
