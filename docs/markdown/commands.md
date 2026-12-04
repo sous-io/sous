@@ -21,8 +21,11 @@ finds by walking up from the working directory.
 
 ## Flags that answer questions
 
-- `-y, --yes` answers yes to every confirmation the command would ask. `-f`, `--force` and, on the commands that
-  trust a repository, `--trust` are the same flag.
+- `-y, --yes` answers yes to every confirmation the command would ask, and runs any
+  [waiting migrations](#sous-migrate) without asking, taking each question's default. Every command takes it.
+  `-f`, `--force` and, on the commands that trust a repository, `--trust` are the same flag.
+- `--skip-failed-migrations` skips a waiting migration that fails, or asks a question nothing answers, and runs
+  the command anyway. A skipped migration never runs again. Every command takes it.
 - `--non-interactive` never asks anything. A run that would have asked fails instead, naming the question and
   the flag that would have answered it.
 - `--dry-run` prints what the command would do, and writes, downloads and asks nothing.
@@ -32,7 +35,7 @@ what `--non-interactive` does; see [When sous cannot ask](repositories-consuming
 
 !> `sous clear` is the exception: without `-f` it asks even under `--non-interactive` or in CI, so pass `-f`
 whenever you script it. And `sous repo init --force` is not a confirmation; it overwrites a repository that
-already exists.
+already exists. Its `--yes` still runs waiting migrations without asking.
 
 ## Flags that control output
 
@@ -477,12 +480,45 @@ migrations run in order and none runs until every question is answered. They do 
 the last line says they wait: "Nothing failed, but 3 migrations are waiting for an answer."
 
 A migration brings a project's files in line with a newer version of sous. Each runs once for the project: the
-lockfile records the version of sous whose migrations the project last ran. While one is waiting, every other
-command prints one line saying so, and carries on.
+lockfile records the version of sous whose migrations the project last ran. Every other command runs the
+waiting ones first; see [`sous migrate`](#sous-migrate).
 
 ```bash
 sous doctor --dry-run
 sous doctor --yes
+```
+
+### `sous migrate`
+
+Runs the migrations a newer version of sous brought that this project has not run yet. Each migration's
+questions are asked before any of them runs; `--answer <name>=<value>` answers one ahead of time, `--yes` takes
+each question's default, and `--dry-run` lists what would run, with which answers, and changes nothing. Without
+a terminal, a question nothing answers leaves every migration waiting: the command lists each question and the
+`--answer` for it, and does not fail. `--skip-failed-migrations` skips a migration that fails or cannot be
+answered, runs the rest, and records the project as migrated past it, so it never runs again. `sous migrations
+run`, its earlier name, still works.
+
+Every other command runs the waiting migrations first, except `sous doctor` and `sous upgrade` (which run them
+themselves), and `sous help`, `sous --version`, `sous completion`, `sous mcp` and `sous timings show`:
+
+- With a terminal, it lists them and asks whether to run them, even when they ask nothing; their own questions
+  follow. Answering no stops the command.
+- Without a terminal, they run when nothing is left to ask. When a question is left, the command stops with
+  "Sous was upgraded without running migrations, please run 'sous migrate' or 'sous doctor', first", with each
+  question and its `--answer` under it.
+- With `--yes`, they run without asking, each question taking its default. A question with no default stops the
+  command, as above.
+- A migration that fails stops the command; with `--skip-failed-migrations`, it is skipped, with a warning, and
+  the command runs.
+
+What ran, and what was skipped, goes to standard error, so `--json` output stays clean. A tool call through
+`sous mcp` has no terminal, so it follows the rules for no terminal.
+
+```bash
+sous migrate --dry-run
+sous migrate --answer claude-code.memories=keep
+sous build --yes
+sous build --skip-failed-migrations
 ```
 
 ### `sous mcp`

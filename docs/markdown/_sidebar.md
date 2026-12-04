@@ -84,3 +84,4 @@
   - [0040: One config build per harness](adrs/0040-one-config-build-per-harness.md)
   - [0041: A target one harness's build holds reaches that harness](adrs/0041-harness-only-targets.md)
   - [0042: Retired recipes stay in the index and name their replacements](adrs/0042-retired-recipes.md)
+  - [0043: Every command runs the waiting migrations first](adrs/0043-migrations-before-every-command.md)

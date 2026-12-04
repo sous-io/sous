@@ -232,8 +232,9 @@ The rules for the list:
 - **C100.** Sous's includes follow Claude Code's imports: where a reference stands, what names
   nothing, and the order of a glob's files (S10).
 - **C101.** A plugin can register a migration (`sous.migrations.add({ version, order, up })`), and
-  the project records the version it last migrated to; `sous doctor` and `sous upgrade` run the
-  pending ones, asking any questions, which `--answer` and `--yes` also answer (S11).
+  the project records the version it last migrated to; every command runs the pending ones first
+  (`sous migrate`, `sous doctor` and `sous upgrade` run them on their own), asking any questions, which
+  `--answer` and `--yes` also answer, and `--skip-failed-migrations` skips one that fails (S11).
 - **C102.** A plugin can add a check to `sous doctor`, with an optional fix; `sous doctor` reports,
   asks before each fix, and `--dry-run` changes nothing (S11).
 - **C103.** A user can upgrade sous itself (`sous upgrade`) and update the project's recipes
@@ -251,6 +252,11 @@ The rules for the list:
   memories (S16).
 
 ## Changes
+
+### 2026-12-03: Every command runs the waiting migrations
+
+C101 reworded for S11's rule that every command runs the pending migrations first, with `sous migrate` and
+`--skip-failed-migrations`.
 
 ### 2026-11-18: The work on goal gh-146
 

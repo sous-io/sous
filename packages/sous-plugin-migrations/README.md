@@ -5,8 +5,11 @@ Sous's own migrations: the steps that bring a project's files in line with a new
 - A plugin adds one with `sous.migrations.add({ version, order, up })`.
 - The project's lockfile records the version of sous whose migrations it last ran (`migratedVersion`); every
   migration of a later version is pending. A new project's first lockfile records the version that created it.
-- `sous doctor` and `sous upgrade` run the pending ones (the hidden command `sous migrations run`).
-- Every other command prints one line when some are pending, and carries on.
+- `sous migrate` runs the pending ones (its earlier name, `sous migrations run`, still works); `sous doctor` and
+  `sous upgrade` run them too.
+- Every other command runs them first (`src/migrate-first.ts`): with a terminal it asks before; without one it
+  fails when a question is left. `--yes` and `--skip-failed-migrations`, which this plugin adds to every command
+  as global arguments, take the defaults and skip a migration that fails.
 
 ## Adding a migration
 
@@ -37,8 +40,9 @@ The plugin registers after this one (it is a built-in, loaded early). Migrations
 `order` (default 500, higher later), then in the order they were added. There is no `down`.
 
 Every question is asked before anything runs. Without a terminal, `--yes` takes each default and
-`--answer <id>=<value>` answers one; with neither, nothing runs and the command lists each question and the
-`--answer` for it. A question whose `answered` returns a value is not asked.
+`--answer <id>=<value>` answers one; with neither, nothing runs and `sous migrate` lists each question and the
+`--answer` for it. A question whose `answered` returns a value is not asked. A question may leave out `default`;
+`--yes` then cannot answer it.
 
 ## Tests
 

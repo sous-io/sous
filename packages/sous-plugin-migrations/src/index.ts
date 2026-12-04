@@ -187,9 +187,6 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
         sous.intents.add({
             intent: "migrations.run",
             summary: "Run the migrations from newer versions of sous that this project has not run",
-            description:
-                "Every command runs them first, asking before it does; this runs them on their own. Each question a " +
-                "migration asks can be answered ahead with --answer, or with its default by --yes.",
             input: runInput,
             requiresProject: true,
             // A migration may be what makes the config load again (an option a newer sous removed).
@@ -199,7 +196,7 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
                 // The name before `sous migrate`; `sous upgrade` runs it in the new copy, which may be a version without `migrate`.
                 hiddenAliases: [["migrations", "run"]],
                 flags: { yes: { short: "y", aliases: ["force"] } },
-                examples: ["sous migrate", "sous migrate --dry-run", "sous migrate --yes", "sous migrate --answer memories.location=keep", "sous migrate --skip-failed-migrations"],
+                examples: ["sous migrate", "sous migrate --dry-run", "sous migrate --yes", "sous migrate --answer claude-code.memories=keep", "sous migrate --skip-failed-migrations"],
             },
             load: () => import("./run.js"),
         });

@@ -265,6 +265,7 @@ sous.intents.add({
             ["ns", "list"],
             ["list", "namespaces"],                     // across groups
         ],
+        hiddenAliases: [],                              // words that run it but help never lists (an old name)
         positional: ["repository"],                     // sous namespace list <repository>
         examples: ["sous ns list github.com/sous-io/sous-recipes"],
         hidden: false,
@@ -291,6 +292,7 @@ sous.entities.add("cli-global-argument", {
     id: "verbose",
     schema: z.boolean().default(false),
     description: "Print more detail",
+    aliases: ["loud"],                                  // optional; `yes` and `force` also answer to -y and -f
 });
 
 sous.entities.add("cli-group", {
@@ -928,6 +930,15 @@ project loads no other plugin:
 None. (The name `sous-plugin-recipes` is an agent decision the user may overrule.)
 
 ## Changes
+
+### 2026-12-03: Global arguments take aliases; commands take hidden aliases
+
+**What changed.** A `cli-global-argument` entity may list `aliases`, and one spelled `yes` or `force` also
+answers to `-y` and `-f`, as a command's own confirmation flag does. A command whose own flag answers to a
+global argument's name keeps that flag, help lists it once, and its value reaches `ctx.globals` too. An
+intent's `cli.hiddenAliases` are command words that run it without help ever listing them. Both serve S11's
+rule that every command runs the waiting migrations first, with `--yes` on every command and `sous migrations
+run` renamed `sous migrate`. The agent's design; not yet reviewed by Luke.
 
 ### 2026-11-20: A summary line before "Done.", and `shows(level)` is public
 

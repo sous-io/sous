@@ -45,6 +45,11 @@ function migrationsCount(count: number): string {
     return count === 1 ? "1 migration" : `${count} migrations`;
 }
 
+/** Ends a description with a period, so the outcome after it reads as its own sentence. */
+function sentence(text: string): string {
+    return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /** The global arguments the listener reads, from `ctx.globals`. */
 function flagsOf(ctx: Context): { yes: boolean; skip: boolean } {
     return { yes: ctx.globals.yes === true, skip: ctx.globals["skip-failed-migrations"] === true };
@@ -120,7 +125,7 @@ export function migrateFirst(): (event: IntentBeforeEvent, ctx: Context) => Prom
 
         if (ran.length > 0) {
             ctx.reporter.list(
-                ran.map((report) => `${report.description}${report.outcome?.summary === undefined ? "" : ` ${report.outcome.summary}`}`),
+                ran.map((report) => `${sentence(report.description)}${report.outcome?.summary === undefined ? "" : ` ${report.outcome.summary}`}`),
                 { title: `${migrationsCount(ran.length)} from a newer version of sous ran; the project is now recorded as migrated to sous ${result.to}.` },
                 LogLevel.Notice,
             );
