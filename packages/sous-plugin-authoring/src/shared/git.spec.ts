@@ -45,6 +45,51 @@ describe("uncommittedChanges()", () => {
   });
 });
 
+describe("uncommittedChangesWithin()", () => {
+  /**
+   * Only changes inside the given files and folders count, so a release can
+   * ignore a project file a migration rewrote while still refusing an
+   * uncommitted recipe edit. An untracked folder counts when it holds one of
+   * the paths.
+   *
+   * rg().uncommittedChangesWithin(["recipes/core/example"]);
+   * // -> [{ status: "M", path: "recipes/core/example/a.md" }]
+   */
+  it("should report only the changes inside the given paths", async () => {
+    writeFile(repo, "recipes/core/example/a.md", "a\n");
+    commitAll(repo, "add a recipe");
+
+    writeFile(repo, "recipes/core/example/a.md", "changed\n");
+    writeFile(repo, ".sous/sous.lock.json", "{}\n");
+    writeFile(repo, "notes.txt", "scratch\n");
+    writeFile(repo, "recipes/core/fresh/b.md", "b\n");
+
+    const changed = await rg().uncommittedChangesWithin(["recipes/core/example", "recipes/core/fresh/b.md", "sous.index.json"]);
+
+    expect(changed.map((entry) => entry.path).sort()).toEqual(["recipes/core/example/a.md", "recipes/core/fresh/"]);
+  });
+
+  /**
+   * When the checkout's root is a folder below the top of the git work tree,
+   * the paths are read from that root, and a change above it never counts.
+   *
+   * // git work tree at /tmp/x, root at /tmp/x/recipes
+   * new RepoGit(git, "/tmp/x/recipes").uncommittedChangesWithin(["sous.index.json"]);
+   * // -> [{ status: "M", path: "sous.index.json" }]
+   */
+  it("should read the paths from a root below the top of the work tree", async () => {
+    writeFile(repo, "recipes/sous.index.json", "{}\n");
+    commitAll(repo, "add a nested index");
+
+    writeFile(repo, "recipes/sous.index.json", '{"formatVersion":1}\n');
+    writeFile(repo, "sous.index.json", '{"formatVersion":1}\n');
+
+    const changed = await new RepoGit(realGit(), `${repo}/recipes`).uncommittedChangesWithin(["sous.index.json"]);
+
+    expect(changed.map((entry) => entry.path)).toEqual(["sous.index.json"]);
+  });
+});
+
 describe("currentBranch()", () => {
   /**
    * The checked-out branch comes back by name; a detached HEAD has no branch
