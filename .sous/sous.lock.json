@@ -51,13 +51,13 @@
       "version": "1.0.3"
     },
     "core/sous-skills": {
-      "hash": "sha256-7692b2ed66ef5b79540cf5c5312913a870a8461380e5afa7e41dca380cebc5ad",
+      "hash": "sha256-1ea77f7f8ae3198f0c81dfb5c25e4c6e3ffa2a8477a8a500bbda3f1aa3fa283d",
       "kind": "subscribes",
       "repo": "sous-recipes",
       "requestedBy": [
         "project"
       ],
-      "version": "1.1.7"
+      "version": "1.1.8"
     },
     "engineering/design-tenets": {
       "hash": "sha256-6c08cc8f33ae0d20ee7ee767a11015fd29e7a4014448a3ab80bb6964b6df160d",
