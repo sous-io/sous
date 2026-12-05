@@ -454,7 +454,7 @@ describe("the build intent with --latest and --update", () => {
                 handle: async (input) => {
                     calls.push(input);
 
-                    return IntentOutputs.of({ applied: false, nothingToUpdate: true, trusted: [], dryRun: false, followUps: [], ...result }, { summary: "Nothing to update." });
+                    return IntentOutputs.of({ applied: false, nothingToUpdate: true, trusted: [], dryRun: false, followUps: [], ...result }, { summary: "Nothing to update." }) as never;
                 },
             });
         });
@@ -496,7 +496,7 @@ describe("the build intent with --latest and --update", () => {
             extra: [updater(calls)],
         });
         const outputs = await h.engine.submit({ intent: "build", input: { update: true, yes: true, answer: ["a=1"], latest: true } }, { reporter: h.reporter });
-        const result = outputs.toPlain() as BuildResult;
+        const result = outputs.toPlain() as unknown as BuildResult;
 
         expect(calls).toEqual([{ buildFollows: true, yes: true, answer: ["a=1"] }]);
         expect(h.world.compileCalls).toHaveLength(1);
