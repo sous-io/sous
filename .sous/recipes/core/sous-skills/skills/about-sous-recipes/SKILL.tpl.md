@@ -151,9 +151,25 @@ The fields in that example, and the ones it leaves out:
   acceptable; the `prompt` is one plain question. An example is only shown beside the question,
   never stored or offered as an answer; a `default` is the answer of last resort. Both MUST fit the
   declared type.
-- Every variable MUST provide a conservative default: the answer that does the least harm when the
-  project never chose one. For example, a setting for whether the agent may merge pull requests on
-  its own defaults to "only when asked", never to "always".
+- Every variable MUST either provide a conservative default (the answer that does the least harm
+  when the project never chose one: a setting for whether the agent may merge pull requests on its
+  own defaults to "only when asked", never to "always"), or every known use of it MUST handle a
+  missing value. Handling means more than still working: the result tells the agent what is
+  missing and how to make it whole, in this order of preference:
+  1. the agent works the value out itself, and says so;
+  2. the agent offers to find the value and fill the answer in for the user
+     (`sous vars ask <name> --answer <name>=<value>`, then a build);
+  3. only when the user alone can supply it (a secret, a personal choice), the agent asks the user
+     and points at `sous vars ask <name>`.
+
+  A missing value MUST NEVER produce a broken command, a wrong path, an invalid file, or text that
+  reads as if the value were known. Sous itself allows a variable with no default (`default` is
+  optional): this is a rule for agents, so never add a release check or a schema change to enforce
+  it. In a template, test {% raw %}`{% if v == blank %}`{% endraw %} or `!= blank`, never a bare
+  {% raw %}`{% if v %}`{% endraw %}: an unanswered variable is undefined, and an empty answer `""`
+  passes a bare `if`. [variables-without-a-default.md](references/variables-without-a-default.md)
+  shows five template cases, and the rules for hooks, scripts, plugin code and recipes passing a
+  value on.
 - `priority` (`standard` when absent, or `high`) decides whether `sous subscription add` and
   `sous update` ask the variable. A `standard` variable whose default fits is not asked: its default
   is used, not stored, and listed under "Defaults used". A `high` variable is asked even when it has
@@ -162,6 +178,13 @@ The fields in that example, and the ones it leaves out:
   expected to replace. Only sous 1.4.0 or later reads `priority`, and `sous repo release` warns
   about every recipe that uses it. When several recipes define one name, it is `high` if any
   definition is.
+- `allowEmpty: true` makes an empty answer (`NAME=""`) valid. Without it an empty answer is not
+  valid, for an optional variable too: it is refused when given up front, Enter with nothing typed
+  skips an optional question, and an empty value already stored counts as unanswered (the build
+  warns). So `""` reaches a template only for a variable with `allowEmpty: true`; set it only when
+  "deliberately empty" means something other than "not answered". When several recipes define one
+  name, empty is allowed only if every definition allows it. Only sous 1.5.0 or later reads it,
+  and `sous repo release` warns about every recipe that uses it; taking it away is a major bump.
 - `scope: local` stores the answer in the gitignored `.sous/.env.local`; use it for anything that
   belongs to one person or one machine. `scope: shared`, the default, stores it in the committed
   `.sous/.env`.
@@ -180,8 +203,8 @@ the variable is there wherever this recipe is, and MUST NOT redefine it; branch 
 template rather than telling the agent to look the setting up (`about-liquid-templates` shows how).
 
 When two recipes do define one name, the project is asked one question built from the strictest
-combination: secret, `local`, required or `high` priority if any definition is, and only the values every definition
-accepts. When no value can satisfy both (different types, no shared `enum` option), each recipe is
+combination: secret, `local`, required or `high` priority if any definition is, an empty answer allowed only if
+every definition allows it, and only the values every definition accepts. When no value can satisfy both (different types, no shared `enum` option), each recipe is
 asked separately under its recipe-scoped name.
 
 ## Depends, Subscribes and Recommends

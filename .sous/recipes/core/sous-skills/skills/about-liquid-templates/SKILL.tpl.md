@@ -281,8 +281,11 @@ project's variables change.
    use a variable. When no suitable variable exists, add one to the project's sous
    config file (the file that defines the project's `_vars`).
 2. **Guard project-specific blocks with conditionals.** If a section only applies when
-   a variable is set, wrap it in {% raw %}`{% if varName %} ... {% endif %}`{% endraw %} so the
-   block disappears cleanly for projects that don't define it.
+   a variable is set, wrap it in {% raw %}`{% if varName != blank %} ... {% endif %}`{% endraw %} so the
+   block disappears cleanly for projects that don't define it. Test with `!= blank`, not a bare
+   {% raw %}`{% if varName %}`{% endraw %}, which an empty answer `""` passes. For a recipe
+   variable with no default, the block's absence must also tell the agent what is missing and how
+   to fill it in; `about-sous-recipes` ("Variables") holds that rule and its examples.
 3. **Prefer derived variables over raw values.** Example: `ticketPrefix` is derived
    from `jiraProjectKey`; templates use `ticketPrefix` so they stay correct if the
    key changes.
