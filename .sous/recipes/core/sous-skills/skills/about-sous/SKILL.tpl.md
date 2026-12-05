@@ -77,6 +77,11 @@ which is read-only build input: an edit there is lost and reaches nobody. Change
 
 YOU MUST load `about-sous-repos` before running these commands.
 
+`sous repo contribute` is ALWAYS the default way to change a recipe's file, because the steps a
+contribution needs are built into it. Open a pull request directly in the recipe's repository
+only when the user explicitly asks for one. When a sous command fails, report the failure to the
+user, with the command and its output, so sous can be fixed; NEVER work around it.
+
 ## Where Your Skills Live
 
 Skills for this project live at `{{ skillsRoot }}`. That is the source directory Sous
