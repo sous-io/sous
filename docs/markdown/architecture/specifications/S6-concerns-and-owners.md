@@ -323,6 +323,7 @@ root is the parent of the directory holding that file, as `sousDir` is defined t
 | Asking a question (L3, services never print, prompt or exit; L4, every prompt has a flag) | the `Prompter` interface |
 | The error classes every plugin throws | `SousError`, `ConfigError`, `NonInteractiveError` |
 | Reading a yes-or-no value from text (a flag's value, an answer, an environment variable) | `indicatesEnabled`, with `BOOLEAN_SPELLINGS` for messages |
+| Whether sous runs in continuous integration (`CI` set, not empty, not a "no" spelling): no prompts, and no always-pull moves | `inContinuousIntegration` |
 
 ```ts
 // Every reporting method is defined once, in BaseReporter; Reporter is its public members.
@@ -591,7 +592,7 @@ byte, and an executable source gives an executable output, templated or not.
 | --- | --- | --- |
 | The one build path, used by `build`, `compile`, `launch`, `init` and every front end | `build` | intent |
 | Compiling without recipes (`sous compile`) | `compile` | intent |
-| Preparing for a build: seed core, lock new subscriptions, restore, check upstream | `build.prepare` | intent, internal |
+| Preparing for a build: seed core, lock new subscriptions, restore, check upstream (every index first with `--latest`; no always-pull move in CI) | `build.prepare` | intent, internal |
 | Prune and clear | `prune`, `clear` | intents |
 | Watch mode | `build.watch` | intent, background; submits a `build` chain for each change |
 | The watch settings | the `watch` config key | `config-key` entity |
@@ -1075,6 +1076,20 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-05: Deciding whether sous runs in CI; `build --update` runs the `update` intent
+
+A new row in sous-plugin-api: whether sous runs in continuous integration is decided by
+`inContinuousIntegration`, which the terminal prompter and `build.prepare` both call, instead of the
+prompter reading `CI` itself. `build` gains `--latest` (`build.prepare` reads every index upstream
+first) and `--update`, which runs the `update` intent of `sous-plugin-recipes` by name, with no
+second way of updating, and takes its answering flags from that plugin's exported schema
+(`updateAnswerFlags`). In CI, `build.prepare` moves no pin because of always-pull. Rulings by Luke
+in an agent session (2026-12-05), recorded in ADR 0053:
+
+> "sous build --update would do the same as plain sous update. I'll have it call the update command
+> rather than add a second way of updating. Its --yes, --answer and recommendation flags would then
+> need to work on build --update too, because the update can ask questions. <- agreed"
 
 ### 2026-12-05: The index cache owns the dry-run mode
 

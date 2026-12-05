@@ -225,7 +225,8 @@ pins. The check notes the recipes it downloaded, `--dry-run` included.
 - `sous upgrade` (intent `upgrade`) moves sous itself to a newer version, with every flag `sous update` had, plus
   `--answer` for the new version's migrations. It always runs in the copy that was invoked.
 - `sous update [REF]` (intent `update`) moves the project's pinned recipe versions to the newest their ranges
-  allow; `--dry-run` prints the plan. `sous subscription update` and `sous recipe update` are aliases of it, so
+  allow, then builds, also when nothing moved, unless `--no-build` (ADR 0053); `--dry-run` prints the plan.
+  `sous build --update` runs this intent, then builds once. `sous subscription update` and `sous recipe update` are aliases of it, so
   `sous recipe update`, which used to print a plan, now performs the update. The plan is the internal intent
   `recipe.plan-update`.
 - There is no deprecation step and no notice.
