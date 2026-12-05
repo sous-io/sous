@@ -97,3 +97,4 @@
   - [0050: Browsing refreshes a stale index, and every dry run reads upstream and writes nothing](adrs/0050-dry-runs-read-upstream.md)
   - [0051: One function reads every yes-or-no value from text](adrs/0051-indicates-enabled.md)
   - [0052: Every report of an update says what it changes, and a release records each version's contents](adrs/0052-update-change-summaries.md)
+  - [0053: sous build --latest and --update, sous update always builds, and CI holds pins](adrs/0053-build-latest-and-update.md)

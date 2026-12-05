@@ -52,5 +52,18 @@ export const yesFlag: CliFlagOptions = { short: "y", aliases: ["force", "trust"]
 /** CLI options of `--yes` where today's CLI has no `--trust`. */
 export const yesFlagNoTrust: CliFlagOptions = { short: "y", aliases: ["force"] };
 
+/**
+ * The flags of `update` that answer its questions ahead of time, which a command running `update`
+ * passes on (`sous build --update`). Each has the same name and meaning there.
+ */
+export const updateAnswerFlags: Record<string, JsonSchema> = {
+    yes: yesNotRecommendations,
+    acceptRecommendations,
+    declineRecommendations,
+    acceptFirst,
+    answer,
+    answersFile,
+};
+
 /** CLI options of `--latest`. */
 export const latestFlag: CliFlagOptions = { aliases: ["remote"] };

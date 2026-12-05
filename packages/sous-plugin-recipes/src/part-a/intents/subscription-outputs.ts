@@ -18,6 +18,7 @@ import type {
     SubscriptionToggleResult,
     SubscriptionUpdateResult,
 } from "../../types.js";
+import { BUILD_FOLLOWS } from "../followups.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate } from "../update-plan.js";
 import { describeTarget, pendingLine, PENDING_FOOTER, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import {
@@ -297,7 +298,7 @@ export function subscriptionUpdateOutputs(ctx: Pick<Context, "reporter">, result
     outputs.push(
         sentence(
             `The lockfile now pins the newest versions the ranges allow for ${scope}${except}. This project's subscriptions are exactly as they were.` +
-                (build?.outputs !== undefined || result.plan.diff.unchanged ? "" : " The project was not rebuilt."),
+                (build?.outputs !== undefined || build?.skipped === BUILD_FOLLOWS || result.plan.diff.unchanged ? "" : " The project was not rebuilt."),
         ),
     );
 

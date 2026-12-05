@@ -2,6 +2,7 @@ import { createInterface, type Interface } from "node:readline";
 import {
     type ChoiceQuestion,
     type ConfirmQuestion,
+    inContinuousIntegration,
     indicatesEnabled,
     NonInteractiveError,
     type Prompter,
@@ -238,9 +239,9 @@ export function canPrompt(
  * question raises quotes it, as the CLI before 1.0 did: "sous cannot ask" is baffling on its own
  * when only `CI=1` in the shell made it true.
  *
- * `CI` unset or empty means not in CI. Any other value is read with `indicatesEnabled`, and a value
- * it does not recognize (a CI system's name, say) still means a CI run, so `CI=no` and `CI=off`
- * allow questions and `CI=github` does not.
+ * Whether `CI` says a CI run is decided by `inContinuousIntegration` (sous-plugin-api): unset or
+ * empty means not in CI, and a value `indicatesEnabled` does not recognize (a CI system's name,
+ * say) still means a CI run, so `CI=no` and `CI=off` allow questions and `CI=github` does not.
  *
  * ```ts
  * whyCannotPrompt(io, { CI: "true" });   // "the 'CI' environment variable is set to 'true'"
@@ -256,10 +257,8 @@ export function whyCannotPrompt(
         return "the '--non-interactive' flag was passed";
     }
 
-    const ci = env.CI;
-
-    if (ci !== undefined && ci.trim() !== "" && indicatesEnabled(ci, true) === true) {
-        return `the 'CI' environment variable is set to '${ci}'`;
+    if (inContinuousIntegration(env)) {
+        return `the 'CI' environment variable is set to '${env.CI}'`;
     }
 
     const stdin = io.stdin.isTTY === true;

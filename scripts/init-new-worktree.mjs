@@ -3,10 +3,10 @@
 //
 //   1. copies the files git leaves out of a new worktree (they are gitignored) from the main checkout,
 //   2. installs the dependencies, when they changed or are missing,
-//   3. moves the recipe pins to the newest versions their ranges allow (`sous update`), every time,
-//      so the checkout always has the latest recipes,
-//   4. builds the agent files (the instructions and skills a coding agent reads), when their sources
-//      or the pins changed, or they are missing.
+//   3. runs `sous build --update --rebuild --yes`, every time: it moves the recipe pins to the newest
+//      versions their ranges allow, so the checkout always has the latest recipes, then builds the
+//      agent files (the instructions and skills a coding agent reads) from scratch. `--yes` answers
+//      the update's questions with their defaults, since git hooks have no terminal.
 //
 // It runs by itself:
 //
@@ -18,8 +18,8 @@
 //
 // You can also run it by hand from anywhere in the checkout: node scripts/init-new-worktree.mjs
 //
-// Running it again is safe. Every run asks the recipe repositories for newer versions, so it needs a
-// few seconds even when there is nothing else to do. `sous init hooks` wrote this file
+// Running it again is safe. Every run asks the recipe repositories for newer versions and builds the
+// agent files again, so it needs a few seconds even when there is nothing else to do. `sous init hooks` wrote this file
 // once; it belongs to the project now, and sous never changes it again. Change it as you like.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -43,14 +43,9 @@ const COPY_FROM_MAIN_CHECKOUT = [
 // The package manager that installs the dependencies, or null when the project has none.
 const PACKAGE_MANAGER = "pnpm";
 
-// The command that moves the recipe pins to the newest versions their ranges allow, without building.
-const UPDATE_COMMAND = ["pnpm", "run", "sous:update"];
-
-// The lockfile the update rewrites when a pin moves.
-const LOCKFILE = ".sous/sous.lock.json";
-
-// The command that builds the agent files.
-const BUILD_COMMAND = ["pnpm", "run", "sous:build"];
+// The command that moves the recipe pins to the newest versions their ranges allow, then builds the
+// agent files from scratch: `sous build --update --rebuild --yes`.
+const BUILD_COMMAND = ["pnpm", "run", "sous:build:update"];
 
 // Files the build writes. When one is missing, a Claude Code session start builds them.
 const AGENT_FILES = [".claude/rules/SOUS-MEMORIES.md"];
@@ -60,9 +55,6 @@ const HOOKS_FOLDER = ".githooks";
 
 // Files whose change means the dependencies must be installed again.
 const DEPENDENCY_FILES = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
-
-// Files and folders whose change means the agent files must be built again.
-const BUILD_INPUTS = [".sous", ...DEPENDENCY_FILES];
 
 // ------------------------------------------------------------------------------------------------
 // Helpers
@@ -99,11 +91,6 @@ function run(command, cwd) {
     }
 
     return result.status === 0;
-}
-
-// A file's text, or null when it does not exist.
-function readFile(file) {
-    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
 }
 
 // Whether a command can be started at all.
@@ -196,8 +183,8 @@ function copyFromMainCheckout(checkout) {
     }
 }
 
-// Copies, installs and builds, as asked. Returns whether every step that ran succeeded.
-function setUp(checkout, { install, build }) {
+// Copies, installs as asked, then updates and builds. Returns whether every step that ran succeeded.
+function setUp(checkout, { install }) {
     process.env[RUNNING] = "1";
 
     // Git sets these for its hooks; the install and the build must find the repository themselves.
@@ -220,17 +207,8 @@ function setUp(checkout, { install, build }) {
         return false;
     }
 
-    // A failed update (no network, for example) leaves the pins where they were; the build still runs.
-    const pinsBefore = readFile(path.join(checkout.top, LOCKFILE));
-
-    if (!run(withPackageManager(UPDATE_COMMAND, manager), checkout.top)) {
-        say("The recipes were not updated, so this checkout keeps the versions its lockfile pins.");
-    }
-
-    const pinsMoved = readFile(path.join(checkout.top, LOCKFILE)) !== pinsBefore;
-    const needsBuild = build || needsInstall || pinsMoved || missingAgentFiles(checkout.top).length > 0;
-
-    if (needsBuild && !run(withPackageManager(BUILD_COMMAND, manager), checkout.top)) {
+    // A repository sous cannot reach (no network, for example) keeps its pins; the build still runs.
+    if (!run(withPackageManager(BUILD_COMMAND, manager), checkout.top)) {
         return false;
     }
 
@@ -293,7 +271,7 @@ function main(argv) {
     switch (caller) {
         // By hand: everything.
         case undefined:
-            return setUp(checkout, { install: true, build: true });
+            return setUp(checkout, { install: true });
 
         // git checkout, git switch, git worktree add, and a clone's first checkout. The third
         // argument is 1 for a branch checkout and 0 for a checkout of single files.
@@ -306,10 +284,10 @@ function main(argv) {
             }
 
             if (NO_COMMIT.test(previous ?? "")) {
-                return setUp(checkout, { install: true, build: true });
+                return setUp(checkout, { install: true });
             }
 
-            return setUp(checkout, { install: changed(previous, current, DEPENDENCY_FILES, checkout.top), build: changed(previous, current, BUILD_INPUTS, checkout.top) });
+            return setUp(checkout, { install: changed(previous, current, DEPENDENCY_FILES, checkout.top) });
         }
 
         // git merge and git pull: ORIG_HEAD is where the branch was before.
@@ -320,7 +298,7 @@ function main(argv) {
                 return true;
             }
 
-            return setUp(checkout, { install: changed("ORIG_HEAD", "HEAD", DEPENDENCY_FILES, checkout.top), build: changed("ORIG_HEAD", "HEAD", BUILD_INPUTS, checkout.top) });
+            return setUp(checkout, { install: changed("ORIG_HEAD", "HEAD", DEPENDENCY_FILES, checkout.top) });
         }
 
         // The package script, after the dependencies were installed. In CI, and when a package is
@@ -330,7 +308,7 @@ function main(argv) {
                 return true;
             }
 
-            return setUp(checkout, { install: false, build: true });
+            return setUp(checkout, { install: false });
         }
 
         case "session-start":
@@ -341,7 +319,7 @@ function main(argv) {
         // Started by sessionStart, with its output going to the log.
         case "background":
             try {
-                return setUp(checkout, { install: true, build: true });
+                return setUp(checkout, { install: true });
             } finally {
                 fs.rmSync(path.join(checkout.gitDir, "init-new-worktree.lock"), { force: true });
             }

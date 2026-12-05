@@ -87,6 +87,8 @@ export interface World {
     indexHashes: Record<string, string>;
     indexes: { indexes: CachedIndex[]; failed: IndexReadFailure[] };
     indexCalls: number;
+    /** The options of each `getAll` call, in order. */
+    indexOptions: Array<{ latest?: boolean }>;
     /** Repositories whose stale fallback was already reported. */
     staleNoticed: Set<string>;
     active: ActiveRecipeEntity[];
@@ -129,6 +131,7 @@ export function newWorld(root: string): World {
         indexHashes: {},
         indexes: { indexes: [], failed: [] },
         indexCalls: 0,
+        indexOptions: [],
         staleNoticed: new Set(),
         active: [],
         skipped: [],
@@ -376,8 +379,9 @@ export function standIns(world: World): PluginDefinition[] {
             variables: () => [],
         }));
         sous.services.add("recipes.index-cache", () => ({
-            getAll: async () => {
+            getAll: async (options?: { latest?: boolean }) => {
                 world.indexCalls += 1;
+                world.indexOptions.push(options ?? {});
 
                 return world.indexes;
             },
@@ -434,7 +438,7 @@ export interface Harness {
 
 /** Starts a harness. */
 export async function harness(
-    options: { world?: (world: World) => void; plugin?: BuildPluginOptions; project?: ProjectInfo; extra?: PluginDefinition[] } = {},
+    options: { world?: (world: World) => void; plugin?: BuildPluginOptions; project?: ProjectInfo; extra?: PluginDefinition[]; env?: Record<string, string> } = {},
 ): Promise<Harness> {
     const project = options.project ?? tempProject();
     const world = newWorld(project.root);
@@ -444,6 +448,7 @@ export async function harness(
     const reporter = new BufferedReporter();
     const engine = createEngine({
         project,
+        ...(options.env === undefined ? {} : { env: options.env }),
         builtIns: [...standIns(world), createBuildPlugin(options.plugin), ...(options.extra ?? [])],
         reporter: new BufferedReporter(),
     });

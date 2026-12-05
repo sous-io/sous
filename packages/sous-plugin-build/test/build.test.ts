@@ -444,6 +444,101 @@ describe("the build intent and retired recipes", () => {
     });
 });
 
+describe("the build intent with --latest and --update", () => {
+    /** A stand-in for `update` that records what it was asked and returns `result` with one sentence shown. */
+    function updater(calls: unknown[], result: Record<string, unknown> = {}) {
+        return plugin("test-update", (sous) => {
+            sous.intents.add({
+                intent: "update",
+                internal: true,
+                handle: async (input) => {
+                    calls.push(input);
+
+                    return IntentOutputs.of({ applied: false, nothingToUpdate: true, trusted: [], dryRun: false, followUps: [], ...result }, { summary: "Nothing to update." }) as never;
+                },
+            });
+        });
+    }
+
+    /**
+     * --latest has preparing read every index upstream, whatever its age.
+     *
+     * sous build --latest; // -> recipes.index-cache getAll({ latest: true })
+     */
+    it("should read every index upstream before building with --latest", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": { version: "1.0.0", repo: "acme", requestedBy: ["project"] } } } as never;
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+            },
+        });
+
+        await h.run<BuildResult>("build", { latest: true });
+
+        expect(h.world.indexOptions).toEqual([{ latest: true }]);
+    });
+
+    /**
+     * --update runs the update intent first, passing on its flags and --dry-run and telling it the
+     * build follows, then builds once; the update's outputs come before the build's data, which
+     * carries the update's result. --latest is not repeated: the update has just read upstream.
+     *
+     * sous build --update --yes --answer a=1 --latest
+     * // -> update { buildFollows: true, yes: true, answer: ["a=1"] }, one compile, getAll({})
+     */
+    it("should run the update first, then build once", async () => {
+        const calls: unknown[] = [];
+        const h = await harness({
+            world: (world) => {
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": { version: "1.0.0", repo: "acme", requestedBy: ["project"] } } } as never;
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+            },
+            extra: [updater(calls)],
+        });
+        const outputs = await h.engine.submit({ intent: "build", input: { update: true, yes: true, answer: ["a=1"], latest: true } }, { reporter: h.reporter });
+        const result = outputs.toPlain() as unknown as BuildResult;
+
+        expect(calls).toEqual([{ buildFollows: true, yes: true, answer: ["a=1"] }]);
+        expect(h.world.compileCalls).toHaveLength(1);
+        expect(h.world.indexOptions).toEqual([{}]);
+        expect(outputs.toArray().map((output) => output.summary)).toEqual(["Nothing to update.", undefined]);
+        expect(result.ok).toBe(true);
+        expect(result.update).toMatchObject({ nothingToUpdate: true });
+        expect(h.reporter.styled(ReportEntryStyle.OperationStart).map((entry) => entry.message)).toContain("Building the project");
+    });
+
+    /**
+     * --dry-run applies to both: the update is a dry run, and so is the build after it.
+     *
+     * sous build --update --dry-run; // -> update { dryRun: true, buildFollows: true }, compile { dryRun: true }
+     */
+    it("should pass a dry run on to the update and build as a dry run", async () => {
+        const calls: unknown[] = [];
+        const h = await harness({ extra: [updater(calls, { dryRun: true })] });
+
+        await h.run<BuildResult>("build", { update: true, dryRun: true });
+
+        expect(calls).toEqual([{ buildFollows: true, dryRun: true }]);
+        expect(h.world.compileCalls).toEqual([{ dryRun: true, reportEnd: false }]);
+        expect(h.world.lockWrites.every((write) => write.dryRun)).toBe(true);
+    });
+
+    /**
+     * An update's flag without --update is an error naming the flag and --update, and nothing runs.
+     *
+     * sous build --yes; // -> "'--yes' answers the questions an update asks, so it needs '--update'."
+     */
+    it("should refuse an update's flag without --update", async () => {
+        const h = await harness();
+
+        await expect(h.run("build", { yes: true })).rejects.toThrow("'--yes' answers the questions an update asks, so it needs '--update'.");
+        await expect(h.run("build", { acceptRecommendations: true, answer: ["a=1"] })).rejects.toThrow(
+            "'--answer', '--accept-recommendations' answer the questions an update asks, so they need '--update'.",
+        );
+        expect(h.world.compileCalls).toEqual([]);
+    });
+});
+
 describe("the compile intent", () => {
     /**
      * compile compiles every target, without preparing or pruning.

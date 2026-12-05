@@ -2281,6 +2281,12 @@ export interface SubscriptionUpdateInput extends RecipeChangeFlags, AnswerFlags,
     ref?: string;
     yes?: boolean;
     acceptFirst?: boolean;
+    /**
+     * Set by `sous build --update`, which builds itself once the update returns: the update runs no
+     * build of its own, and its result records the build as left to that command, not as skipped by
+     * `--no-build`.
+     */
+    buildFollows?: boolean;
 }
 
 /** The result of `update`. */

@@ -238,6 +238,35 @@ function reportNewer(newer: BuildPrepareResult["newer"], reporter: Reporter, cha
 }
 
 /**
+ * The versions always-pull would have moved in a build that runs in continuous integration, which
+ * moved nothing: each recipe with the version it stays at and the setting that asks for always-pull,
+ * then a note saying why nothing moved.
+ */
+function reportHeldInCI(held: BuildPrepareResult["heldInCI"], reporter: Reporter, changes?: BuildPrepareResult["changes"]): void {
+    if (held === undefined || held.length === 0) {
+        return;
+    }
+
+    reporter.variables(
+        held.map((entry) => {
+            const facts = summaryOf(changes, entry);
+
+            return {
+                label: entry.key,
+                value: entry.to,
+                detail: `this project pins ${entry.from}${alone(entry)}; ${entry.setBy}${entry.setBy.includes(", which ") ? "," : ""} is set to always pull${entry.staleIndex === true ? "; seen in the copy of the index sous already had, which may be out of date" : ""}`,
+                ...(facts === undefined ? {} : { facts }),
+            };
+        }),
+        "Not moved, because this build runs in continuous integration",
+        LogLevel.Notice,
+    );
+    reporter.note(
+        "The 'CI' environment variable is set, so this build uses exactly the versions the lockfile pins and always-pull moves nothing. In CI, only 'sous update' or 'sous build --update' moves pins.",
+    );
+}
+
+/**
  * One line per skipped recipe, saying why.
  *
  * ```ts
@@ -365,6 +394,7 @@ export function reportPrepared(result: BuildPrepareResult, reporter: Reporter, d
     reportRestored(result.restored, reporter);
     reportRestoreFailures(result.restored, reporter);
     reportNewer(result.newer, reporter, result.changes);
+    reportHeldInCI(result.heldInCI, reporter, result.changes);
     reportUnanswered(result.unanswered, reporter);
     reportEmptyAnswers(result.emptyAnswers ?? [], reporter);
     reportUnanswerable(result.unanswerable, reporter);

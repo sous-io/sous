@@ -413,10 +413,29 @@ each rebuild, with the flags it was started with. `sous prune` runs none of the 
 commands that build (`init`, `launch`, `subscription add` and the like) run the same steps without these flags,
 so a failed check stops them too; run `sous build --ignore-failed-checks` first when that is what you want.
 
+Two flags decide how current the recipes are before the build:
+
+- `--latest` reads every trusted repository's index from upstream first, however recently it was read, and
+  caches it, so the newer versions the build lists and the pins always-pull moves are current. Without it, a
+  build reads upstream only once the cached index is older than `store.freshnessSeconds` (five minutes).
+- `--update` runs `sous update` first, then builds: the same update, with the same questions, so it takes
+  `--yes`, `--answer`, `--answers-file`, `--accept-recommendations`, `--decline-recommendations` and
+  `--accept-first`. It implies `--latest`. Those flags without `--update` are an error.
+
+`--dry-run` applies to both: the update prints its plan, the build shows what it would write, and nothing is
+written.
+
+In continuous integration (the `CI` environment variable set, as described under
+[Yes-or-no values](#yes-or-no-values)), always-pull moves nothing: the build uses exactly the pins the
+committed lockfile holds, and lists the versions always-pull would have moved, under "Not moved, because this
+build runs in continuous integration". Only `sous update` and `sous build --update` move pins in CI.
+
 ```bash
 sous build
 sous build --watch
 sous build --keep-going
+sous build --latest
+sous build --update --rebuild --yes
 ```
 
 ### `sous compile`, `sous prune`, `sous clear`
@@ -493,7 +512,9 @@ sous search task
 ### `sous update [REF]`
 
 Moves the lockfile's pins to the newest versions their ranges allow, then rebuilds: every subscription, or only
-the repository, namespace or recipe `REF` names. Under each pin it moves, the plan says what the update changes:
+the repository, namespace or recipe `REF` names. It reads every trusted repository's index from upstream first,
+however recently it was read. It builds every time, also when no pin moved, unless `--no-build` is given, so
+`sous update` and `sous build --update` do the same thing. Under each pin it moves, the plan says what the update changes:
 the skills, memories and other files it adds, updates and removes, and its question and dependency changes, read
 from the repository's index. `--dry-run` prints the plan and changes nothing. It asks before
 it changes anything and before trusting a repository a newer version needs; `--yes` answers yes, and
@@ -507,6 +528,7 @@ time, and `--yes` does not.
 ```bash
 sous update --dry-run
 sous update workflow/task-files --yes
+sous update --no-build
 ```
 
 ### `sous set SETTING REFS...`, `sous unset SETTING [REFS...]`, `sous get WORDS...`

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BOOLEAN_SPELLINGS, indicatesEnabled } from "./booleans.js";
+import { BOOLEAN_SPELLINGS, inContinuousIntegration, indicatesEnabled } from "./booleans.js";
 
 describe("indicatesEnabled()", () => {
     /**
@@ -89,5 +89,33 @@ describe("BOOLEAN_SPELLINGS", () => {
             expect(indicatesEnabled(on!)).toBe(true);
             expect(indicatesEnabled(off!)).toBe(false);
         }
+    });
+});
+
+describe("inContinuousIntegration()", () => {
+    /**
+     * inContinuousIntegration should read a "CI" set to an "on" spelling, or to a word it does not
+     * recognize (a CI system's name), as a run in CI.
+     *
+     * inContinuousIntegration({ CI: "github" });
+     * // -> true
+     */
+    it.each(["true", "1", "yes", "github"])("should read CI=%j as a run in CI", (value) => {
+        expect(inContinuousIntegration({ CI: value })).toBe(true);
+    });
+
+    /**
+     * inContinuousIntegration should read a "CI" that is unset, empty or an "off" spelling as a run
+     * outside CI.
+     *
+     * inContinuousIntegration({ CI: "off" });
+     * // -> false
+     */
+    it("should read an unset, empty or off CI as a run outside CI", () => {
+        expect(inContinuousIntegration({})).toBe(false);
+        expect(inContinuousIntegration({ CI: "" })).toBe(false);
+        expect(inContinuousIntegration({ CI: "  " })).toBe(false);
+        expect(inContinuousIntegration({ CI: "false" })).toBe(false);
+        expect(inContinuousIntegration({ CI: "no" })).toBe(false);
     });
 });

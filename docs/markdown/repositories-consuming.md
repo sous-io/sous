@@ -441,10 +441,19 @@ What it will and will not do:
   `sous build` move it the same way, and say so: the subscribe plan names the move before it asks,
   and the build says the pin moved because `core` follows the installed sous.
 
-It rebuilds the project afterwards. `--dry-run` reads the indexes upstream as the real update does
-and prints the plan, writing nothing; a version whose dependencies or questions its index does not
-record is downloaded into a temporary directory to read them, as described under
-[Dry runs](#dry-runs). `--no-build` skips the rebuild.
+It rebuilds the project afterwards, also when no pin moved; `--no-build` skips that. `sous build
+--update` is the same update followed by the same build, so it takes the update's flags (`--yes`,
+`--answer`, `--answers-file`, `--accept-recommendations`, `--decline-recommendations`,
+`--accept-first`) beside the build's own, such as `--rebuild`:
+
+```bash
+sous build --update --rebuild --yes
+```
+
+`--dry-run` reads the indexes upstream as the real update does and prints the plan, writing
+nothing; a version whose dependencies or questions its index does not record is downloaded into a
+temporary directory to read them, as described under [Dry runs](#dry-runs). On `sous build
+--update`, `--dry-run` applies to both the update and the build.
 
 ## Version settings
 
@@ -452,8 +461,8 @@ Three settings decide which versions the lockfile may pin, and whether a build m
 own:
 
 - `always-pull` (`boolean = false`): `true` makes a build install the newest version inside the
-  range whenever one is published, instead of keeping the pinned one; `false` keeps the pin until
-  `sous update` moves it.
+  range whenever one is published, instead of keeping the pinned one, except in continuous
+  integration, where a build moves no pin; `false` keeps the pin until `sous update` moves it.
 - `range` (`string = "*"`): the versions the recipe may be pinned at, as an npm version range; `*`,
   or the word `any` when you set it, allows any version. `max-version` and `version` are other
   names for it.
@@ -704,7 +713,9 @@ depends on one decides for itself when to stop.
 A build holds the versions the lockfile pins and does not talk to the network on every run. Sous
 asks a repository for a newer index only when it has never asked, when the freshness window has
 lapsed (`store.freshnessSeconds`, five minutes by default), or when a command forces it (`--latest`,
-and `sous update`, which always reads upstream). The browsing commands (`sous search`, `recipe list`
+on a build or a browsing command, and `sous update` and `sous build --update`, which always read
+upstream). `sous build --latest` reads every trusted repository's index before the build, so the
+pins always-pull moves and the newer versions it lists are as current as they can be. The browsing commands (`sous search`, `recipe list`
 and the others under [Find a recipe](#find-a-recipe)) follow the same window, and so does every
 `--dry-run`; a failed
 check never breaks a build, because the cached index is used instead. When a recipe or a version
@@ -730,6 +741,20 @@ $ sous build
 Set it with `sous set always-pull`, with `--always-pull` on `sous subscription add`, or on an entry
 in the config. Without it, `sous update` is how a pin moves; see
 [Moving to newer versions](#moving-to-newer-versions).
+
+In continuous integration, always-pull moves nothing, so a CI build uses exactly the pins in the
+committed lockfile. A build counts as CI when the `CI` environment variable is set, not empty, and not
+a [spelling of no](commands.md#yes-or-no-values). It lists what always-pull would have moved instead:
+
+```term
+$ CI=true sous build
+▶ Not moved, because this build runs in continuous integration:
+
+    workflow/task-files: 1.3.0 this project pins 1.2.0; the subscription to the namespace 'workflow' is set to always pull
+
+  The 'CI' environment variable is set, so this build uses exactly the versions the lockfile pins
+  and always-pull moves nothing. In CI, only 'sous update' or 'sous build --update' moves pins.
+```
 
 Every other repository the lockfile pins from is checked on the same window, only to tell you what
 is newer. A build lists each recipe with a newer version inside the range declared for it, beside
@@ -814,6 +839,17 @@ variables. The command's help prints under the error, on stderr, and the error i
 A [recommendation](#recommended-recipes) does not fail such a run. It is an offer, not something the command
 needs, so it stays pending and the output lists it. Pass `--accept-recommendations` or
 `--decline-recommendations` to answer every recommendation instead.
+
+### Pins in CI
+
+A build in CI uses exactly the pins the committed lockfile holds: always-pull moves nothing there,
+and the build lists what it would have moved (see
+[Control freshness and the store](#control-freshness-and-the-store)). A pipeline that should move
+pins runs the update itself, answering its questions ahead of time:
+
+```bash
+sous build --update --yes --decline-recommendations
+```
 
 ## Where to go next
 

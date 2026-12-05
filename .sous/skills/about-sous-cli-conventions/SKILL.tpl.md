@@ -73,7 +73,9 @@ How refs are read and matched is written down in "Ref forms" in
 
 - **Never prompt when the terminal is not ours**: `--non-interactive`, a `CI` that is set and not a
   "no" spelling, or no TTY (`canPrompt` and `whyCannotPrompt` in
-  `packages/sous-plugin-cli/src/terminal-prompter.ts`). Fail
+  `packages/sous-plugin-cli/src/terminal-prompter.ts`). Whether sous runs in CI is decided only by
+  `inContinuousIntegration` (`packages/sous-plugin-api/src/booleans.ts`); any other behavior that
+  differs in CI calls it too. Fail
   instead, naming both the question that could not be asked and the flag that would have answered
   it, and print the command's help under the error. All of it goes to stderr, so piped stdout
   stays clean.
