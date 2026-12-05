@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BufferedReporter, ItemList, LogLevel, messageText, ReportEntryStyle } from "@sous-io/sous-plugin-api";
-import type { DefinedVariable } from "@sous-io/sous-plugin-recipe-answers/types";
-import { filesSummaryLine, prunedForSkippedLine, reportLinkedRepos, reportPrepared, reportUnanswered, reportUnincludedMemories, skippedLine } from "./report.js";
+import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
+import { filesSummaryLine, prunedForSkippedLine, reportEmptyAnswers, reportLinkedRepos, reportPrepared, reportUnanswered, reportUnincludedMemories, skippedLine } from "./report.js";
 import type { BuildPrepareResult } from "./types.js";
 import { nestedBuildHeading } from "./build.js";
 import { NO_CHANGE, NOTHING_RESTORED } from "./prepare.js";
@@ -85,6 +85,47 @@ describe("reportUnanswered()", () => {
 
         reportUnanswered([variable("a"), variable("b")], two);
         expect(messageText(two.messages[0]!.message)).toContain("2 required recipe variables have no answer");
+    });
+});
+
+describe("reportEmptyAnswers()", () => {
+    const empty = (name: string) =>
+        ({
+            variable: { definition: { name }, recipe: { namespace: "acme", name: "jira" } },
+            source: { rung: "shared", envName: `SOUS_VAR_${name.toUpperCase()}`, file: "shared" },
+            where: `the shared scope name SOUS_VAR_${name.toUpperCase()}, from the .env file`,
+        }) as unknown as EmptyAnswer;
+
+    /**
+     * Variables set to an empty value they do not allow are listed in one warning, each with its
+     * recipe and where the value was set, and how to answer them (gh-320).
+     *
+     * reportEmptyAnswers([teamName], reporter);
+     * // -> a warning list: "1 recipe variable is set to an empty value, ...", footer naming 'sous vars ask teamName'
+     */
+    it("should list each variable set empty and say how to answer it", () => {
+        const none = new BufferedReporter();
+
+        reportEmptyAnswers([], none);
+        expect(none.messages).toEqual([]);
+
+        const one = new BufferedReporter();
+
+        reportEmptyAnswers([empty("team")], one);
+        expect(one.messages[0]).toMatchObject({ level: "warning", style: ReportEntryStyle.List });
+        expect(one.messages[0]!.message).toMatchObject({
+            title: "1 recipe variable is set to an empty value, which it does not allow, so sous treats it as unanswered:",
+            footer: "Run 'sous vars ask team' to answer it, or remove the empty value.",
+            items: ["team (asked by acme/jira), set empty by the shared scope name SOUS_VAR_TEAM, from the .env file"],
+        });
+
+        const two = new BufferedReporter();
+
+        reportEmptyAnswers([empty("a"), empty("b")], two);
+        expect(two.messages[0]!.message).toMatchObject({
+            title: "2 recipe variables are set to an empty value, which they do not allow, so sous treats them as unanswered:",
+            footer: "Run 'sous vars ask <name>' for each to answer it, or remove the empty values.",
+        });
     });
 });
 

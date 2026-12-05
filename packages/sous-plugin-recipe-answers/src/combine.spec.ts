@@ -64,6 +64,20 @@ describe("combineDefinitions()", () => {
     });
 
     /**
+     * The combination should allow an empty answer only when every definition does, since an empty
+     * answer must fit every one of them (gh-320).
+     *
+     * combineDefinitions(pair({ allowEmpty: true }, { allowEmpty: true })).definition.allowEmpty;  // -> true
+     * combineDefinitions(pair({ allowEmpty: true }, {})).definition;                              // -> no allowEmpty
+     */
+    it("should allow an empty answer only when every definition does", () => {
+        expect(combined(pair({ allowEmpty: true }, { allowEmpty: true })).allowEmpty).toBe(true);
+        expect(combined(pair({ allowEmpty: true }, {}))).not.toHaveProperty("allowEmpty");
+        expect(combined(pair({}, { allowEmpty: true }))).not.toHaveProperty("allowEmpty");
+        expect(combined(pair({ allowEmpty: true }, { allowEmpty: false }))).not.toHaveProperty("allowEmpty");
+    });
+
+    /**
      * The prompt, description and example should be the first definition's.
      *
      * combineDefinitions(pair({ prompt: "First?" }, { prompt: "Second?" })).definition.prompt;

@@ -8,7 +8,7 @@
  */
 
 import type { CompileResult, CompilerPruneResult, WrittenFile } from "@sous-io/sous-plugin-compiler/types";
-import type { DefinedVariable } from "@sous-io/sous-plugin-recipe-answers/types";
+import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
 import type { LockDiff, RestoreReport, RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
 import type { EditorApplyResult } from "@sous-io/sous-plugin-editor/types";
 import type { HandlerRunResult } from "@sous-io/sous-plugin-handlers/types";
@@ -115,6 +115,11 @@ export interface BuildPrepareResult {
      * same recipe is asked instead; each carries its warning (`unanswerable`).
      */
     readonly unanswerable: readonly DefinedVariable[];
+    /**
+     * Variables set to an empty value their definition does not allow (`allowEmpty`), which count as
+     * unanswered; each with where the value was set. Present when there are any.
+     */
+    readonly emptyAnswers?: readonly EmptyAnswer[];
     /**
      * The pins held by a subscription sous provides itself (`core`), which follows the installed
      * sous: `version` is that subscription's range, the installed sous version. A pin moved to it

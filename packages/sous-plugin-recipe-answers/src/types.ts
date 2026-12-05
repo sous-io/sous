@@ -142,13 +142,18 @@ export interface AnswerDiagnosis {
     readonly resolved?: ResolvedAnswer;
     /** Every name tried, in order. */
     readonly candidates: readonly LadderCandidate[];
+    /**
+     * Each name set to an empty value that was passed over, because the definition does not allow an
+     * empty answer (`allowEmpty`), most specific first. Absent when there is none.
+     */
+    readonly ignoredEmpty?: readonly AnswerSource[];
 }
 
 /** The answer ladder: where an answer comes from, in order. */
 export interface RecipeAnswersLadder {
     /** The names tried for a variable, in order. */
     candidates(variable: DefinedVariable): LadderCandidate[];
-    /** The answer, or `undefined`. */
+    /** The answer, or `undefined`. An empty value answers only a definition with `allowEmpty: true`. */
     resolve(variable: DefinedVariable): ResolvedAnswer | undefined;
     diagnose(variable: DefinedVariable): AnswerDiagnosis;
 }
@@ -167,8 +172,22 @@ export interface RecipeAnswers {
     readonly unanswered: readonly DefinedVariable[];
     /** Definitions that get no answer, because another version of their recipe is asked instead (`unanswerable`). */
     readonly unanswerable: readonly DefinedVariable[];
+    /**
+     * Variables set to an empty value that their definition does not allow (`allowEmpty`), which
+     * therefore count as unanswered: one entry per variable name, with the first name that held the
+     * empty value. A build warns about them and carries on.
+     */
+    readonly emptyAnswers: readonly EmptyAnswer[];
     /** The names declared secret. */
     readonly secrets: ReadonlySet<string>;
+}
+
+/** A variable whose empty value was passed over, and where that value was set. */
+export interface EmptyAnswer {
+    readonly variable: DefinedVariable;
+    readonly source: AnswerSource;
+    /** Where the value was set, in words: "the shared scope name SOUS_VAR_TEAM, from the .env file". */
+    readonly where: string;
 }
 
 /** The answers a build uses, per recipe. */
@@ -330,6 +349,11 @@ export interface VariableListing {
     readonly source?: AnswerSource;
     /** Nothing answers it, so its default is the value in use (`value` holds it). */
     readonly usesDefault?: boolean;
+    /**
+     * The first name set to an empty value that was passed over, because the definition does not
+     * allow an empty answer. Absent when there is none.
+     */
+    readonly ignoredEmpty?: AnswerSource;
     /** Where an answer would be stored. */
     readonly storedAs: string;
     readonly storeIn: EnvFileKind;

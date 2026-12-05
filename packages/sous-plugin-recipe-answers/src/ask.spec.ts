@@ -677,3 +677,69 @@ describe("--save-locally and --save-shared", () => {
         expect(error.message).toContain("--yes");
     });
 });
+
+describe("askForMissing() with empty answers (gh-320)", () => {
+    /**
+     * Enter with nothing typed on an optional question that does not allow an empty answer skips
+     * it: nothing is saved, and the report lists it as left unanswered.
+     *
+     * askForMissing([teamName optional, no default], emptyLadder, { only: teamName }, terminal answering "");
+     * // -> skipped: "no answer yet, and this variable is optional"; nothing written
+     */
+    it("should skip an optional question answered with nothing, and save nothing", async () => {
+        const subject = variable({ name: "teamName", required: false });
+        const reporter = new BufferedReporter();
+        const { run: io, store } = run(scriptedPrompter([""]), false, reporter);
+        const report = await askForMissing([subject], ladder(), { only: new Set([subject.key]) }, io);
+
+        expect(report.answered).toEqual([]);
+        expect(report.skipped.map((entry) => entry.reason)).toEqual(["no answer yet, and this variable is optional"]);
+        expect(store.answers).toEqual([]);
+        expect(reporter.at("notice").join("\n")).toContain("Nothing was typed, so teamName is left unanswered and nothing is saved.");
+    });
+
+    /**
+     * A definition with `allowEmpty: true` takes the empty answer and saves it.
+     *
+     * askForMissing([teamName optional, allowEmpty], emptyLadder, { only: teamName }, terminal answering "");
+     * // -> answered; SOUS_VAR_TEAM_NAME="" written
+     */
+    it("should save an empty answer when the definition allows it", async () => {
+        const subject = variable({ name: "teamName", required: false, allowEmpty: true });
+        const { run: io, store } = run(scriptedPrompter([""]));
+        const report = await askForMissing([subject], ladder(), { only: new Set([subject.key]) }, io);
+
+        expect(report.answered).toHaveLength(1);
+        expect(store.answers).toEqual([["shared", "SOUS_VAR_TEAM_NAME", ""]]);
+    });
+
+    /**
+     * A stored empty value the definition does not allow counts as no answer: an optional variable
+     * is left alone, without a terminal too, instead of failing as a value that does not fit.
+     *
+     * askForMissing([teamName optional], ladder with SOUS_VAR_TEAM_NAME="", {}, noTerminal);
+     * // -> skipped as optional; no error
+     */
+    it("should treat a stored empty value as no answer", async () => {
+        const report = await askForMissing([variable({ name: "teamName", required: false })], ladder({ shared: { SOUS_VAR_TEAM_NAME: "" } }), {}, run().run);
+
+        expect(report.inherited).toEqual([]);
+        expect(report.skipped.map((entry) => entry.reason)).toEqual(["no answer yet, and this variable is optional"]);
+    });
+
+    /**
+     * A new answer for a name that holds an empty value the definition does not allow replaces it
+     * there, with no mapping record offered.
+     *
+     * askForMissing([teamName], ladder with SOUS_VAR_TEAM_NAME="", {}, terminal answering "platform");
+     * // -> SOUS_VAR_TEAM_NAME=platform, no mapping
+     */
+    it("should replace a stored empty value without offering a mapping record", async () => {
+        const { run: io, store } = run(scriptedPrompter(["platform"]));
+        const report = await askForMissing([variable({ name: "teamName" })], ladder({ shared: { SOUS_VAR_TEAM_NAME: "" } }), {}, io);
+
+        expect(report.answered[0]).toMatchObject({ envName: "SOUS_VAR_TEAM_NAME", outcome: "updated" });
+        expect(store.answers).toEqual([["shared", "SOUS_VAR_TEAM_NAME", "platform"]]);
+        expect(store.mappings).toEqual([]);
+    });
+});

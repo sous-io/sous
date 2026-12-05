@@ -28,7 +28,7 @@ import { describeSource, ENV_FILE_NAMES, type Ladder, RUNG_LABELS } from "./ladd
 import { formatMappingTarget, mappingTargetFor } from "./mappings.js";
 import { answerFileFor, displayValue } from "./sources.js";
 import type { AnsweredVariable, ApplicableAnswer, DefinedVariable, LadderCandidate, ResolvedAnswer, VarsAskResult } from "./types.js";
-import { validateAnswer } from "./validate.js";
+import { allowsEmpty, isEmptyAnswer, validateAnswer } from "./validate.js";
 
 /** Where an answer is stored: which env file, under which name. */
 export interface StoragePlan {
@@ -267,6 +267,14 @@ async function allowedFile(variable: DefinedVariable, file: EnvFileKind, run: As
     run.reporter.warning(committedFileWarning(variable, `.sous/${name}`));
 
     return run.prompter.confirm({ message: `Store this answer in .sous/${name} anyway?`, answeredBy: "--yes", default: false });
+}
+
+/**
+ * Whether an answer left blank skips the question instead of being refused: an optional variable
+ * that does not allow an empty answer is left unanswered, and nothing is saved for it (gh-320).
+ */
+function skipsWhenBlank(definition: VariableDefinition, answer: string): boolean {
+    return isEmptyAnswer(answer) && !definition.required && !allowsEmpty(definition);
 }
 
 /** Checks a value against a variable's definition, naming its recipe. */
@@ -530,6 +538,11 @@ async function askByType(definition: VariableDefinition, variable: DefinedVariab
         message: definition.prompt,
         answeredBy: by,
         validate: (value) => {
+            // Enter with nothing typed skips an optional question that does not allow an empty answer.
+            if (skipsWhenBlank(definition, value)) {
+                return undefined;
+            }
+
             const result = check(variable, value);
 
             return result.ok ? undefined : result.message;
@@ -563,6 +576,14 @@ async function runQuestion(question: PlannedQuestion, place: { index: number; to
     });
 
     const answer = await askByType(definition, variable, question.suggestion, run.prompter);
+
+    if (skipsWhenBlank(definition, answer)) {
+        report.skipped.push({ variable, reason: OPTIONAL_REASON });
+        run.reporter.note(`Nothing was typed, so ${definition.name} is left unanswered and nothing is saved.`);
+
+        return;
+    }
+
     const checked = check(variable, answer);
 
     if (!checked.ok) {
@@ -594,7 +615,8 @@ async function storeAnswer(variable: DefinedVariable, value: string, plan: Stora
     let mapping: AnsweredVariable["mapping"];
     const occupant = ladder.lookup(envName);
 
-    if (occupant !== undefined && !check(variable, occupant.value).ok) {
+    // An empty value the definition does not allow counts as no answer, so it is simply replaced.
+    if (occupant !== undefined && !isEmptyAnswer(occupant.value) && !check(variable, occupant.value).ok) {
         const scoped = ladder.recipeScopedName(variable);
         const target = formatMappingTarget(mappingTargetFor(variable));
         const useMapping = run.prompter.interactive

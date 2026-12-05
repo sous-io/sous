@@ -58,6 +58,22 @@ export function patternsOf(definition: AnswerDefinition): readonly string[] {
     return definition.patterns ?? (definition.validate?.pattern === undefined ? [] : [definition.validate.pattern]);
 }
 
+/**
+ * Whether an answer is empty: nothing, or only spaces. `NAME=` and `NAME=""` in an env file are both
+ * empty.
+ */
+export function isEmptyAnswer(value: string): boolean {
+    return value.trim().length === 0;
+}
+
+/**
+ * Whether a definition accepts an empty answer. Only `allowEmpty: true` does; anything else, a
+ * missing `allowEmpty` included, means it does not, for a required and an optional variable alike.
+ */
+export function allowsEmpty(definition: Pick<AnswerDefinition, "allowEmpty">): boolean {
+    return definition.allowEmpty === true;
+}
+
 /** One check: the reason it failed, or `undefined`. */
 type Check = (value: string) => string | undefined;
 
@@ -76,17 +92,23 @@ type Check = (value: string) => string | undefined;
  */
 export function validateAnswer(definition: AnswerDefinition, raw: string, context: ValidationContext = {}): AnswerValidation {
     const trimmed = typeof raw === "string" ? raw.trim() : "";
+    const fail = (reason: string): AnswerValidation => ({ ok: false, message: `${definition.name} ${reason}.` });
 
-    if (trimmed.length === 0 && !definition.required) {
-        return { ok: true, value: "" };
+    // An empty answer is valid only when the definition says so (`allowEmpty: true`). An optional
+    // variable that does not allow it is left unanswered instead, which lets its default apply.
+    if (trimmed.length === 0) {
+        if (allowsEmpty(definition)) {
+            return { ok: true, value: "" };
+        }
+
+        return definition.required ? fail("must not be empty") : fail("must not be empty; it is optional, so leave it unanswered instead");
     }
 
     const rules = definition.validate;
-    const fail = (reason: string): AnswerValidation => ({ ok: false, message: `${definition.name} ${reason}.` });
 
     switch (definition.type) {
         case "number": {
-            if (trimmed.length === 0 || !Number.isFinite(Number(trimmed))) {
+            if (!Number.isFinite(Number(trimmed))) {
                 return fail("must be a number");
             }
 
@@ -143,13 +165,9 @@ export function validateAnswer(definition: AnswerDefinition, raw: string, contex
         return { ok: true, value };
     }
 
-    /** The string constraints, the rule that a required answer is not empty first. */
+    /** The string constraints. An empty answer never reaches them. */
     function stringChecks(): Check[] {
         const checks: Check[] = [];
-
-        if (definition.required) {
-            checks.push((value) => (value.length > 0 ? undefined : "must not be empty"));
-        }
 
         if (rules?.minLength !== undefined) {
             const min = rules.minLength;
@@ -233,6 +251,7 @@ export function constraintHints(definition: AnswerDefinition): string[] {
     if (rules?.max !== undefined) hints.push(`no more than ${rules.max}`);
     for (const pattern of patternsOf(definition)) hints.push(`matching ${pattern}`);
     if (!definition.required) hints.push("optional");
+    if (allowsEmpty(definition)) hints.push("may be empty");
 
     return hints;
 }
@@ -279,6 +298,7 @@ export function constraintBullets(definition: AnswerDefinition): string[] {
     if (rules?.max !== undefined) bullets.push(`must be no more than ${rules.max} (max: ${rules.max})`);
     for (const pattern of patternsOf(definition)) bullets.push(`must match the pattern /${pattern}/ (pattern: ${pattern})`);
     if (!definition.required) bullets.push("an answer is optional");
+    if (allowsEmpty(definition)) bullets.push("may be empty (allowEmpty: true)");
 
     return bullets;
 }

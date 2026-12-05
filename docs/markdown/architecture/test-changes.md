@@ -2280,6 +2280,15 @@ The built-in repositories are now `sous` (which publishes `core` and cannot be s
 - **New** in `sous-plugin-authoring`: "should warn which sous reads a variable's priority" (`src/release/release.spec.ts`) and "checkManifestFeatures()" (`src/shared/repository.spec.ts`). The `recommends` warning keeps its text; it now comes from the one list of manifest features and the first sous that reads each.
 - **New** in `sous-plugin-formats`: `priority` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-recipe-answers`: "askForMissing() while subscribing or updating" and the defaults in `askSummary()` (`ask.spec.ts`), the combined priority (`combine.spec.ts`), a definitions file's priority (`definitions.spec.ts`), and "asking for a subscription or an update (gh-191)" (`test/plugin.test.ts`).
 
+### An empty answer is valid only with `allowEmpty: true` (sous-plugin-formats, sous-plugin-recipe-answers, sous-plugin-build, sous-plugin-authoring; gh-320)
+
+- **Changed** "should accept an empty answer to an optional variable" (`sous-plugin-recipe-answers/src/validate.spec.ts`) -> "should refuse an empty answer to an optional variable that does not allow it".
+  - **Before:** an optional variable accepted `""`.
+  - **Why:** the user ruled that an empty answer is valid only when the definition sets `allowEmpty: true` (gh-320, "Rulings made", item 1).
+- **Changed** "should list recommends from 1.2.0 and priority from 1.4.0" (`sous-plugin-authoring/src/shared/repository.spec.ts`) -> "should list recommends from 1.2.0, priority from 1.4.0 and allowEmpty from 1.5.0".
+  - **Why:** `allowEmpty` is a manifest feature only sous 1.5.0 or later reads.
+- **New** in `sous-plugin-formats`: `allowEmpty` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-authoring`: "should warn which sous reads a variable's allowEmpty" (`src/release/release.spec.ts`) and "should count taking allowEmpty away as tightening, and giving it as not" (`src/submit/changelog.spec.ts`). In `sous-plugin-recipe-answers`: empty answers in `validate.spec.ts`, `combine.spec.ts`, `ladder.spec.ts`, `answers.spec.ts`, `ask.spec.ts`, `preanswers.spec.ts` and `test/plugin.test.ts`. In `sous-plugin-build`: "reportEmptyAnswers()" (`src/report.spec.ts`).
+
 ### The worktree setup replaces Husky (sous-plugin-init, sous; #323)
 
 `sous init hooks` writes a generated `scripts/init-new-worktree.mjs`, hooks in `.githooks/` that run it,

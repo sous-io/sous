@@ -528,3 +528,33 @@ describe("asking for a subscription or an update (gh-191)", () => {
         expect(named.asked).toHaveLength(1);
     });
 });
+
+describe("an empty value a variable does not allow (gh-320)", () => {
+    /**
+     * `vars list` and `vars show` should show a stored empty value the definition does not allow as
+     * no answer, saying which name is empty and that it is ignored.
+     *
+     * teamName (optional, default "core"); SOUS_VAR_TEAM_NAME=""
+     * // -> list: "core", "its default; SOUS_VAR_TEAM_NAME is empty, ..."; show: the ladder row says it is ignored
+     */
+    it("should list and show the empty value as ignored", async () => {
+        const env = { SOUS_VAR_TEAM_NAME: "" };
+        const standIns = standInPlugins([activeRecipe("misc/stuff", [definition({ name: "teamName", required: false, default: "core" })])], new MemoryEnv("/project/.sous", env));
+        const project = { root: "/project", sousDir: "/project/.sous", configPath: "/project/.sous/sous.config.json", confDir: "/project/.sous/conf.d" };
+        const engine = createEngine({ builtIns: [...standIns.plugins, recipeAnswersPlugin], env, project, reporter: new BufferedReporter() });
+
+        await engine.buildConfig();
+
+        const [, listing] = (await engine.handle.submit({ intent: "vars.list", input: {} })).toArray();
+
+        expect((listing!.result as Table).rows.map((row) => [row.value, row.source])).toEqual([
+            ["core", "its default; SOUS_VAR_TEAM_NAME is empty, which this variable does not allow"],
+        ]);
+
+        const [, , , ladder] = (await engine.handle.submit({ intent: "vars.show", input: { name: "teamName" } })).toArray();
+        const row = (ladder!.result as Table).rows.find((entry) => entry.envName === "SOUS_VAR_TEAM_NAME");
+
+        expect(row?.status).toBe("empty, from the shell environment; ignored, since this variable does not allow an empty answer");
+        expect(engine.config.services.get("recipe-answers.answers").get().emptyAnswers.map((entry) => entry.variable.definition.name)).toEqual(["teamName"]);
+    });
+});

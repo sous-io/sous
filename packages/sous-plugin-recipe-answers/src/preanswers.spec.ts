@@ -88,6 +88,27 @@ describe("matchAnswers()", () => {
         }
     });
 
+    /**
+     * An empty answer (`--answer teamName=`, or an empty value in an answers file) is refused unless
+     * the definition sets `allowEmpty: true`, optional or not (gh-320).
+     *
+     * matchAnswers([teamName=""], [teamName optional]);                // -> throws, "must not be empty"
+     * matchAnswers([teamName=""], [teamName optional, allowEmpty]);    // -> value ""
+     */
+    it("should refuse an empty answer unless the definition allows it", () => {
+        const given = [{ name: "teamName", value: "", from: "--answer" }];
+
+        expect(() => matchAnswers(given, [variable({ name: "teamName", required: false })])).toThrow(InputError);
+
+        try {
+            matchAnswers(given, [variable({ name: "teamName", required: false })]);
+        } catch (error) {
+            expect((error as InputError).details.join("\n")).toContain("teamName must not be empty; it is optional, so leave it unanswered instead.");
+        }
+
+        expect(matchAnswers(given, [variable({ name: "teamName", required: false, allowEmpty: true })])[0]!.value).toBe("");
+    });
+
     /** An unknown name should fail, listing the variables in play by recipe. */
     it("should refuse an unknown name and list the variables in play", () => {
         try {

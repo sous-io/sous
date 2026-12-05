@@ -40,11 +40,39 @@ describe("validateAnswer()", () => {
     });
 
     /**
-     * validateAnswer should accept an empty answer to an optional variable, since
-     * an optional variable with no answer is a legitimate state.
+     * validateAnswer should refuse an empty answer to an optional variable that does
+     * not set `allowEmpty: true`, saying to leave it unanswered instead (gh-320).
+     *
+     * validateAnswer(optional, "");
+     * // -> { ok: false, message: "apiUrl must not be empty; it is optional, so leave it unanswered instead." }
      */
-    it("should accept an empty answer to an optional variable", () => {
-        expect(validateAnswer(definition({ required: false }), "")).toEqual({ ok: true, value: "" });
+    it("should refuse an empty answer to an optional variable that does not allow it", () => {
+        for (const overrides of [{ required: false }, { required: false, allowEmpty: false }]) {
+            expect(validateAnswer(definition(overrides), "")).toEqual({
+                ok: false,
+                message: "apiUrl must not be empty; it is optional, so leave it unanswered instead.",
+            });
+        }
+    });
+
+    /**
+     * validateAnswer should accept an empty answer, spaces included, when the definition
+     * sets `allowEmpty: true`, required or not, before any other rule runs.
+     *
+     * validateAnswer({ ...numeric, allowEmpty: true }, "  ");  // -> { ok: true, value: "" }
+     */
+    it("should accept an empty answer when the definition allows it", () => {
+        expect(validateAnswer(definition({ required: false, allowEmpty: true }), "")).toEqual({ ok: true, value: "" });
+        expect(validateAnswer(definition({ allowEmpty: true, validate: { minLength: 3, pattern: "^x" } }), "  ")).toEqual({ ok: true, value: "" });
+        expect(validateAnswer(definition({ type: "number", allowEmpty: true }), "")).toEqual({ ok: true, value: "" });
+    });
+
+    /**
+     * An empty answer to a number that does not allow it says it must not be empty,
+     * not that it must be a number.
+     */
+    it("should say an empty number must not be empty", () => {
+        expect(validateAnswer(definition({ type: "number" }), "")).toEqual({ ok: false, message: "apiUrl must not be empty." });
     });
 
     /**
@@ -187,6 +215,16 @@ describe("constraintHints()", () => {
         );
         expect(hints).toEqual(["type: enum", "one of: red, blue", "optional"]);
     });
+
+    /**
+     * A definition that allows an empty answer says so last.
+     *
+     * constraintHints({ type: "string", required: false, allowEmpty: true, ... });
+     * // -> ["type: string", "optional", "may be empty"]
+     */
+    it("should say when an empty answer is allowed", () => {
+        expect(constraintHints(definition({ required: false, allowEmpty: true }))).toEqual(["type: string", "optional", "may be empty"]);
+    });
 });
 
 describe("constraintBullets()", () => {
@@ -215,6 +253,18 @@ describe("constraintBullets()", () => {
         ]);
         expect(constraintBullets(definition({ type: "number" }))).toEqual([
             "must be a value of the type number (type: number)",
+        ]);
+    });
+    /**
+     * A definition that allows an empty answer says so, with the field that allows it.
+     *
+     * constraintBullets({ type: "url", allowEmpty: true, ... });
+     * // -> ["must be a value of the type url (type: url)", "may be empty (allowEmpty: true)"]
+     */
+    it("should say when an empty answer is allowed", () => {
+        expect(constraintBullets(definition({ type: "url", allowEmpty: true }))).toEqual([
+            "must be a value of the type url (type: url)",
+            "may be empty (allowEmpty: true)",
         ]);
     });
 });

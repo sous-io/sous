@@ -163,3 +163,33 @@ describe("unansweredWarning()", () => {
         expect(unansweredWarning(computeAnswers([variable()], ladder()), { apiUrl: "from _vars" })).toBeUndefined();
     });
 });
+
+describe("computeAnswers() with empty values (gh-320)", () => {
+    /**
+     * A stored empty value the definition does not allow counts as unanswered: the default applies,
+     * a required variable with no default is listed as unanswered, and each name is listed once
+     * under `emptyAnswers`, with where the value was set.
+     *
+     * computeAnswers([teamName default "core", apiUrl required], SOUS_VAR_TEAM_NAME="" and SOUS_VAR_API_URL="");
+     * // -> merged { teamName: "core" }; unanswered [apiUrl]; emptyAnswers [teamName, apiUrl]
+     */
+    it("should count a stored empty value it does not allow as unanswered, and list it", () => {
+        const team = variable({ name: "teamName", required: false, default: "core" });
+        const answers = computeAnswers([team, variable(), variable({}, { name: "other" })], ladder({ shared: { SOUS_VAR_TEAM_NAME: "", SOUS_VAR_API_URL: "" } }));
+
+        expect(answers.merged).toEqual({ teamName: "core" });
+        expect(answers.unanswered.map((entry) => entry.key)).toEqual(["misc/stuff.apiUrl", "misc/other.apiUrl"]);
+        expect(answers.emptyAnswers.map((entry) => [entry.variable.definition.name, entry.where])).toEqual([
+            ["teamName", "the shared scope name SOUS_VAR_TEAM_NAME, from the .env file"],
+            ["apiUrl", "the shared scope name SOUS_VAR_API_URL, from the .env file"],
+        ]);
+    });
+
+    /** An empty value a definition allows is its answer, and nothing is listed. */
+    it("should render an empty value the definition allows", () => {
+        const answers = computeAnswers([variable({ required: false, allowEmpty: true, default: "x" })], ladder({ shared: { SOUS_VAR_API_URL: "" } }));
+
+        expect(answers.merged).toEqual({ apiUrl: "" });
+        expect(answers.emptyAnswers).toEqual([]);
+    });
+});

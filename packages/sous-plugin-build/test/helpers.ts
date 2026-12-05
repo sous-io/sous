@@ -384,7 +384,7 @@ export function standIns(world: World): PluginDefinition[] {
 
     const answers = plugin("@sous-io/sous-plugin-recipe-answers", (sous) => {
         sous.services.add("recipe-answers.answers", () => ({
-            get: () => ({ merged: {}, byRecipe: {}, unanswered: world.unanswered, unanswerable: world.unanswerable, secrets: new Set<string>() }),
+            get: () => ({ merged: {}, byRecipe: {}, unanswered: world.unanswered, unanswerable: world.unanswerable, emptyAnswers: [], secrets: new Set<string>() }),
             forRecipe: () => ({}),
         }));
     });

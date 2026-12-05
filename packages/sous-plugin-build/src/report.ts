@@ -5,7 +5,7 @@
 
 import type { Memory } from "@sous-io/sous-plugin-memories/types";
 import { LogLevel, type Reporter } from "@sous-io/sous-plugin-api";
-import type { DefinedVariable } from "@sous-io/sous-plugin-recipe-answers/types";
+import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
 import type { LockDiff, ResolvedLink, RestoreReport, RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
 import type { CompiledOutput } from "@sous-io/sous-plugin-compiler/types";
 import type { BuildPrepareResult, UnansweredWarning } from "./types.js";
@@ -272,6 +272,47 @@ export function reportUnanswered(unanswered: readonly DefinedVariable[], reporte
 }
 
 /**
+ * The warning for variables set to an empty value their definition does not allow: a title, the
+ * variables (each with its recipe and where the empty value was set) and how to answer them.
+ * `undefined` when there are none. Such a variable counts as unanswered; the build carries on.
+ *
+ * ```text
+ * 1 recipe variable is set to an empty value, which it does not allow, so sous treats it as unanswered:
+ *   - teamName (asked by acme/jira), set empty by the shared scope name SOUS_VAR_TEAM_NAME, from the .env file
+ * Run 'sous vars ask teamName' to answer it, or remove the empty value.
+ * ```
+ */
+export function emptyAnswersWarning(emptyAnswers: readonly EmptyAnswer[]): UnansweredWarning | undefined {
+    if (emptyAnswers.length === 0) {
+        return undefined;
+    }
+
+    const count = emptyAnswers.length;
+    const only = count === 1 ? emptyAnswers[0]!.variable.definition.name : undefined;
+
+    return {
+        title:
+            count === 1
+                ? "1 recipe variable is set to an empty value, which it does not allow, so sous treats it as unanswered:"
+                : `${count} recipe variables are set to an empty value, which they do not allow, so sous treats them as unanswered:`,
+        items: emptyAnswers.map(({ variable, where }) => `${variable.definition.name} (asked by ${variable.recipe.namespace}/${variable.recipe.name}), set empty by ${where}`),
+        footer:
+            only === undefined
+                ? "Run 'sous vars ask <name>' for each to answer it, or remove the empty values."
+                : `Run 'sous vars ask ${only}' to answer it, or remove the empty value.`,
+    };
+}
+
+/** Warns about variables set to an empty value they do not allow, or says nothing. */
+export function reportEmptyAnswers(emptyAnswers: readonly EmptyAnswer[], reporter: Reporter): void {
+    const warning = emptyAnswersWarning(emptyAnswers);
+
+    if (warning !== undefined) {
+        reporter.list(warning.items, { title: warning.title, footer: warning.footer }, LogLevel.Warning);
+    }
+}
+
+/**
  * Warns once about each variable a version of a recipe defines that gets no answer, because
  * another version of the same recipe is asked instead. The warning (`unanswerable`, built by
  * `recipe-answers`) names both versions, their holders and why they cannot share an answer.
@@ -291,6 +332,7 @@ export function reportPrepared(result: BuildPrepareResult, reporter: Reporter): 
     reportRestoreFailures(result.restored, reporter);
     reportNewer(result.newer, reporter);
     reportUnanswered(result.unanswered, reporter);
+    reportEmptyAnswers(result.emptyAnswers ?? [], reporter);
     reportUnanswerable(result.unanswerable, reporter);
 }
 
