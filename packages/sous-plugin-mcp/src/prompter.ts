@@ -2,6 +2,7 @@ import {
     CancelledError,
     type ChoiceQuestion,
     type ConfirmQuestion,
+    indicatesEnabled,
     NonInteractiveError,
     type Prompter,
     type QuestionBase,
@@ -93,7 +94,7 @@ export class ElicitationPrompter implements Prompter {
             ...(question.default === undefined ? {} : { default: question.default }),
         });
 
-        return answer === true || answer === "true";
+        return isScalar(answer) && indicatesEnabled(answer) === true;
     }
 
     private async ask(
@@ -134,4 +135,9 @@ export function argumentFor(answeredBy: string | undefined): string | undefined 
     const name = word.replace(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
 
     return name === "" ? answeredBy : `the "${name}" argument`;
+}
+
+/** Whether an elicited answer is a value `indicatesEnabled` can read. */
+function isScalar(value: unknown): value is string | number | boolean {
+    return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }

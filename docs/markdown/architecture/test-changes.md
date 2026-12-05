@@ -2329,3 +2329,35 @@ block in each hook (ADR 0047).
 - **Changed** the e2e scenarios `e2e/scenarios/01-basics.mjs` ("init --hooks sets up .githooks, the script and the
   prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
   after-install script and `core.hooksPath` is `.githooks`).
+
+### One function reads every yes-or-no value from text (sous-plugin-api and its callers; #331)
+
+`indicatesEnabled` in `sous-plugin-api` replaces `canonicalBoolean` and every word list of its own (ADR 0051).
+
+- **Changed** "should coerce the usual words for a boolean" in `sous-plugin-recipe-answers/src/validate.spec.ts`:
+  it also checks `Enabled` and `disable`, and the error for `maybe` now lists every spelling instead of saying
+  "must be 'true' or 'false'".
+  - **Why:** a boolean answer takes every spelling `indicatesEnabled` reads, and its error names them.
+- **Changed** "should report a flag given a value it cannot take" in `sous-plugin-cli/src/parse.spec.ts`: it
+  uses `--version=x` instead of `--debug=yes`.
+  - **Why:** a boolean flag given a value now reads it, so `--debug=yes` is valid. **New** "should read every
+    spelling of a boolean given to a boolean flag" and "should report a boolean flag given a value that is not
+    a boolean".
+- **Changed** "should confirm with yes, no or the default" in `sous-plugin-cli/src/terminal-prompter.spec.ts`,
+  now "should confirm with any spelling of yes or no, or the default", and "should allow prompts only in an
+  interactive terminal" (the same file) gains `CI` values `no`, `OFF`, `disabled`, `1`, `yes` and `github`.
+  - **Why:** the `[Y/n]` question and `CI` are read with `indicatesEnabled`.
+- **Changed** "should treat empty, 0, false, no and off as off and anything else as on" in
+  `sous/src/hand-off.spec.ts`, now "should treat unset, empty and every off spelling as off and anything else
+  as on", with `f`, `n`, `disable` and `Disabled` added.
+  - **Why:** `isEnvFlagOn` reads with `indicatesEnabled`.
+- **Changed** "should give a boolean answer as true or false, and name it a boolean" in
+  `sous-plugin-recipe-answers/src/answers.spec.ts` and `convertValue()` in `sous-plugin-cli/src/flags.spec.ts`:
+  more spellings, and the error for a value that is not one.
+- **New** `sous-plugin-api/src/booleans.spec.ts`, `sous-plugin-cli/src/front-end.spec.ts` (`SOUS_DEBUG`), "should
+  read FORCE_COLOR's color levels and every boolean spelling" (`sous-plugin-cli/src/terminal/layout.spec.ts`),
+  "should default a boolean question to the stored answer in any spelling"
+  (`sous-plugin-recipe-answers/src/ask.spec.ts`), "should read any spelling of a boolean for a yes-or-no question"
+  (`sous-plugin-migrations/test/migrations.test.ts`), "confirms with any spelling of a boolean the client sends as
+  text" (`sous-plugin-mcp/src/prompter.spec.ts`) and "should read any spelling of a boolean for relative"
+  (`sous-plugin-compiler/src/liquid/listFiles.spec.ts`).

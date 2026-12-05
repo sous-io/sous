@@ -78,6 +78,18 @@ describe("ElicitationPrompter", () => {
         await expect(prompter.confirm({ message: "Sure?", default: true })).resolves.toBe(false);
     });
 
+    it("confirms with any spelling of a boolean the client sends as text", async () => {
+        const { prompter } = make([
+            { action: "accept", content: { answer: "Yes" } },
+            { action: "accept", content: { answer: "off" } },
+            { action: "accept", content: { answer: "maybe" } },
+        ]);
+
+        await expect(prompter.confirm({ message: "Sure?" })).resolves.toBe(true);
+        await expect(prompter.confirm({ message: "Sure?" })).resolves.toBe(false);
+        await expect(prompter.confirm({ message: "Sure?" })).resolves.toBe(false);
+    });
+
     it("cancels when the person cancels", async () => {
         const { prompter } = make([{ action: "cancel" }]);
 

@@ -31,10 +31,10 @@
  * so templates and config expressions see `true` or `false`.
  */
 
+import { indicatesEnabled } from "@sous-io/sous-plugin-api";
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";
 import { recipeKey } from "./definitions.js";
 import { describeSource, type Ladder } from "./ladder.js";
-import { canonicalBoolean } from "./validate.js";
 import type { DefinedVariable, EmptyAnswer, RecipeAnswers, RecipeAnswersAnswers, ResolvedAnswer } from "./types.js";
 
 /** The answers of a project that defines no variables. */
@@ -44,7 +44,7 @@ export function noRecipeAnswers(): RecipeAnswers {
 
 /**
  * The answer one definition renders with: what the ladder found, else its default. A boolean's
- * answer is given in its one form, `"true"` or `"false"`, whatever word stored it (`yes`, `off`),
+ * answer is given in its one form, `"true"` or `"false"`, whatever word stored it (`yes`, `off`, `enabled`; `indicatesEnabled`),
  * so Liquid can see it as a boolean (ADR 0038).
  */
 export function answerFor(variable: DefinedVariable, resolved: ResolvedAnswer | undefined): string | undefined {
@@ -59,7 +59,9 @@ export function answerFor(variable: DefinedVariable, resolved: ResolvedAnswer | 
         return value;
     }
 
-    return canonicalBoolean(value) ?? value;
+    const enabled = indicatesEnabled(value);
+
+    return enabled === true ? "true" : enabled === false ? "false" : value;
 }
 
 /** The names of the boolean variables among the definitions (ADR 0038). */

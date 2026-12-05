@@ -136,6 +136,22 @@ describe("colors and JSON", () => {
         expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "0" })).toBe(false);
     });
 
+    /**
+     * FORCE_COLOR's color levels turn color on; any other value is read with indicatesEnabled, and
+     * one it does not recognize turns color on.
+     *
+     * FORCE_COLOR=3 on a pipe -> colored; FORCE_COLOR=off in a terminal -> not colored
+     */
+    it("should read FORCE_COLOR's color levels and every boolean spelling", () => {
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "2" })).toBe(true);
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "3" })).toBe(true);
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "yes" })).toBe(true);
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "always" })).toBe(true);
+        expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "off" })).toBe(false);
+        expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "No" })).toBe(false);
+        expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "false" })).toBe(false);
+    });
+
     /** Keys cyan, strings green, numbers yellow, booleans and null magenta (config-inspect.ts). */
     it("should color JSON by token without changing it", () => {
         const style = createStyle(true);

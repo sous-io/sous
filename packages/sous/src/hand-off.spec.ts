@@ -58,12 +58,12 @@ describe("hand-off", () => {
 
   describe("isEnvFlagOn()", () => {
     /**
-     * The five spellings of "off" read as off, whatever their case or
-     * surrounding whitespace, and everything else reads as on.
+     * Unset, empty and every "off" spelling of indicatesEnabled read as off,
+     * whatever their case or surrounding whitespace, and everything else reads as on.
      * Example: isEnvFlagOn(" No ") is false; isEnvFlagOn("1") is true.
      */
-    it("should treat empty, 0, false, no and off as off and anything else as on", () => {
-      for (const off of [undefined, "", "0", "false", "no", "off", " No ", "FALSE"]) {
+    it("should treat unset, empty and every off spelling as off and anything else as on", () => {
+      for (const off of [undefined, "", "0", "false", "no", "off", " No ", "FALSE", "f", "n", "disable", "Disabled"]) {
         expect(isEnvFlagOn(off)).toBe(false);
       }
       for (const on of ["1", "true", "yes", "anything"]) {

@@ -19,7 +19,8 @@
  *   (the bin was once called `xcv`) still works.
  * - Anything unreadable or ambiguous means "run the copy that was invoked". A hand-off is a
  *   convenience; a refusal to run is not.
- * - `SOUS_NO_DELEGATE` (anything but 0/false/no/off) runs the invoked copy.
+ * - `SOUS_NO_DELEGATE` runs the invoked copy when it is set and not an "off" spelling (`0`, `false`,
+ *   `no`, `off`; `indicatesEnabled`).
  * - `sous upgrade` runs the invoked copy: upgrading the copy that was invoked is its job, and a
  *   project copy may be too old to have the command. The command word is the first entry on the
  *   command line that is not a flag, so `sous build upgrade` still hands off, and so does
@@ -31,6 +32,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { indicatesEnabled } from "@sous-io/sous-plugin-api";
 
 /** The npm package name a project copy is looked up under. */
 export const PACKAGE_NAME = "@sous-io/sous";
@@ -73,9 +75,17 @@ export function commandWordOf(argv: readonly string[]): string | undefined {
     return argv.find((arg) => !arg.startsWith("-"));
 }
 
-/** Whether an environment flag is on: set, and not one of 0, false, no or off. */
+/**
+ * Whether an environment flag is on: set, not empty, and not an "off" spelling `indicatesEnabled`
+ * reads (`0`, `false`, `no`, `off`, `disabled`, ...). A value it does not recognize means on.
+ *
+ * ```ts
+ * isEnvFlagOn("disabled");  // -> false
+ * isEnvFlagOn("anything");  // -> true
+ * ```
+ */
 export function isEnvFlagOn(value: string | undefined): boolean {
-    return !["", "0", "false", "no", "off"].includes((value ?? "").trim().toLowerCase());
+    return value !== undefined && value.trim() !== "" && indicatesEnabled(value, true) === true;
 }
 
 interface PackageJson {

@@ -2,6 +2,7 @@ import { createInterface, type Interface } from "node:readline";
 import {
     type ChoiceQuestion,
     type ConfirmQuestion,
+    indicatesEnabled,
     NonInteractiveError,
     type Prompter,
     type QuestionBase,
@@ -77,18 +78,16 @@ export class TerminalPrompter implements Prompter {
         this.setApart();
 
         for (;;) {
-            const answer = (await this.ask(`${question.message} ${hint} `, question)).trim().toLowerCase();
+            const answer = (await this.ask(`${question.message} ${hint} `, question)).trim();
 
             if (answer === "" && question.default !== undefined) {
                 return question.default;
             }
 
-            if (answer === "y" || answer === "yes") {
-                return true;
-            }
+            const enabled = indicatesEnabled(answer);
 
-            if (answer === "n" || answer === "no") {
-                return false;
+            if (typeof enabled === "boolean") {
+                return enabled;
             }
 
             this.output.write("Answer yes or no.\n");
@@ -223,8 +222,8 @@ export class TerminalPrompter implements Prompter {
 }
 
 /**
- * Whether this run may ask questions: standard input and output are terminals, no CI variable is set,
- * and `--non-interactive` was not passed (about-cli-command-design, "Never prompt without a terminal").
+ * Whether this run may ask questions: standard input and output are terminals, `CI` does not say a
+ * CI run (see {@link whyCannotPrompt}), and `--non-interactive` was not passed (about-cli-command-design, "Never prompt without a terminal").
  */
 export function canPrompt(
     io: { stdin: { isTTY?: boolean }; stdout: { isTTY?: boolean } },
@@ -239,8 +238,13 @@ export function canPrompt(
  * question raises quotes it, as the CLI before 1.0 did: "sous cannot ask" is baffling on its own
  * when only `CI=1` in the shell made it true.
  *
+ * `CI` unset or empty means not in CI. Any other value is read with `indicatesEnabled`, and a value
+ * it does not recognize (a CI system's name, say) still means a CI run, so `CI=no` and `CI=off`
+ * allow questions and `CI=github` does not.
+ *
  * ```ts
  * whyCannotPrompt(io, { CI: "true" });   // "the 'CI' environment variable is set to 'true'"
+ * whyCannotPrompt(io, { CI: "off" });    // undefined, in a terminal
  * ```
  */
 export function whyCannotPrompt(
@@ -254,7 +258,7 @@ export function whyCannotPrompt(
 
     const ci = env.CI;
 
-    if (ci !== undefined && !["", "0", "false"].includes(ci.trim().toLowerCase())) {
+    if (ci !== undefined && ci.trim() !== "" && indicatesEnabled(ci, true) === true) {
         return `the 'CI' environment variable is set to '${ci}'`;
     }
 

@@ -617,8 +617,8 @@ megabytes) overrides it for one run, and `--dry-run` reports what would go.
 Sous treats a run as non-interactive, and asks nothing at all, when any of these is true:
 
 - `--non-interactive` is passed (every command that works on a project accepts it);
-- the `CI` environment variable is set to anything but an empty value, `0` or `false` (case and
-  surrounding spaces are ignored);
+- the `CI` environment variable is set to anything but an empty value, `0`, `false`, `no`, `off` or
+  another [spelling of no](commands.md#yes-or-no-values) (case and surrounding spaces are ignored);
 - stdin or stdout is not a terminal, which is what piping or scripting looks like.
 
 Such a run fails rather than guessing, naming both the question and the flag that answers it:

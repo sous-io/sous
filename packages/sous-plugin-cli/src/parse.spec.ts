@@ -122,9 +122,41 @@ describe("parseLine()", () => {
         expect(parseLine(["build", "extra"], tree, globals)).toMatchObject({ kind: "error", message: "Unexpected argument: extra", details: ['"sous build" takes no arguments.'] });
     });
 
+    /**
+     * A boolean flag given a value reads it with `indicatesEnabled`, on a command's own flag, an
+     * alias and a global flag alike; a value wins over the bare flag.
+     *
+     * build --debug=yes      // -> globals: { debug: true }
+     * init --force=off       // -> input: { force: false }
+     */
+    it("should read every spelling of a boolean given to a boolean flag", () => {
+        const commands = CommandTree.build(
+            [info("init", { type: "object", properties: { force: { type: "boolean" } } }, { flags: { force: { aliases: ["yes"] } } })],
+            [],
+        );
+
+        expect(parseLine(["build", "--debug=yes"], tree, globals)).toMatchObject({ kind: "run", globals: { debug: true } });
+        expect(parseLine(["build", "--debug=Off"], tree, globals)).toMatchObject({ kind: "run", globals: { debug: false } });
+        expect(parseLine(["init", "--force=enabled"], commands, globals)).toMatchObject({ kind: "run", input: { force: true } });
+        expect(parseLine(["init", "--yes=n"], commands, globals)).toMatchObject({ kind: "run", input: { force: false } });
+        expect(parseLine(["init", "--force", "--force=0"], commands, globals)).toMatchObject({ kind: "run", input: { force: false } });
+    });
+
+    /**
+     * A boolean flag given a value it cannot read is an error naming the flag and the spellings.
+     *
+     * build --debug=maybe  // -> error: --debug takes true or false, written as one of ...
+     */
+    it("should report a boolean flag given a value that is not a boolean", () => {
+        expect(parseLine(["build", "--debug=maybe"], tree, globals)).toMatchObject({
+            kind: "error",
+            message: '--debug takes true or false, written as one of true/false, t/f, yes/no, y/n, on/off, 1/0, enable/disable, enabled/disabled; "maybe" is not one of them.',
+        });
+    });
+
     /** Any other parse problem is reported as it is. */
     it("should report a flag given a value it cannot take", () => {
-        const line = parseLine(["build", "--debug=yes"], tree, globals);
+        const line = parseLine(["build", "--version=x"], tree, globals);
 
         expect(line.kind).toBe("error");
     });

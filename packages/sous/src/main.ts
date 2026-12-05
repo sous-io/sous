@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type Budget, createEngine, DEFAULT_BUDGETS, type Engine } from "@sous-io/sous-lib-core";
 import type { Environment, ProjectInfo, RunPlan, TimingCategory } from "@sous-io/sous-plugin-api";
-import { isSousError } from "@sous-io/sous-plugin-api";
+import { indicatesEnabled, isSousError } from "@sous-io/sous-plugin-api";
 import { projectEnvironment } from "@sous-io/sous-plugin-config-files";
 import { BUILT_IN_PLUGINS } from "./built-ins.js";
 import { findProject, locateProject, readOverrides } from "./project.js";
@@ -43,8 +43,9 @@ export interface MainOptions {
  *
  * The project is found from `--config`/`-c`/`--sous-config`/`--sous-dir`/`--sous-confd` and their
  * `SOUS_*` variables when given, else by walking up from the working directory; the project's
- * `.env` files fill in the environment before the engine starts. `SOUS_BUDGETS=off` turns every
- * time-budget warning off (the test suites set it, since busy test machines run slow).
+ * `.env` files fill in the environment before the engine starts. `SOUS_BUDGETS=off` (or any "off"
+ * spelling `indicatesEnabled` reads) turns every time-budget warning off (the test suites set it,
+ * since busy test machines run slow).
  */
 export async function main(argv: readonly string[], options: MainOptions): Promise<void> {
     const overrides = readOverrides(argv, options.env, options.cwd);
@@ -124,7 +125,7 @@ export async function main(argv: readonly string[], options: MainOptions): Promi
 
 /** Whether `SOUS_BUDGETS` turns the time budgets off. */
 function budgetsOff(value: string | undefined): boolean {
-    return ["0", "false", "no", "off"].includes((value ?? "").trim().toLowerCase());
+    return value !== undefined && indicatesEnabled(value) === false;
 }
 
 /** Every timing category with its warning turned off. */

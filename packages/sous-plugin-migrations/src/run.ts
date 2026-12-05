@@ -24,7 +24,7 @@
  * returned outputs.
  */
 
-import { InputError, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, SousError, TextBlock, type Context } from "@sous-io/sous-plugin-api";
+import { BOOLEAN_SPELLINGS, indicatesEnabled, InputError, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, SousError, TextBlock, type Context } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-recipes/types";
 import { isVersion, semverLess, versionReached, versionToStore } from "./pending.js";
 import type { MigrationEntity, MigrationQuestion, MigrationReport, MigrationsRunInput, MigrationsRunResult, PlannedAnswer, UnansweredQuestion } from "./types.js";
@@ -46,13 +46,46 @@ export function parseAnswers(entries: readonly string[] | undefined): Map<string
     return answers;
 }
 
-/** The values a question accepts. */
-export function valuesOf(question: MigrationQuestion): string[] {
-    return question.choices === undefined || question.choices.length === 0 ? ["yes", "no"] : question.choices.map((choice) => choice.value);
+/** Whether a question is a yes-or-no question: one with no choices. */
+function isYesOrNo(question: MigrationQuestion): boolean {
+    return question.choices === undefined || question.choices.length === 0;
 }
 
-/** Checks an answer against the question's values; a wrong one is an input error naming them. */
+/** The values a question accepts, as messages name them: `yes` and `no` for a yes-or-no question. */
+export function valuesOf(question: MigrationQuestion): string[] {
+    return isYesOrNo(question) ? ["yes", "no"] : question.choices!.map((choice) => choice.value);
+}
+
+/**
+ * A yes-or-no answer in the form a migration reads, `"yes"` or `"no"`, from any spelling
+ * `indicatesEnabled` reads (`true`, `off`, `1`, ...); `undefined` for anything else.
+ *
+ * ```ts
+ * yesOrNo("Enabled");  // -> "yes"
+ * yesOrNo("maybe");    // -> undefined
+ * ```
+ */
+export function yesOrNo(value: string): "yes" | "no" | undefined {
+    const enabled = indicatesEnabled(value);
+
+    return enabled === true ? "yes" : enabled === false ? "no" : undefined;
+}
+
+/**
+ * Checks an answer against the question's values; a wrong one is an input error naming them. A
+ * yes-or-no question takes every spelling of a boolean and is answered `yes` or `no`.
+ */
 function accepted(question: MigrationQuestion, value: string): string {
+    if (isYesOrNo(question)) {
+        const answer = yesOrNo(value);
+
+        if (answer === undefined) {
+            throw new InputError("migrations.run", [{ path: "answer", message: `${question.id} takes yes or no, written as one of ${BOOLEAN_SPELLINGS}; "${value}" is not one of them` }]);
+        }
+
+        return answer;
+    }
+
     const values = valuesOf(question);
 
     if (!values.includes(value)) {
@@ -79,15 +112,19 @@ export function answerHint(id: string, values: readonly string[], fallback: stri
 async function ask(question: MigrationQuestion, ctx: Context): Promise<string> {
     const answeredBy = `--answer ${question.id}=<${valuesOf(question).join("|")}>${question.default === undefined ? "" : `, or --yes for ${question.default}`}`;
 
-    if (question.choices === undefined || question.choices.length === 0) {
-        return (await ctx.prompter.confirm({ message: question.message, ...(question.default === undefined ? {} : { default: question.default === "yes" }), answeredBy })) ? "yes" : "no";
+    const choices = question.choices ?? [];
+
+    if (choices.length === 0) {
+        const fallback = question.default === undefined ? undefined : yesOrNo(question.default);
+
+        return (await ctx.prompter.confirm({ message: question.message, ...(fallback === undefined ? {} : { default: fallback === "yes" }), answeredBy })) ? "yes" : "no";
     }
 
-    const index = question.choices.findIndex((choice) => choice.value === question.default);
+    const index = choices.findIndex((choice) => choice.value === question.default);
 
     return ctx.prompter.askChoice({
         message: question.message,
-        choices: question.choices.map((choice) => ({ label: choice.label, value: choice.value })),
+        choices: choices.map((choice) => ({ label: choice.label, value: choice.value })),
         ...(index === -1 ? {} : { defaultIndex: index }),
         answeredBy,
     });
@@ -123,7 +160,7 @@ async function plan(pending: readonly MigrationEntity[], input: MigrationsRunInp
                 if (question.default === undefined) {
                     unanswered.push({ migration: migration.id, question: question.id, message: question.message, values: valuesOf(question), default: undefined });
                 } else {
-                    answers.push({ question: question.id, value: question.default, source: "default" });
+                    answers.push({ question: question.id, value: isYesOrNo(question) ? (yesOrNo(question.default) ?? question.default) : question.default, source: "default" });
                 }
             } else if (ctx.prompter.interactive && input.dryRun !== true) {
                 answers.push({ question: question.id, value: await ask(question, ctx), source: "asked" });

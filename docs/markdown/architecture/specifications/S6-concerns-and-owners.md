@@ -321,6 +321,7 @@ root is the parent of the directory holding that file, as `sousDir` is defined t
 | Reporting every message, as a level and a style (L3, services never print, prompt or exit) | `BaseReporter`, and the `Reporter` type derived from it |
 | Asking a question (L3, services never print, prompt or exit; L4, every prompt has a flag) | the `Prompter` interface |
 | The error classes every plugin throws | `SousError`, `ConfigError`, `NonInteractiveError` |
+| Reading a yes-or-no value from text (a flag's value, an answer, an environment variable) | `indicatesEnabled`, with `BOOLEAN_SPELLINGS` for messages |
 
 ```ts
 // Every reporting method is defined once, in BaseReporter; Reporter is its public members.
