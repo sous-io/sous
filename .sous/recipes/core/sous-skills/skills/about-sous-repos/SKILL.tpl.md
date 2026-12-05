@@ -237,7 +237,9 @@ anything that would be discarded.
 moves the pins to the newest released versions their ranges allow, and `--remove` deletes a
 checkout sous cloned. `sous repo contribute <ref>` chains the three commands: it links on a new
 branch (`sous/edit-<date>-<time>`), and with `--finish` it submits whatever no proposal carries
-yet, then unlinks with `--update`.
+yet, then unlinks with `--update`. Without a terminal (an agent's shell, CI), pass `--yes` with
+`--finish`: the pin update asks "Update the lockfile?", and without an answer the contribution
+stops after the proposal is open, leaving the pins where they were.
 
 ## Creating a Repository
 

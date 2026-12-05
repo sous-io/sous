@@ -79,8 +79,10 @@ Finishing first looks at the branch for work no proposal carries yet: uncommitte
 pushed, or pushed commits with no open proposal behind them (that last one is looked up with the host's command
 line tool). When it finds some, it asks whether to submit it; `--submit` or `--yes` submits without asking,
 `--no-submit` finishes without submitting, and a run with no terminal fails naming those flags. When there is
-nothing to submit, that part is skipped. The submit step passes `--title`, `--body`, `--draft`, `--commit` and
-`--branch` through to `sous repo submit`.
+nothing to submit, that part is skipped. Without a terminal, pass `--yes`: it also answers the question the final
+pin update asks ("Update the lockfile?"), which `--submit` alone leaves unanswered, stopping the run after the
+proposal is open. The submit step passes `--title`, `--body`, `--draft`, `--commit` and `--branch` through to
+`sous repo submit`.
 
 Then it runs `sous repo unlink <repo> --update`:
 
