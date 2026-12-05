@@ -959,6 +959,54 @@ describe("recipe.plan-update and update", () => {
         expect(lock.current.recipes["workflow/task-files"]?.version).toBe("1.1.0");
         expect(ctx.run).toHaveBeenLastCalledWith("build", {});
     });
+
+    /**
+     * An update that moves nothing still builds the project, unless --no-build is given (ADR 0053),
+     * so `sous update` and `sous build --update` do the same thing.
+     *
+     * sous update;            // nothing to update -> build {}
+     * sous update --no-build; // -> no build, followUps [{ intent: "build", skipped: "--no-build" }]
+     */
+    it("should build even when nothing moved, unless --no-build", async () => {
+        const current: Lockfile = { ...pinned, recipes: { "workflow/task-files": { ...pinned.recipes["workflow/task-files"]!, version: "1.1.0" } } };
+        const run = async (input: Record<string, unknown>) => {
+            const { config } = setup({ data, lock: current });
+            const ctx = context(config, { intents: ["build"] });
+
+            ctx.run.mockImplementation(async (intent: string, given: unknown) => (intent === "recipe.plan-update" ? IntentOutputs.of(await planUpdate(given as never, ctx)) : IntentOutputs.of({ ran: intent })));
+
+            return { result: await updateSubscriptions(input, ctx), ctx };
+        };
+
+        const built = await run({});
+
+        expect(built.result.nothingToUpdate).toBe(true);
+        expect(built.ctx.run).toHaveBeenLastCalledWith("build", {});
+
+        const skipped = await run({ noBuild: true });
+
+        expect(skipped.result.followUps).toEqual([{ intent: "build", skipped: "--no-build" }]);
+        expect(skipped.ctx.run).not.toHaveBeenCalledWith("build", expect.anything());
+    });
+
+    /**
+     * Under `sous build --update` (buildFollows), the update runs no build of its own: the command
+     * that started it builds next, once.
+     *
+     * update { yes: true, buildFollows: true }; // -> no build call, followUps build skipped "sous build --update builds next"
+     */
+    it("should leave the build to sous build --update", async () => {
+        const { config } = setup({ data, lock: pinned });
+        const ctx = context(config, { intents: ["build"] });
+
+        ctx.run.mockImplementation(async (intent: string, input: unknown) => (intent === "recipe.plan-update" ? IntentOutputs.of(await planUpdate(input as never, ctx)) : IntentOutputs.of({ ran: intent })));
+
+        const result = await updateSubscriptions({ yes: true, buildFollows: true }, ctx);
+
+        expect(result.applied).toBe(true);
+        expect(ctx.run).not.toHaveBeenCalledWith("build", expect.anything());
+        expect(result.followUps.find((entry) => entry.intent === "build")).toEqual({ intent: "build", skipped: "sous build --update builds next" });
+    });
 });
 
 describe("repo intents", () => {

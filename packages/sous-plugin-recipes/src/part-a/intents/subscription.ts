@@ -83,6 +83,7 @@ import {
     yesFlag,
     yesFlagNoTrust,
     yesNotRecommendations,
+    updateAnswerFlags,
 } from "./schema.js";
 import { builtInMoveNote, recipeUpdateOutputs, subscriptionAddOutputs, subscriptionRemoveOutputs, subscriptionToggleOutputs, subscriptionUpdateOutputs } from "./subscription-outputs.js";
 
@@ -937,12 +938,13 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
             plan,
             applied: false,
             nothingToUpdate: isEmptyUpdate(plan),
-            followUps: isEmptyUpdate(plan) ? [] : [{ intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }],
+            followUps: isEmptyUpdate(plan) ? [{ intent: "build", skipped: "--dry-run" }] : [{ intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }],
             recommendations: dryRunRecommendations,
         };
     }
 
-    // With nothing to update, a recommendation left pending earlier is still offered.
+    // With nothing to update, a recommendation left pending earlier is still offered, and the
+    // project is built all the same: `sous update` always builds unless `--no-build` (ADR 0053).
     if (isEmptyUpdate(plan)) {
         const recommendations = await offerAfterUpdate(ctx, input, plan.lockfile);
 
@@ -951,7 +953,7 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
             plan,
             applied: false,
             nothingToUpdate: true,
-            followUps: recommendations.accepted.length === 0 ? [] : [await buildFollowUp(ctx, input)],
+            followUps: [await buildFollowUp(ctx, input)],
             recommendations,
         };
     }
@@ -1095,17 +1097,15 @@ export function registerSubscriptionIntents(sous: Sous): void {
         needsRecipeFiles: true,
         requiresProject: true,
         summary: "Move this project's pinned recipe versions to the newest their ranges allow",
+        description:
+            "Reads every trusted repository's index upstream, whatever its age, moves the pins, then builds the project, even when no pin moved, unless --no-build is given.",
         input: inputSchema<SubscriptionUpdateInput>(
             {
                 ref: { type: "string", description: "Only this repository, namespace or recipe" },
-                yes: yesNotRecommendations,
-                acceptRecommendations,
-                declineRecommendations,
-                acceptFirst,
+                ...updateAnswerFlags,
                 dryRun,
                 noBuild,
-                answer,
-                answersFile,
+                buildFollows: { type: "boolean", description: "Leave the build to the 'sous build --update' that runs this update" },
             },
         ),
         changesConfig: true,
@@ -1115,8 +1115,8 @@ export function registerSubscriptionIntents(sous: Sous): void {
                 ["recipe", "update"],
             ],
             positional: ["ref"],
-            flags: { yes: yesFlag },
-            examples: ["sous update", "sous update --dry-run", "sous update workflow", "sous update workflow/task-files --yes", "sous update --yes --decline-recommendations"],
+            flags: { yes: yesFlag, buildFollows: { hidden: true } },
+            examples: ["sous update", "sous update --dry-run", "sous update --no-build", "sous update workflow", "sous update workflow/task-files --yes", "sous update --yes --decline-recommendations"],
         },
         agent: {
             usage:

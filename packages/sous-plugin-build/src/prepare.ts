@@ -1,5 +1,5 @@
-import { IntentOutputs, type Context } from "@sous-io/sous-plugin-api";
-import type { LockDiff, RecipesLock, RecipesResolver, RecipesVersions, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
+import { inContinuousIntegration, IntentOutputs, type Context } from "@sous-io/sous-plugin-api";
+import type { LockDiff, RecipesIndexCache, RecipesLock, RecipesResolver, RecipesVersions, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
 import semver from "semver";
 import type { BuildPrepareInput, BuildPrepareResult } from "./types.js";
 
@@ -35,8 +35,12 @@ export const NOTHING_RESTORED: RestoreReport = Object.freeze({ restored: [], alr
  * 3. restoring what the store is missing, at exactly the pinned versions;
  * 4. checking upstream: a recipe for which always-pull is on (`recipes.versions`: its own entry,
  *    its namespace's, a recipe that brings it in and always pulls, or its repository's) moves to
- *    the newest version in range; every other newer version is only reported;
+ *    the newest version in range; every other newer version is only reported. In continuous
+ *    integration (`inContinuousIntegration`) nothing moves: the versions always-pull would have
+ *    moved are listed (`heldInCI`), so a CI build uses exactly the committed lockfile;
  * 5. finding the pinned recipes their repository retired, from the indexes now cached.
+ *
+ * With `latest`, every trusted index is read upstream first, whatever its age, and cached.
  *
  * A dry run reads upstream exactly when the real run would and writes nothing: the index cache
  * keeps what it read in memory and what it downloads goes to a temporary directory
@@ -66,6 +70,10 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     const versions = ctx.services.has("recipes.versions") ? ctx.services.get("recipes.versions") : undefined;
 
     warnAboutDisagreements(versions, ctx);
+
+    // 1b. `--latest`: every trusted index is read upstream now, whatever its age, and cached (kept in
+    // memory by a dry run), so locking, always-pull and the newer-version report all use it.
+    const refreshed = input.latest === true && input.offline !== true ? await readLatest(ctx) : undefined;
 
     // 2. Lock new subscriptions, what the project's own recipes need from other repositories, and
     // the recipes whose pin the project's range setting no longer allows.
@@ -113,14 +121,19 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     let checkedUpstream = false;
     const newer: NewerVersion[] = [];
     const pulled: NonNullable<BuildPrepareResult["pulled"]>[number][] = [];
+    const heldInCI: NonNullable<BuildPrepareResult["heldInCI"]>[number][] = [];
 
     if (input.offline !== true && Object.keys(current.recipes).length > 0) {
-        const upstream = await checkUpstream(ctx, current, versions);
+        const upstream = await checkUpstream(ctx, current, versions, refreshed);
 
         checkedUpstream = upstream.checked;
         newer.push(...upstream.newer);
 
-        if (upstream.moved.length > 0) {
+        // In CI the build uses exactly the committed lockfile: always-pull moves nothing, and the
+        // versions it would have moved are listed instead. `sous update` moves pins in CI.
+        if (upstream.moved.length > 0 && inContinuousIntegration(ctx.env)) {
+            heldInCI.push(...upstream.moved);
+        } else if (upstream.moved.length > 0) {
             pulled.push(...upstream.moved.map((change) => ({ key: change.key, to: change.to, ...(change.holder === undefined ? {} : { holder: change.holder }), setBy: change.setBy })));
 
             const movedKeys = new Set(upstream.moved.map((change) => change.key));
@@ -164,7 +177,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     // 5. A retired recipe skipped on this machine is not built here, so nothing is said about it.
     const notBuilt = new Set(skipped.map((recipe) => recipe.key));
     const retired = lock.retired(current).filter((recipe) => !notBuilt.has(recipe.key));
-    const changes = updateChanges(ctx, locked, newer, current);
+    const changes = updateChanges(ctx, locked, [...newer, ...heldInCI], current);
     const result: BuildPrepareResult = {
         seeded,
         locked,
@@ -177,6 +190,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         ...(emptyAnswers === undefined || emptyAnswers.length === 0 ? {} : { emptyAnswers }),
         ...(followsSous.length === 0 ? {} : { followsSous }),
         ...(pulled.length === 0 ? {} : { pulled }),
+        ...(heldInCI.length === 0 ? {} : { heldInCI }),
         ...(retired.length === 0 ? {} : { retired }),
         ...(changes.length === 0 ? {} : { changes }),
     };
@@ -222,17 +236,35 @@ interface UpstreamReport {
     newer: NewerVersion[];
 }
 
+/** What reading every trusted index gave: `recipes.index-cache` `getAll`. */
+type AllIndexes = Awaited<ReturnType<RecipesIndexCache["getAll"]>>;
+
 /**
- * Refreshes the indexes the freshness window says are due, then resolves every subscription with
- * nothing held, so each recipe resolves to the newest version its ranges allow. A failed read is a
- * warning; the cached index answers instead.
+ * Reads every trusted repository's index upstream, whatever its age (`--latest`), and caches it.
+ * `undefined` when the read itself failed, which is reported; the upstream check then reads the
+ * indexes as it would without `--latest`.
  */
-async function checkUpstream(ctx: Context, current: Lockfile, versions: RecipesVersions | undefined): Promise<UpstreamReport> {
+async function readLatest(ctx: Context): Promise<AllIndexes | undefined> {
+    try {
+        return await ctx.services.get("recipes.index-cache").getAll({ latest: true });
+    } catch (error) {
+        ctx.reporter.problem(`Sous could not read the repositories' indexes upstream, so this build uses the copies it already had.`, { cause: describe(error) });
+
+        return undefined;
+    }
+}
+
+/**
+ * Refreshes the indexes the freshness window says are due (or takes the ones `--latest` just
+ * read), then resolves every subscription with nothing held, so each recipe resolves to the newest
+ * version its ranges allow. A failed read is a warning; the cached index answers instead.
+ */
+async function checkUpstream(ctx: Context, current: Lockfile, versions: RecipesVersions | undefined, refreshed?: AllIndexes): Promise<UpstreamReport> {
     const report: UpstreamReport = { checked: false, moved: [], newer: [] };
     let indexes;
 
     try {
-        indexes = await ctx.services.get("recipes.index-cache").getAll();
+        indexes = refreshed ?? (await ctx.services.get("recipes.index-cache").getAll());
     } catch (error) {
         ctx.reporter.problem(`Sous could not check upstream for newer recipe versions, so this build uses the versions it already had.`, { cause: describe(error) });
 

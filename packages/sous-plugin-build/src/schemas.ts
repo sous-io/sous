@@ -5,6 +5,7 @@
  */
 
 import { jsonSchema, type SousSchema } from "@sous-io/sous-plugin-api";
+import { updateAnswerFlags } from "@sous-io/sous-plugin-recipes";
 import type {
     BuildInput,
     BuildPrepareInput,
@@ -79,6 +80,9 @@ export const buildInputSchema: SousSchema<BuildInput> = jsonSchema<BuildInput>({
         ignoreFailedAssertions: boolean("Print a failed assertion as a warning and end the build as successful"),
         ignoreFailedChecks: boolean("Print an error from a check handler as a warning and build anyway"),
         keepGoing: boolean("Ignore failed assertions and failed checks: the same as passing both flags above"),
+        latest: boolean("Read every trusted repository's index upstream before building, even one read moments ago, and cache it"),
+        update: boolean("Update this project's recipes first, moving each pin to the newest version its range allows, then build"),
+        ...updateAnswerFlags,
     },
     additionalProperties: false,
 });
@@ -106,6 +110,7 @@ export const prepareInputSchema: SousSchema<BuildPrepareInput> = jsonSchema<Buil
     properties: {
         dryRun: boolean("Show what preparing would change, reading upstream as a real build would and writing nothing"),
         offline: boolean("Never go upstream"),
+        latest: boolean("Read every trusted repository's index upstream first, whatever its age, and cache it"),
     },
     additionalProperties: false,
 });

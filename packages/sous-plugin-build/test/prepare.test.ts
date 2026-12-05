@@ -158,6 +158,97 @@ describe("build.prepare", () => {
     });
 
     /**
+     * In continuous integration (a truthy `CI`), always-pull moves nothing: the lockfile is used
+     * exactly as committed, and the versions always-pull would have moved are listed with the
+     * setting that asks for them. A dry run in CI behaves the same.
+     *
+     * CI=true, acme/jira pinned 1.0.0, 1.2.0 published, repos.acme.alwaysPull
+     * // -> locked.unchanged, heldInCI [{ key: "acme/jira", from: "1.0.0", to: "1.2.0", setBy }], no move restored
+     */
+    it("should move nothing in CI, listing what always-pull would have moved", async () => {
+        for (const dryRun of [false, true]) {
+            const h = await harness({
+                env: { CI: "true" },
+                world: (world) => {
+                    world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull: true } } };
+                    world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                    world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+                },
+            });
+            const report = await h.run<BuildPrepareResult>("build.prepare", { dryRun });
+
+            expect(report.locked.unchanged).toBe(true);
+            expect(report.pulled).toBeUndefined();
+            expect(report.heldInCI).toEqual([expect.objectContaining({ key: "acme/jira", from: "1.0.0", to: "1.2.0" })]);
+            expect(report.heldInCI![0]!.setBy).not.toBe("");
+            expect(h.world.lockWrites).toEqual([]);
+            expect(h.world.restoreCalls.filter((call) => call.keys !== undefined)).toEqual([]);
+        }
+    });
+
+    /**
+     * A `CI` set to an "off" spelling is not continuous integration, so always-pull moves as usual.
+     *
+     * CI=false, repos.acme.alwaysPull; // -> locked.updated [1.0.0 -> 1.2.0]
+     */
+    it("should move as usual when CI is set to an off spelling", async () => {
+        const h = await harness({
+            env: { CI: "false" },
+            world: (world) => {
+                world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull: true } } };
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+            },
+        });
+        const report = await h.run<BuildPrepareResult>("build.prepare");
+
+        expect(report.heldInCI).toBeUndefined();
+        expect(report.locked.updated).toEqual([{ key: "acme/jira", from: "1.0.0", to: "1.2.0" }]);
+    });
+
+    /**
+     * `latest` reads every trusted index upstream whatever its age, once, and the upstream check
+     * uses what it read; without it, the cache's freshness decides. It reads even with nothing
+     * pinned yet, and never with `offline`.
+     *
+     * build.prepare { latest: true }; // -> getAll called once, with { latest: true }
+     */
+    it("should read every index upstream once with latest", async () => {
+        const setUp = (pinned: boolean) =>
+            harness({
+                world: (world) => {
+                    world.config = { subscriptions: {}, repos: { acme: { url: "https://x" } } };
+                    world.lockfile = { formatVersion: 1, repos: {}, recipes: pinned ? { "acme/jira": locked("1.0.0") } : {} } as never;
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                    world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+                },
+            });
+
+        const pinned = await setUp(true);
+        const report = await pinned.run<BuildPrepareResult>("build.prepare", { latest: true });
+
+        expect(pinned.world.indexOptions).toEqual([{ latest: true }]);
+        expect(report.newer).toEqual([{ key: "acme/jira", from: "1.0.0", to: "1.2.0" }]);
+
+        const plain = await setUp(true);
+
+        await plain.run<BuildPrepareResult>("build.prepare");
+        expect(plain.world.indexOptions).toEqual([{}]);
+
+        const empty = await setUp(false);
+
+        await empty.run<BuildPrepareResult>("build.prepare", { latest: true });
+        expect(empty.world.indexOptions).toEqual([{ latest: true }]);
+
+        const offline = await setUp(true);
+
+        await offline.run<BuildPrepareResult>("build.prepare", { latest: true, offline: true });
+        expect(offline.world.indexOptions).toEqual([]);
+    });
+
+    /**
      * Each newer version found and each pin moved carries what the update changes, from
      * `recipes.changes` (ADR 0052), once per recipe and pair of versions.
      *
