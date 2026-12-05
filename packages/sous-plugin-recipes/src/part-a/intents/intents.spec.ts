@@ -827,6 +827,37 @@ describe("subscription.add", () => {
         expect(picker.pick).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ prompt: expect.stringContaining("more than one repository") }), expect.anything());
     });
 
+    /**
+     * A dry run never reads a repository the project does not trust yet, and says which one it did
+     * not read (#332).
+     *
+     * addSubscription({ ref: "https://github.com/acme/new/tools/delta", dryRun: true })
+     * // -> no index read; "... so 'new' (https://github.com/acme/new) was not read."
+     */
+    it("should not read an untrusted repository on a dry run, and say so", async () => {
+        const url = "https://github.com/acme/new/tools/delta";
+        const location = { identity: "github.com/acme/new", url: "https://github.com/acme/new", provider: "github" };
+        const readings = [{ kind: "recipe", name: "delta", namespace: { kind: "namespace", name: "tools", repo: { kind: "repo" as const, location } } }];
+        const refs = shortRefs();
+        const resolver = { ...refs.resolver, parse: (input: string) => (input.trim() === url ? { input, refs: readings, dropped: [], warnings: [], usedLookup: false } : refs.resolver.parse(input, "commandLine")) };
+        const reads: string[] = [];
+        const cache: RecipesIndexCache = {
+            ...fakeIndexCache(new Map([["r", index({ "workflow/task-files": ["1.0.0"] })]])),
+            get: async (repo) => {
+                reads.push(repo);
+
+                throw new Error(`${repo} was read`);
+            },
+        };
+        const { config } = setup({ indexes: { r: index({ "workflow/task-files": ["1.0.0"] }) }, services: { "refs.resolver": resolver, "recipes.index-cache": cache } });
+        const ctx = context(config);
+
+        await addSubscription({ ref: url, yes: true, dryRun: true }, ctx).catch(() => undefined);
+
+        expect(reads).toEqual([]);
+        expect(ctx.reporter.at("notice").join("\n")).toMatch(/does not trust yet, so '[a-z-]+' \(https:\/\/github\.com\/acme\/new\) was not read\./);
+    });
+
     /** A repository a dependency needs that has no URL stops the install, saying how to add it. */
     it("should stop on a repository it cannot trust", async () => {
         const { config } = setup({ missing: true });
