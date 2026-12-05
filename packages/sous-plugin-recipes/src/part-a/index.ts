@@ -17,7 +17,7 @@ import { registerCatalogIntents } from "./intents/catalog.js";
 import { registerRepoIntents } from "./intents/repo.js";
 import { registerSubscriptionIntents } from "./intents/subscription.js";
 import { cachedIndexLookup, fetchedIndexLookup } from "./index-lookups.js";
-import { RecipeStore } from "./store.js";
+import { DryRunAwareStore, RecipeStore } from "./store.js";
 import { Trust } from "./trust.js";
 import type { StoreKey } from "../types.js";
 import { splitRecipeKey } from "./catalog.js";
@@ -69,18 +69,25 @@ export function registerPartA(sous: Sous): void {
         (config, ctx) => {
             const hash = () => ctx.services.get("formats.recipe-hash");
             const entries = () => ctx.services.get("formats.store-entry");
-
-            return new RecipeStore({
+            const common = {
+                hashDirectory: (directory: string) => hash().hashDirectory(directory),
+                hashesEqual: (left: string, right: string) => hash().equal(left, right),
+                parseEntry: (value: unknown, source: string) => entries().parse(value, source),
+                stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0]) => entries().stringify(entry),
+                warn: (message: string) => sous.reporter.warning(message),
+            };
+            const cache = () => (ctx.services.has("recipes.index-cache") ? ctx.services.get("recipes.index-cache") : undefined);
+            const real = new RecipeStore({
+                ...common,
                 root: ctx.services.get("host.sous-home").paths(ctx.env).store,
-                hashDirectory: (directory) => hash().hashDirectory(directory),
-                hashesEqual: (left, right) => hash().equal(left, right),
-                parseEntry: (value, source) => entries().parse(value, source),
-                stringifyEntry: (entry) => entries().stringify(entry),
                 ensureRoot: (root) => storeDirectories(sous).ensureKnown("store", root),
                 maxBytes: () => config.get("store")?.maxBytes ?? DEFAULT_STORE_MAX_BYTES,
                 pinned: () => pinnedStoreKeys(ctx.services),
-                warn: (message) => sous.reporter.warning(message),
+                writable: () => cache()?.inDryRun() !== true,
             });
+
+            // A dry run downloads to a temporary store and leaves this one as it was (`recipes.index-cache`).
+            return new DryRunAwareStore(real, () => cache()?.dryRunDirectory(), (root) => new RecipeStore({ ...common, root }));
         },
         { lifetime: "singleton" },
     );

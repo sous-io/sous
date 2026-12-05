@@ -205,8 +205,8 @@ export async function requiredPlugins(ctx: Context, resolved: readonly ResolvedR
  * was needed.
  */
 export async function ensureRequiredPlugins(ctx: Context, resolved: readonly ResolvedRecipe[], flags: RequirementFlags, ref: string): Promise<RanFollowUp | undefined> {
-    // A dry run downloads nothing, so it checks only the recipes already in the store.
-    const required = await requiredPlugins(ctx, resolved, flags.dryRun !== true);
+    // A dry run downloads what it has to read too, into its temporary directory (`recipes.index-cache`).
+    const required = await requiredPlugins(ctx, resolved, true);
     const unmet = required.length === 0 ? [] : unmetRequirements(required, ctx.engine.plugins());
 
     if (unmet.length === 0) {

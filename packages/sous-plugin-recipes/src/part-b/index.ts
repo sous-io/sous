@@ -53,6 +53,31 @@ export async function registerPartB(sous: Sous): Promise<void> {
     sous.entities.add("ref-lookup", lockfileLookup());
     sous.entities.add("ref-lookup", projectLookup());
 
+    // Every intent run with `dryRun: true` is a dry run of the index cache and the store
+    // (`index-cache/dry-run.ts`): it reads upstream as the real run would, and writes nothing. It is
+    // entered before any other listener runs, so their work is part of the dry run too.
+    sous.on(
+        "*.before",
+        (event) => {
+            if (isDryRun(event)) {
+                runtime.dryRuns.enter();
+            }
+        },
+        { priority: Number.MAX_SAFE_INTEGER },
+    );
+
+    for (const ending of ["*.after", "*.error"] as const) {
+        sous.on(
+            ending,
+            (event) => {
+                if (isDryRun(event)) {
+                    runtime.dryRuns.leave();
+                }
+            },
+            { priority: Number.MIN_SAFE_INTEGER },
+        );
+    }
+
     // A command that reads no recipe files may have been built without some (see `recipes.fetch`).
     // When it then runs an intent that reads them (`subscription disable` runs `build`), the config
     // is rebuilt first, downloading what this machine lacks.
@@ -73,8 +98,8 @@ export async function registerPartB(sous: Sous): Promise<void> {
     sous.on("config.built", (event) => {
         const project = sous.project;
 
-        // A build that left out recipes whose files are not here would drop their types.
-        if (project === undefined || !fs.existsSync(project.sousDir) || runtime.leftOutRecipeFiles()) {
+        // A build that left out recipes whose files are not here would drop their types; a dry run writes nothing.
+        if (project === undefined || !fs.existsSync(project.sousDir) || runtime.leftOutRecipeFiles() || runtime.dryRuns.current() !== undefined) {
             return;
         }
 
@@ -282,4 +307,11 @@ function registerIntents(sous: Sous, runtime: PartBRuntime): void {
         },
         handle: async (input, ctx) => unlinkOutputs(ctx, await unlinkRepo(input, ctx, runtime)),
     });
+}
+
+/** Whether an event is one of an intent's own events (never a custom one), run with `dryRun: true`. */
+export function isDryRun(event: { readonly kind: string; readonly input?: unknown }): boolean {
+    const input = event.input;
+
+    return event.kind !== "custom" && typeof input === "object" && input !== null && (input as { dryRun?: unknown }).dryRun === true;
 }

@@ -108,6 +108,109 @@ describe("lock.rebuild", () => {
     });
 });
 
+/** Every file under a directory, by relative path, with its content. */
+function snapshot(directory: string): Record<string, string> {
+    const files: Record<string, string> = {};
+
+    for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
+        if (entry.isFile()) {
+            const full = path.join(entry.parentPath, entry.name);
+
+            files[path.relative(directory, full)] = fs.readFileSync(full, "utf8");
+        }
+    }
+
+    return files;
+}
+
+describe("dry runs", () => {
+    /**
+     * A dry run reads upstream exactly as the real run does, downloads what it needs to read into a
+     * temporary directory removed when it ends, and writes nothing: the sous home (index cache,
+     * read strategies, store) and the project are as they were.
+     *
+     * lock.rebuild { dryRun: true } // -> the index read upstream, the plan returned, nothing written
+     */
+    it("should read upstream and write nothing to the sous home or the project", async () => {
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": { range: "^1" } }), hosts: [fakeHost([repo], calls)] });
+        const before = { home: snapshot(home), project: snapshot(root) };
+        const result = (await engine.handle.submit({ intent: "lock.rebuild", input: { dryRun: true } })).toPlain();
+
+        expect(result.lockfile.recipes["workflow/alpha"].version).toBe("1.2.0");
+        expect(calls.reads).toContain(URL);
+        expect(snapshot(home)).toEqual(before.home);
+        expect(snapshot(root)).toEqual(before.project);
+        // The index records no dependencies, so the recipe was downloaded to read them.
+        expect(calls.fetches.map((fetch) => fetch.tag)).toEqual(["workflow/alpha@1.2.0"]);
+
+        for (const fetch of calls.fetches) {
+            expect(fetch.destination.startsWith(home)).toBe(false);
+            expect(fs.existsSync(fetch.destination)).toBe(false);
+        }
+
+        expect(engine.config.services.get("recipes.index-cache").inDryRun()).toBe(false);
+    });
+
+    /**
+     * After a dry run ends, the same command for real writes the cache and the store as usual.
+     *
+     * lock.rebuild { dryRun: true }; lock.rebuild {} // -> the second writes the lockfile and the store
+     */
+    it("should leave the dry run behind once it ends", async () => {
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": {} }), hosts: [fakeHost([repo], calls)] });
+
+        await engine.handle.submit({ intent: "lock.rebuild", input: { dryRun: true } });
+
+        const result = (await engine.handle.submit({ intent: "lock.rebuild", input: {} })).toPlain();
+
+        expect(result.restored.restored).toEqual(["workflow/alpha"]);
+        expect(lockfile().recipes["workflow/alpha"].version).toBe("1.2.0");
+        expect(Object.keys(snapshot(home)).some((file) => file.includes("_indexes"))).toBe(true);
+    });
+});
+
+describe("browsing", () => {
+    /**
+     * A browsing command reads an index never fetched upstream, caches it, and answers from it; a
+     * cached copy inside the freshness window is used as it is, and `latest` reads upstream again
+     * and caches what it read.
+     *
+     * recipe.list {}                 // -> read upstream and cached
+     * (1.3.0 published) recipe.list  // -> still the cached copy, no read
+     * recipe.list { latest: true }   // -> read upstream, 1.3.0 cached
+     */
+    it("should refresh a stale or missing index before answering, and cache what --latest reads", async () => {
+        const { engine } = await startEngine({ root, home, data: config({}), hosts: [fakeHost([repo], calls)] });
+        const versions = async (input: Record<string, unknown>) =>
+            (await engine.handle.submit({ intent: "recipe.list", input })).toPlain().recipes.find((recipe) => recipe.key === "workflow/alpha")?.latest;
+
+        expect(await versions({})).toBe("1.2.0");
+        expect(calls.reads).toEqual([URL]);
+
+        publish("workflow/alpha", "1.3.0");
+
+        expect(await versions({})).toBe("1.2.0");
+        expect(calls.reads).toEqual([URL]);
+
+        expect(await versions({ latest: true })).toBe("1.3.0");
+        expect(calls.reads).toEqual([URL, URL]);
+        expect(await versions({})).toBe("1.3.0");
+    });
+
+    /**
+     * `installed` never goes upstream, whatever the window says.
+     *
+     * recipe.list { installed: true } // -> no read
+     */
+    it("should never go upstream with installed", async () => {
+        const { engine } = await startEngine({ root, home, data: config({}), hosts: [fakeHost([repo], calls)] });
+
+        await engine.handle.submit({ intent: "recipe.list", input: { installed: true } });
+
+        expect(calls.reads).toEqual([]);
+    });
+});
+
 describe("lock.show", () => {
     it("should list every pin, saying which are active here and why the others are skipped", async () => {
         writeLockfile(

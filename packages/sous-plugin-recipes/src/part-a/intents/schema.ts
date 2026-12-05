@@ -11,7 +11,7 @@ export function inputSchema<T>(properties: Record<string, JsonSchema>, required:
     return jsonSchema<T>({ type: "object", properties, required, additionalProperties: false });
 }
 
-export const dryRun: JsonSchema = { type: "boolean", description: "Show what would change, writing nothing" };
+export const dryRun: JsonSchema = { type: "boolean", description: "Show what would change, reading upstream as the real run would and writing nothing" };
 
 export const noBuild: JsonSchema = { type: "boolean", description: "Change it without rebuilding the project afterwards" };
 
@@ -39,7 +39,7 @@ export const answer: JsonSchema = {
 
 export const answersFile: JsonSchema = { type: "string", description: "A file of answers to recipe questions (YAML, JSON, JSONC or .env)" };
 
-export const latest: JsonSchema = { type: "boolean", description: "Check upstream for newer indexes first" };
+export const latest: JsonSchema = { type: "boolean", description: "Read every index upstream now and cache it, even one read moments ago" };
 
 export const installed: JsonSchema = { type: "boolean", description: "Show only what this project has installed, never going upstream" };
 

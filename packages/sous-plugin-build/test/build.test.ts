@@ -94,9 +94,10 @@ describe("the build intent", () => {
     });
 
     /**
-     * A dry run passes dryRun on, writes no lockfile, restores nothing and never goes upstream.
+     * A dry run passes dryRun on, writes no lockfile and restores nothing, but checks upstream as
+     * the real build would (the index cache keeps what it reads in memory during a dry run).
      *
-     * sous build --dry-run; // -> compile { dryRun: true }, prune { dryRun: true }
+     * sous build --dry-run; // -> compile { dryRun: true }, prune { dryRun: true }, one upstream check
      */
     it("should write nothing on a dry run", async () => {
         const h = await harness({
@@ -112,7 +113,7 @@ describe("the build intent", () => {
         expect(h.world.pruneCalls).toEqual([{ dryRun: true }]);
         expect(h.world.lockWrites).toEqual([expect.objectContaining({ dryRun: true })]);
         expect(h.world.restoreCalls).toEqual([]);
-        expect(h.world.indexCalls).toBe(0);
+        expect(h.world.indexCalls).toBe(1);
     });
 
     /**

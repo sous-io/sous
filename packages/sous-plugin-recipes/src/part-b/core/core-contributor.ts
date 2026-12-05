@@ -102,6 +102,11 @@ export function coreContributor(runtime: PartBRuntime, seeder: CoreSeeder): Cont
         before: ["@sous-io/sous-plugin-config-files", "config-files.*", "confd/*"],
 
         async contribute(config) {
+            // A command line that asks for a dry run seeds into its temporary store, not the real one.
+            if (config.plan?.dryRun === true) {
+                runtime.dryRuns.plan();
+            }
+
             let version: string;
 
             try {

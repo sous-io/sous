@@ -118,7 +118,7 @@ export function subscriptionAddOutputs(ctx: Pick<Context, "reporter">, result: S
     const outputs: IntentOutput[] = [];
 
     if (result.dryRun) {
-        outputs.push(dryRunOutput("Nothing will be downloaded, written or asked."));
+        outputs.push(dryRunOutput("Nothing will be written or asked."));
     }
 
     outputs.push(
@@ -378,7 +378,7 @@ export function updatePlanOutputs(plan: RecipeUpdatePlan): IntentOutput[] {
     if (plan.unreadable.length > 0) {
         outputs.push(
             noteOutput(
-                `A dry run downloads no recipe, so the dependencies of the versions not on this machine yet, and not described by their index, are not shown: ${plan.unreadable.join(", ")}.`,
+                `Their repository's index does not record what these versions depend on, and sous could not download them to read it, so their dependencies are not shown: ${plan.unreadable.join(", ")}.`,
             ),
         );
     }

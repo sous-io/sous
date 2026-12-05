@@ -12,7 +12,7 @@ const yes = { type: "boolean", description: "Answer yes to every question this c
 /** `lock.rebuild`. */
 export const lockRebuildInputSchema: SousSchema<LockRebuildInput> = jsonSchema<LockRebuildInput>({
     type: "object",
-    properties: { dryRun: { ...dryRun, description: "Print what would change without writing the lockfile" } },
+    properties: { dryRun: { ...dryRun, description: "Print what would change, reading upstream as the real run would and writing nothing" } },
     additionalProperties: false,
 });
 

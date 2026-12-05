@@ -158,6 +158,30 @@ describe("build.prepare", () => {
     });
 
     /**
+     * A dry run checks upstream as the real build does and shows what always-pull would move, but
+     * writes the lockfile only as a dry run and fetches nothing it moved.
+     *
+     * acme/jira pinned 1.0.0, 1.2.0 published, repos.acme.alwaysPull, dryRun
+     * // -> locked.updated [1.0.0 -> 1.2.0], every lock write a dry run, no restore
+     */
+    it("should show what always-pull would move on a dry run, writing nothing", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull: true } } };
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+            },
+        });
+        const report = await h.run<BuildPrepareResult>("build.prepare", { dryRun: true });
+
+        expect(report.checkedUpstream).toBe(true);
+        expect(report.locked.updated).toEqual([{ key: "acme/jira", from: "1.0.0", to: "1.2.0" }]);
+        expect(h.world.lockWrites.every((write) => write.dryRun)).toBe(true);
+        expect(h.world.restoreCalls).toEqual([]);
+    });
+
+    /**
      * A version pinned for one holder alone is compared with the version the newest resolve gives
      * that holder: its own pin there, else the shared version, which the resolver chose within that
      * holder's range. Each is reported apart from the shared version, naming its holder.

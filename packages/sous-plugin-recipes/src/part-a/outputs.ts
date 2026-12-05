@@ -384,8 +384,7 @@ export function questionPlanOutputs(plan: PlannedQuestions, options: { answerHin
     const unreadable =
         plan.unreadable.length === 0
             ? undefined
-            : `Not on this machine yet, and their repository's index does not record their questions, so they cannot be listed: ${plan.unreadable.join(", ")}.` +
-              (options.answerHints ? " A dry run downloads nothing; run this command again without '--dry-run' to install them and be asked." : "");
+            : `Their repository's index does not record their questions, and sous could not download them to read them, so they cannot be listed: ${plan.unreadable.join(", ")}.`;
 
     if (count === 0) {
         return [unreadable === undefined ? sentence("None of these recipes ask any questions, so nothing needs answering.") : noteOutput(unreadable)];

@@ -59,6 +59,11 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
                 return;
             }
 
+            // A command line that asks for a dry run downloads into its temporary store, writing nothing.
+            if (config.plan?.dryRun === true) {
+                runtime.dryRuns.plan();
+            }
+
             const hosts = config.entities("repository-host");
             const lockfile = readLockfile(runtime, path.join(project.sousDir, LOCKFILE_NAME), config, hosts);
             // A lockfile the move off a retired repository has not rewritten yet still resolves (`moved.ts`).

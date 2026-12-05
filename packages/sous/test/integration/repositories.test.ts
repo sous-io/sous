@@ -747,14 +747,15 @@ describe("the repositories consumer surface", () => {
   );
 
   /**
-   * A dry run downloads nothing, so a recipe this machine does not hold yet has
-   * no manifest to read. The run still succeeds and says which recipes it could
-   * not describe, rather than failing on a file it refused to fetch.
+   * A recipe this machine does not hold yet, whose index does not record its
+   * questions, is downloaded by a dry run into a temporary directory to read
+   * them, as the real run would read them. The store and the project are left
+   * as they were.
    *
    * sous subscription add daily --dry-run --non-interactive
    */
   it(
-    "should say which recipes a dry run could not describe",
+    "should describe a recipe a dry run had to download, leaving the store as it was",
     () => {
       const result = sous(
         projectRoot,
@@ -766,14 +767,13 @@ describe("the repositories consumer surface", () => {
       );
 
       expect(result.status, result.stdout + result.stderr).toBe(0);
-      expect(result.stdout).toContain(
-        "Not on this machine yet, and their repository's index"
-      );
       expect(result.stdout).toContain("formatter/daily");
+      expect(result.stdout).not.toContain("could not download them");
+      expect(result.stdout).toContain("None of these recipes ask any questions");
 
-      // The plan must not claim the closure asks nothing when the truth is that
-      // sous could not read any of it.
-      expect(result.stdout).not.toContain("None of these recipes ask any questions");
+      // Downloaded to a temporary directory, never to the machine-wide store.
+      const stored = fs.readdirSync(storeRoot, { recursive: true }).map(String);
+      expect(stored.some((entry) => entry.split(path.sep).includes("daily"))).toBe(false);
 
       const subscriptions = readJsonc(
         path.join(sousDir, "conf.d", "510-subscriptions.jsonc")

@@ -67,7 +67,7 @@ export const buildInputSchema: SousSchema<BuildInput> = jsonSchema<BuildInput>({
         noPrune: boolean("Skip the prune step"),
         noCompile: boolean("Skip the compile step (prune only)"),
         rebuild: boolean("Ignore cached hashes and reprocess all outputs"),
-        dryRun: boolean("Print what would be written/pruned without making changes"),
+        dryRun: boolean("Print what would be written, pruned and moved, reading upstream as a real build would and writing nothing"),
         reportRemoved: boolean("Report each removed file as progress. Default: true"),
         strict: boolean("Treat compile warnings as errors"),
         watch: boolean("Watch source files and rebuild on changes"),
@@ -104,7 +104,7 @@ export const compileInputSchema: SousSchema<CompileCommandInput> = jsonSchema<Co
 export const prepareInputSchema: SousSchema<BuildPrepareInput> = jsonSchema<BuildPrepareInput>({
     type: "object",
     properties: {
-        dryRun: boolean("Show what preparing would change, writing nothing"),
+        dryRun: boolean("Show what preparing would change, reading upstream as a real build would and writing nothing"),
         offline: boolean("Never go upstream"),
     },
     additionalProperties: false,

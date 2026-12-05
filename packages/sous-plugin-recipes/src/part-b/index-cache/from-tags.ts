@@ -104,6 +104,8 @@ export interface TagsIndexBuilderOptions {
     /** The running sous version, recorded as the index's generator. */
     readonly generator: () => string;
     readonly now?: () => Date;
+    /** Whether the tags cache may be written; a dry run says no. Default: always. */
+    readonly writable?: () => boolean;
 }
 
 /** A recipe tag the remote lists. */
@@ -551,6 +553,10 @@ export class TagsIndexBuilder {
     }
 
     private writeCache(identity: string, cache: TagCacheFile): void {
+        if (this.options.writable?.() === false) {
+            return;
+        }
+
         const file = this.cacheFileOf(identity);
 
         try {

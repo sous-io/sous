@@ -13,6 +13,7 @@ import type { SousHomePaths } from "@sous-io/sous-plugin-host/types";
 import type {} from "@sous-io/sous-plugin-refs/types";
 import type { RepositoryHostContext, RepositoryHostEntity, StoreSettings } from "../types.js";
 import { DEFAULT_STRATEGY_MEMORY_SECONDS, RECIPES_PLUGIN } from "./constants.js";
+import { DryRuns } from "./index-cache/dry-run.js";
 import { TagsIndexBuilder } from "./index-cache/from-tags.js";
 import { IndexCacheCore } from "./index-cache/index-cache.js";
 import { publishedToolsFrom, type PublishedTools } from "./published/tools.js";
@@ -31,6 +32,8 @@ export class PartBRuntime {
     private recipeFilesWanted = false;
     /** How many reached recipes the latest build left out, because their files were not on this machine. */
     private leftOut = 0;
+    /** The dry runs under way in this process (`index-cache/dry-run.ts`). */
+    readonly dryRuns = new DryRuns();
 
     constructor(readonly host: RuntimeHost) {}
 
@@ -162,11 +165,12 @@ export class PartBRuntime {
                         return services.get("formats.repo-manifest");
                     },
                 },
-                tags: new TagsIndexBuilder({ directory: paths.tagCache, tools: () => this.publishedTools(), generator }),
+                tags: new TagsIndexBuilder({ directory: paths.tagCache, tools: () => this.publishedTools(), generator, writable: () => this.dryRuns.current() === undefined }),
                 generator,
                 hosts: () => this.hosts(),
                 // Reads report what the user should know (a refused token, a GitLab sub-path found).
                 hostContext: () => this.hostContext(this.host.reporter),
+                dryRuns: this.dryRuns,
                 strategyMemorySeconds: () => this.host.engine.config.get<Partial<StoreSettings>>("store")?.strategyMemorySeconds ?? DEFAULT_STRATEGY_MEMORY_SECONDS,
             });
         }

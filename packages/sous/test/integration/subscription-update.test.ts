@@ -185,20 +185,38 @@ describe("sous subscription update", () => {
   }, CLI_TIMEOUT);
 
   /**
-   * A dry run fetches the indexes and prints the plan, and writes nothing.
+   * A dry run reads the indexes upstream, as the real update does, and prints
+   * the plan. The new alpha's dependency is read from the recipe itself, which
+   * the dry run downloads to a temporary directory; nothing on this machine is
+   * written, the index cache and the store included.
    *
    * sous subscription update --dry-run
-   * // -> "Updating workflow/alpha from version 1.0.0 to version 1.1.0", lock unchanged
+   * // -> "Updating workflow/alpha from version 1.0.0 to version 1.1.0",
+   * //    "Adding support/base version 1.0.0", lock, cache and store unchanged
    */
   it(
     "should print the plan and write nothing on a dry run",
     () => {
+      // The startup facts the bin records for itself on every run are left out.
+      const home = (): Record<string, string> => {
+        const files: Record<string, string> = {};
+        for (const entry of fs.readdirSync(sousHome, { recursive: true, withFileTypes: true })) {
+          const full = path.join(entry.parentPath, entry.name);
+          const relative = path.relative(sousHome, full);
+          if (entry.isFile() && !relative.startsWith(path.join("cache", "startup"))) {
+            files[relative] = fs.readFileSync(full, "utf8");
+          }
+        }
+        return files;
+      };
+      const before = home();
       const result = sous(projectRoot, "subscription", "update", "--dry-run");
 
       expect(result.status, result.output).toBe(0);
       expect(result.output).toContain("Updating workflow/alpha from version 1.0.0 to version 1.1.0");
       expect(result.output).toContain("Updating workflow/beta from version 1.0.0 to version 1.1.0");
-      expect(result.output).toContain("dependencies of the versions not on this machine yet");
+      expect(result.output).toContain("Adding support/base version 1.0.0");
+      expect(home()).toEqual(before);
       expect(lockedVersions(projectRoot)).toEqual({
         "workflow/alpha": "1.0.0",
         "workflow/beta": "1.0.0",

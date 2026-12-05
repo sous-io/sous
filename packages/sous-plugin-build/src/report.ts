@@ -139,7 +139,7 @@ function whyMoved(change: { readonly key: string; readonly to?: string; readonly
 }
 
 /** Reports pins that were added or moved, or says nothing. */
-function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"]): void {
+function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"], dryRun = false): void {
     if (diff.unchanged || (diff.added.length === 0 && diff.updated.length === 0)) {
         return;
     }
@@ -151,7 +151,9 @@ function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPre
         ],
         {
             title: "Locking subscribed recipes",
-            footer: "The lockfile has been updated. Commit it, so everyone building this project gets exactly these versions.",
+            footer: dryRun
+                ? "This is a dry run, so the lockfile was not written: a real build would pin these versions, and this one compiles the versions pinned now."
+                : "The lockfile has been updated. Commit it, so everyone building this project gets exactly these versions.",
         },
         LogLevel.Notice,
     );
@@ -326,8 +328,8 @@ export function reportUnanswerable(unanswerable: readonly DefinedVariable[], rep
 }
 
 /** Reports what preparing did, as a build shows it. */
-export function reportPrepared(result: BuildPrepareResult, reporter: Reporter): void {
-    reportLocked(result.locked, reporter, result.followsSous);
+export function reportPrepared(result: BuildPrepareResult, reporter: Reporter, dryRun = false): void {
+    reportLocked(result.locked, reporter, result.followsSous, dryRun);
     reportRestored(result.restored, reporter);
     reportRestoreFailures(result.restored, reporter);
     reportNewer(result.newer, reporter);

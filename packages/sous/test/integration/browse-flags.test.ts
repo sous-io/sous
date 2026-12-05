@@ -90,7 +90,7 @@ function publishNewerAlpha(): void {
 
 /**
  * The browsing flags and the newer-version notice, end to end through the real
- * CLI: `--latest` reads upstream without writing to the cache, `--installed`
+ * CLI: `--latest` reads upstream and caches what it read, `--installed`
  * narrows every browsing command to what the lockfile pins, and a build states
  * a newer in-range version without moving the pin.
  *
@@ -167,32 +167,37 @@ describe("the browsing flags and the newer-version notice", () => {
   });
 
   /**
-   * By default a browsing command reads the cache, which still knows only
-   * 1.0.0. With `--latest` it reads upstream and shows 1.1.0, and the cache is
-   * left exactly as it was. `--remote` is the same flag.
+   * Inside the freshness window a browsing command answers from the cache,
+   * which still knows only 1.0.0. With `--latest` it reads upstream whatever the
+   * window says, shows 1.1.0, and writes what it read to the cache, so the next
+   * run without the flag shows 1.1.0 too. `--remote` is the same flag.
    *
    * sous recipe list            // -> workflow/alpha latest 1.0.0
-   * sous recipe list --latest   // -> workflow/alpha latest 1.1.0; cache unchanged
+   * sous recipe list --latest   // -> workflow/alpha latest 1.1.0, written to the cache
+   * sous recipe list            // -> workflow/alpha latest 1.1.0
    */
   it(
-    "should read upstream with --latest and never write to the cache",
+    "should read upstream with --latest and write what it read to the cache",
     () => {
-      const before = snapshotIndexCache();
-      expect(Object.keys(before).length).toBeGreaterThan(0);
+      const knowsNewer = () => Object.values(snapshotIndexCache()).some((text) => text.includes("workflow/alpha@1.1.0"));
+      expect(Object.keys(snapshotIndexCache()).length).toBeGreaterThan(0);
 
       const cached = output(sous(projectRoot, "recipe", "list"));
       expect(cached).toMatch(/workflow\/alpha\s+browse\s+1\.0\.0\s+1\.0\.0\s+yes/);
       expect(cached).toContain("the cached indexes");
+      expect(knowsNewer()).toBe(false);
 
       const latest = sous(projectRoot, "recipe", "list", "--latest");
       expect(latest.status).toBe(0);
       expect(output(latest)).toMatch(/workflow\/alpha\s+browse\s+1\.1\.0\s+1\.0\.0\s+yes/);
       expect(output(latest)).toContain("each repository, upstream");
+      expect(knowsNewer()).toBe(true);
+
+      const after = output(sous(projectRoot, "recipe", "list"));
+      expect(after).toMatch(/workflow\/alpha\s+browse\s+1\.1\.0\s+1\.0\.0\s+yes/);
 
       const remote = sous(projectRoot, "recipe", "list", "--remote");
       expect(output(remote)).toMatch(/workflow\/alpha\s+browse\s+1\.1\.0\s+1\.0\.0/);
-
-      expect(snapshotIndexCache()).toEqual(before);
     },
     CLI_TIMEOUT
   );
@@ -269,15 +274,17 @@ describe("the browsing flags and the newer-version notice", () => {
 
   /**
    * `sous subscription list` carries a latest column, read from the cache by
-   * default and from upstream with `--latest`.
+   * default (which the `--latest` read above brought up to 1.1.0) and from
+   * upstream with `--latest`.
    *
+   * sous subscription list            // -> workflow/alpha 1.1.0 beside 1.0.0
    * sous subscription list --latest   // -> workflow/alpha 1.1.0 beside 1.0.0
    */
   it(
     "should show the latest version beside each subscription's pin",
     () => {
       const cached = output(sous(projectRoot, "subscription", "list"));
-      expect(cached).toMatch(/workflow\/alpha 1\.0\.0\s+1\.0\.0\s/);
+      expect(cached).toMatch(/workflow\/alpha 1\.0\.0\s+1\.1\.0\s/);
 
       const latest = output(sous(projectRoot, "subscription", "list", "--installed", "--latest"));
       expect(latest).toContain("Installed version");
@@ -307,8 +314,9 @@ describe("the browsing flags and the newer-version notice", () => {
   );
 
   /**
-   * A repository upstream cannot answer for is shown from the cache and named
-   * as not checked, and the command still succeeds.
+   * A repository upstream cannot answer for is shown from the cache (which an
+   * earlier `--latest` read brought up to 1.1.0) and named as not checked, and
+   * the command still succeeds.
    *
    * sous recipe list --latest   // with the repository moved away
    */
@@ -322,7 +330,7 @@ describe("the browsing flags and the newer-version notice", () => {
         const text = output(result);
 
         expect(result.status).toBe(0);
-        expect(text).toMatch(/workflow\/alpha\s+browse\s+1\.0\.0/);
+        expect(text).toMatch(/workflow\/alpha\s+browse\s+1\.1\.0\s+1\.0\.0/);
         expect(text).toContain("could not be reached");
         // The sous repository is always trusted and this test machine is offline, so it is
         // named beside the repository that was moved away.
