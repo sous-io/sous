@@ -1,5 +1,5 @@
 import { IntentOutputs, type Context } from "@sous-io/sous-plugin-api";
-import type { LockDiff, RecipesLock, RecipesResolver, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry } from "@sous-io/sous-plugin-recipes/types";
+import type { LockDiff, RecipesLock, RecipesResolver, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
 import semver from "semver";
 import type { BuildPrepareInput, BuildPrepareResult } from "./types.js";
 
@@ -150,6 +150,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     // 5. A retired recipe skipped on this machine is not built here, so nothing is said about it.
     const notBuilt = new Set(skipped.map((recipe) => recipe.key));
     const retired = lock.retired(current).filter((recipe) => !notBuilt.has(recipe.key));
+    const changes = updateChanges(ctx, locked, newer, current);
     const result: BuildPrepareResult = {
         seeded,
         locked,
@@ -162,6 +163,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         ...(emptyAnswers === undefined || emptyAnswers.length === 0 ? {} : { emptyAnswers }),
         ...(followsSous.length === 0 ? {} : { followsSous }),
         ...(retired.length === 0 ? {} : { retired }),
+        ...(changes.length === 0 ? {} : { changes }),
     };
 
     await ctx.emit("build.prepared", result);
@@ -171,6 +173,29 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
 /** A newer version of one locked version; `holder` is set for a version pinned for that holder alone. */
 type NewerVersion = BuildPrepareResult["newer"][number];
+
+/**
+ * What each pin the build moved, and each newer version it found, changes (ADR 0052), from the
+ * indexes `recipes.changes` reads; one entry per distinct recipe and pair of versions.
+ */
+function updateChanges(ctx: Context, locked: LockDiff, newer: readonly NewerVersion[], lockfile: Lockfile): VersionChanges[] {
+    const service = ctx.services.get("recipes.changes");
+    const seen = new Set<string>();
+    const found: VersionChanges[] = [];
+
+    for (const change of [...locked.updated, ...newer]) {
+        const id = `${change.key}\0${change.from}\0${change.to}`;
+
+        if (change.from === undefined || change.to === undefined || seen.has(id)) {
+            continue;
+        }
+
+        seen.add(id);
+        found.push(service.between({ key: change.key, from: change.from, to: change.to, lockfile }));
+    }
+
+    return found;
+}
 
 /** What looking upstream found. */
 interface UpstreamReport {

@@ -4,7 +4,7 @@
  */
 
 import type { Reporter } from "@sous-io/sous-plugin-api";
-import type { IndexFile, IndexReplacement } from "@sous-io/sous-plugin-formats/types";
+import type { IndexContentItem, IndexFile, IndexReplacement, VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type {
     DeclaredDependencies,
@@ -21,6 +21,7 @@ import type {
     SettleReplacementsInput,
     SettleResult,
     TreeReader,
+    VariableDefinitionChange,
     VersionDescription,
 } from "../../types.js";
 import {
@@ -33,6 +34,8 @@ import {
     siblingState,
 } from "./describe.js";
 import { needsSettling, readIndexThroughHost, settleDependencyLocations } from "./settle.js";
+import { compareVariables } from "./changes.js";
+import { describeContents } from "./contents.js";
 import { readRepoSnapshot } from "./snapshot.js";
 import type { PublishedTools } from "./tools.js";
 import { gitTreeReader, workingTreeReader } from "./tree-reader.js";
@@ -91,5 +94,17 @@ export class PublishedData implements RecipesPublished {
 
     readIndex(location: RefLocation, reporter?: Reporter): Promise<IndexFile> {
         return readIndexThroughHost(this.tools, location, reporter);
+    }
+
+    async contentsOf(reader: TreeReader, recipe: PublishedRecipe): Promise<IndexContentItem[] | undefined> {
+        if (reader.objectIds === undefined) {
+            return undefined;
+        }
+
+        return describeContents(this.tools.globs, recipe.manifest, await reader.objectIds(recipe.path));
+    }
+
+    compareVariables(before: readonly VariableDefinition[], after: readonly VariableDefinition[]): VariableDefinitionChange[] {
+        return compareVariables(before, after);
     }
 }

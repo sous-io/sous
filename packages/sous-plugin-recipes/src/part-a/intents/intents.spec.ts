@@ -10,6 +10,7 @@ import { addSubscription, laterSetters, listSubscriptions, registerSubscriptionI
 import { planUpdate } from "../update-plan.js";
 import { subscriptionToggleOutputs, updatePlanOutputs } from "./subscription-outputs.js";
 import { NoVersionSatisfiesError } from "../../part-b/resolver/resolve.js";
+import { ChangesService } from "../../part-b/published/changes-service.js";
 
 const hash = "sha256-aa" as const;
 
@@ -207,6 +208,7 @@ function setup(options: Setup = {}) {
     });
 
     services["recipes.trust"] = new Trust(config, reader);
+    services["recipes.changes"] = new ChangesService({ services: reader });
     // The request a configured subscription makes, read the way the real resolver reads it.
     resolver.subscriptionRequest = (key: string): RecipeRequest => {
         const entry = ((data.subscriptions ?? {}) as Record<string, { range?: string; prerelease?: boolean }>)[key] ?? {};
@@ -863,6 +865,28 @@ describe("recipe.plan-update and update", () => {
         expect(plan.newVariables).toMatchObject([{ recipe: "workflow/task-files", definition: { name: "newQuestion" }, answered: false }]);
         expect(plan.switchedOff).toEqual(["gone"]);
         expect(lock.current).toBe(pinned);
+    });
+
+    /**
+     * Under each moved pin the plan says what the update changes, from the index (ADR 0052): here
+     * the new question, and that neither version records its contents.
+     *
+     * updatePlanOutputs(plan); // "- Updating workflow/task-files ..." then "  Variables: asks one new question, newQuestion"
+     */
+    it("should summarize what each moved pin changes under its line", async () => {
+        const indexes = { r: index({ "workflow/task-files": ["1.0.0", "1.1.0"], "tools/helper": ["2.0.0"] }, { "workflow/task-files@1.1.0": ["newQuestion"] }) };
+        const plan = await planUpdate({}, context(setup({ data, lock: pinned, indexes }).config));
+        const text = updatePlanOutputs(plan).map((output) => output.result?.toText() ?? "").join("\n");
+
+        expect(plan.changes?.map((change) => change.summary)).toEqual([
+            [
+                { label: "Contents", value: "the contents summary is not available for versions 1.0.0 and 1.1.0, because they were released before sous recorded what each version installs" },
+                { label: "Variables", value: "asks one new question, newQuestion" },
+                { label: "Dependencies", value: "not recorded in the index for versions 1.0.0 and 1.1.0" },
+            ],
+        ]);
+        expect(text).toContain("- Updating workflow/task-files from version 1.0.0 to version 1.1.0\n  Contents: the contents summary is not available");
+        expect(text).toContain("  Variables: asks one new question, newQuestion");
     });
 
     /**

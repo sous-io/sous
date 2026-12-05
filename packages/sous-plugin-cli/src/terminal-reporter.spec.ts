@@ -183,6 +183,31 @@ describe("TerminalReporter", () => {
         expect(stderr.text).toContain("  ▷ CLAUDE.md\n    Read 3 recipes.\n    ✓ /a/x\n");
     });
 
+    /**
+     * A list item's facts are drawn as their own key and value block under the item's text, which
+     * is how an update's summary sits under the line naming it (ADR 0052).
+     *
+     * reporter.list(["a/b moved from version 1.0.0 to version 1.1.0."], { facts: [[{ label: "Added", value: "the skill x" }]] });
+     * // -> "    • a/b moved ..." then "          Added: the skill x"
+     */
+    it("should draw each list item's facts under it", () => {
+        const { stderr, reporter } = make();
+
+        reporter.list(["a/b moved from version 1.0.0 to version 1.1.0.", "c/d pinned."], {
+            facts: [
+                [
+                    { label: "Added", value: "the skill x" },
+                    { label: "Variables", value: "asks one new question, y" },
+                ],
+                undefined,
+            ],
+        });
+
+        expect(stderr.text).toContain(
+            ["    • a/b moved from version 1.0.0 to version 1.1.0.", "          Added    : the skill x", "          Variables: asks one new question, y", "    • c/d pinned."].join("\n"),
+        );
+    });
+
     /** Labels line their colons up; a title becomes a subheading; command variables have their own heading. */
     it("should draw variables, lists, counts and dry-run notices", () => {
         const { stderr, reporter } = make();

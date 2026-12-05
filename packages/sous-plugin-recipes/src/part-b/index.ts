@@ -26,6 +26,7 @@ import { explainMissing } from "./namespaces/explain-missing.js";
 import { ActiveNamespaceResolver } from "./namespaces/namespace-resolver.js";
 import { pluginsContributor, writeRecipeTypes } from "./plugins/recipe-plugins.js";
 import { ResolverService } from "./resolver/resolver-service.js";
+import { ChangesService } from "./published/changes-service.js";
 import { PublishedData } from "./published/published-data.js";
 import { publishedToolsFrom } from "./published/tools.js";
 import { projectContributor } from "./project/project-contributor.js";
@@ -104,6 +105,7 @@ function registerServices(sous: Sous, runtime: PartBRuntime): void {
     );
     sous.services.add("recipes.lock", (_config, ctx) => new LockService(ctx, runtime), { lifetime: "config" });
     sous.services.add("recipes.resolver", (_config, ctx) => new ResolverService(ctx, runtime), { lifetime: "config" });
+    sous.services.add("recipes.changes", (_config, ctx) => new ChangesService(ctx), { lifetime: "config" });
     sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => runtime.hostContext(reporter ?? sous.reporter), runtime.publishedTools().readTagsIndex)), {
         lifetime: "config",
     });

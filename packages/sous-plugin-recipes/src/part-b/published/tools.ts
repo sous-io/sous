@@ -39,7 +39,7 @@ export interface PublishedTools {
     readonly git: GitRunner;
     /** Expands a repository's recipe paths and works out namespaces (`recipes.finder`). */
     readonly finder: RecipesFinder;
-    readonly globs: Pick<HostGlobs, "hasGlob" | "isMatch">;
+    readonly globs: Pick<HostGlobs, "hasGlob" | "isMatch" | "staticBase">;
     readonly entities: EntityReader;
     /** What a `repository-host` method gets; `reporter` replaces the default one. */
     hostContext(reporter?: Reporter): RepositoryHostContext;

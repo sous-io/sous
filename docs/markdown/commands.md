@@ -485,7 +485,9 @@ sous search task
 ### `sous update [REF]`
 
 Moves the lockfile's pins to the newest versions their ranges allow, then rebuilds: every subscription, or only
-the repository, namespace or recipe `REF` names. `--dry-run` prints the plan and changes nothing. It asks before
+the repository, namespace or recipe `REF` names. Under each pin it moves, the plan says what the update changes:
+the skills, memories and other files it adds, updates and removes, and its question and dependency changes, read
+from the repository's index. `--dry-run` prints the plan and changes nothing. It asks before
 it changes anything and before trusting a repository a newer version needs; `--yes` answers yes, and
 `--answer <name>=<value>` or `--answers-file <path>` answer a new version's questions ahead of time. Every
 recommendation the project has not answered yet is offered, whether a newer version brings it or an earlier run left

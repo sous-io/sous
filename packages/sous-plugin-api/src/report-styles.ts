@@ -114,6 +114,8 @@ export interface VariableEntry {
     readonly value: unknown;
     /** A secondary fact (where it came from), shown less prominently after the value. */
     readonly detail?: string;
+    /** Labels and values about this entry, shown indented under it as their own block. */
+    readonly facts?: readonly VariableEntry[];
 }
 
 /** What a column holds, which decides how it aligns and where it is cut. */

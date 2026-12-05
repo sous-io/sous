@@ -6,10 +6,10 @@
  * holder does, so dropping one recipe never removes something another recipe still needs.
  */
 
-import { ConfigError } from "@sous-io/sous-plugin-api";
+import { ConfigError, type VariableEntry } from "@sous-io/sous-plugin-api";
 import semver from "semver";
 import type { LockedRecipe, Lockfile } from "@sous-io/sous-plugin-formats/types";
-import type { LockChange, LockDiff, LockEntryChange, ResolvedRecipe } from "../../types.js";
+import type { LockChange, LockDiff, LockEntryChange, ResolvedRecipe, VersionChanges } from "../../types.js";
 import { PROJECT_HOLDER } from "../constants.js";
 import { sortKeys } from "../support.js";
 
@@ -444,7 +444,22 @@ export function describeEntryChange(change: LockEntryChange): string[] {
  * ```
  */
 export function describeLockDiff(diff: LockDiff): string[] {
+    return describeLockDiffItems(diff).items;
+}
+
+/**
+ * The diff as `describeLockDiff` words it, with each moved pin's summary of what the update changes
+ * (ADR 0052) as the facts under its line: `facts[i]` belongs to `items[i]`.
+ *
+ * ```text
+ * Updating workflow/task-files from version 1.2.0 to version 1.3.0
+ *     Added:      the skill resume-task
+ *     Variables:  asks one new question, taskFileTemplate
+ * ```
+ */
+export function describeLockDiffItems(diff: LockDiff, changes: readonly VersionChanges[] = []): { items: string[]; facts: (readonly VariableEntry[] | undefined)[] } {
     const lines: string[] = [];
+    const facts: (readonly VariableEntry[] | undefined)[] = [];
 
     for (const name of diff.reposAdded) {
         lines.push(`Repository added: ${name}`);
@@ -459,6 +474,7 @@ export function describeLockDiff(diff: LockDiff): string[] {
     for (const change of [...diff.updated].sort(byKey)) {
         const down = change.from !== undefined && change.to !== undefined && semver.valid(change.from) !== null && semver.valid(change.to) !== null && semver.lt(change.to, change.from);
 
+        facts[lines.length] = changes.find((entry) => entry.key === change.key && entry.from === change.from && entry.to === change.to)?.summary;
         lines.push(
             down
                 ? `Moving ${change.key} down from version ${change.from} to version ${change.to}${alone(change)}`
@@ -482,5 +498,5 @@ export function describeLockDiff(diff: LockDiff): string[] {
         lines.push("Nothing changed.");
     }
 
-    return lines;
+    return { items: lines, facts: lines.map((_line, index) => facts[index]) };
 }

@@ -192,6 +192,22 @@ export function checkManifestFeatures(rootDir: string, recipes: readonly Validat
     );
 }
 
+/** The first sous that reads the `contents` a release records for each version (ADR 0052). */
+export const INDEX_CONTENTS_SINCE = "1.6.0";
+
+/**
+ * The warning a release gives the first time it records `contents` in a repository's published
+ * data: which sous reads it, and what an older one does instead. An older sous keeps the field and
+ * ignores it, so nothing breaks for its subscribers.
+ */
+export function indexContentsWarning(label: string): string {
+    return (
+        `This release records in ${label} what each new version installs (its skills, memories and other files), which ` +
+        `only sous ${INDEX_CONTENTS_SINCE} or later reads, to say which of them an update adds, changes or removes. A ` +
+        `subscriber on an older sous ignores it and reads the rest of the published data as before.`
+    );
+}
+
 /**
  * A character a terminal acts on rather than shows: the C0 controls except tab and line feed, DEL,
  * and the C1 controls. An ANSI escape sequence starts with one (ESC, or CSI).

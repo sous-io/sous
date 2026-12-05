@@ -45,6 +45,7 @@ import {
 } from "./common.js";
 import { variableDefinitionSchema } from "./variable-definition.js";
 import { recipeHandlersSchema } from "./recipe-handlers.js";
+import type { InlineContent } from "../types.js";
 
 // Variable definitions live in their own module, so the index can read them
 // without importing the ref parser this manifest needs; they are re-exported
@@ -439,6 +440,61 @@ export function possibleContentKinds(contents: readonly unknown[]): string[] {
   contents.forEach(groupsOf);
 
   return [...found];
+}
+
+/** One content group as a release reads it: every value any branch could give. */
+export interface PossibleContentGroup {
+  readonly kind: string;
+  readonly include: ReadonlyArray<string | InlineContent>;
+  readonly exclude: readonly string[];
+}
+
+/**
+ * Every content group a manifest's `contents` may give, as written: each literal group, and each
+ * group inside an expression's branches, with every pattern any branch of its `include` and
+ * `exclude` could give. Used where the manifest cannot be evaluated (a release), so every branch
+ * counts. A group whose kind only an expression evaluated at build time could give is left out.
+ *
+ * ```ts
+ * possibleContentGroups([{ kind: "skills", include: ["skills/**", { $if: { expr: "x", then: "extra/**" } }] }]);
+ * // -> [{ kind: "skills", include: ["skills/**", "extra/**"], exclude: [] }]
+ * ```
+ */
+export function possibleContentGroups(contents: readonly unknown[]): PossibleContentGroup[] {
+  const groups: PossibleContentGroup[] = [];
+  const valuesOf = (value: unknown): unknown[] => (isManifestExpression(value) && !isInlineContent(value) ? branchValues(value).flatMap(valuesOf) : [value]);
+  const listOf = (value: unknown): unknown[] => valuesOf(value).flatMap((one) => (Array.isArray(one) ? one.flatMap(valuesOf) : [one]));
+  const groupsOf = (value: unknown): void => {
+    if (isManifestExpression(value)) {
+      branchValues(value).forEach(groupsOf);
+      return;
+    }
+
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return;
+    }
+
+    const group = value as Record<string, unknown>;
+    const include = listOf(group.include).filter((one): one is string | InlineContent => typeof one === "string" || isInlineContent(one));
+    const exclude = listOf(group.exclude).filter((one): one is string => typeof one === "string");
+
+    for (const kind of valuesOf(group.kind)) {
+      if (typeof kind === "string") {
+        groups.push({ kind, include, exclude });
+      }
+    }
+  };
+
+  contents.forEach(groupsOf);
+
+  return groups;
+}
+
+/** Whether a value is inline content: text written in place of a file. */
+function isInlineContent(value: unknown): value is InlineContent {
+  const inline = value as InlineContent;
+
+  return typeof value === "object" && value !== null && typeof inline.$inline === "string" && typeof inline.path === "string";
 }
 
 /**

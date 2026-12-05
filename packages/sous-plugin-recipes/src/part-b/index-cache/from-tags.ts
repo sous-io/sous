@@ -14,6 +14,10 @@
  *   the tag points at, forever: a published tag never changes, so each version's manifest is read
  *   once. The dependencies settled by reading other repositories are kept there too.
  *
+ * What each version installs (`contents`, ADR 0052) is worked out from the listing of its tag's
+ * tree, which the commits and trees already fetched hold, so it costs no file contents; a tag kept
+ * by a sous that predates contents gets them the next time the index is built.
+ *
  * A version's content hash is the `Sous-Hash: sha256-...` line of its annotated tag's message. A
  * tag made by hand carries none: its recipe folder is fetched and hashed once, and the hash kept.
  *
@@ -30,7 +34,7 @@ import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { ContentHash, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion, RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
-import type { IndexReader, RemoteTag, RepositoryHostContext, RepositoryHostEntity, RepositoryToken, RepoSnapshot, SettledDependency, VersionDescription } from "../../types.js";
+import type { IndexReader, RemoteTag, RepositoryHostContext, RepositoryHostEntity, RepositoryToken, RepoSnapshot, SettledDependency, TreeReader, VersionDescription } from "../../types.js";
 import { PublishedData } from "../published/published-data.js";
 import { settleDependencyLocations } from "../published/settle.js";
 import { readRepoSnapshot } from "../published/snapshot.js";
@@ -196,7 +200,10 @@ export class TagsIndexBuilder {
             }
         };
         const describes = canDescribe(tools);
-        const undescribed = describes ? Object.entries(tags).filter(([, tag]) => tag.described === undefined && tag.hash !== undefined) : [];
+        // A tag described by a sous that predates contents (ADR 0052) gets them from its tree's listing.
+        const undescribed = describes
+            ? Object.entries(tags).filter(([, tag]) => tag.hash !== undefined && (tag.described === undefined || (tag.described.variables !== undefined && tag.described.contents === undefined)))
+            : [];
         const commits = [...new Set([head, ...fresh.map((tag) => tag.remote.commit), ...undescribed.map(([, tag]) => tag.commit)])];
         const read = await this.readSnapshots(tools, gitDir, commits, loaded, fetchObjects, target.identity);
         const headSnapshot = read.snapshots.get(head);
@@ -220,7 +227,8 @@ export class TagsIndexBuilder {
         }
 
         const published = new PublishedData(tools);
-        const describe = (snapshot: RepoSnapshot | undefined, key: string): VersionDescription | undefined => {
+        const describe = async (commit: string, key: string): Promise<VersionDescription | undefined> => {
+            const snapshot = read.snapshots.get(commit);
             const tagged = snapshot?.recipes.find((recipe) => recipe.key === key);
 
             // Release records a version whose recipe it could not read at the tag without dependencies.
@@ -228,7 +236,14 @@ export class TagsIndexBuilder {
                 return {};
             }
 
-            return describes ? published.describeVersion(snapshot, tagged, { settled }) : undefined;
+            if (!describes) {
+                return undefined;
+            }
+
+            const reader = read.readers.get(commit);
+            const contents = reader === undefined ? undefined : await published.contentsOf(reader, tagged);
+
+            return { ...published.describeVersion(snapshot, tagged, { settled }), ...(contents === undefined ? {} : { contents }) };
         };
         const live = new Map(headSnapshot.recipes.map((recipe) => [recipe.key, recipe]));
         const facts = fresh.length > 0 ? await tagFacts(tools, gitDir) : new Map<string, TagFacts>();
@@ -249,7 +264,7 @@ export class TagsIndexBuilder {
 
             const fact = facts.get(tag.remote.name);
             const hash = fact?.message === undefined ? undefined : tools.tags.parseHash(fact.message);
-            const described = describe(snapshot, key);
+            const described = await describe(tag.remote.commit, key);
 
             tags[tag.remote.name] = {
                 ...base,
@@ -266,7 +281,7 @@ export class TagsIndexBuilder {
         }
 
         for (const [name, tag] of undescribed) {
-            const described = describe(read.snapshots.get(tag.commit), tag.key);
+            const described = await describe(tag.commit, tag.key);
 
             tags[name] = { ...tag, ...(described === undefined ? {} : { described }) };
         }
@@ -384,7 +399,7 @@ export class TagsIndexBuilder {
         loaded: ReadonlySet<string>,
         fetchObjects: (objects: readonly string[]) => Promise<void>,
         identity: string,
-    ): Promise<{ snapshots: Map<string, RepoSnapshot>; problems: Map<string, string>; loaded: string[] }> {
+    ): Promise<{ snapshots: Map<string, RepoSnapshot>; readers: Map<string, TreeReader>; problems: Map<string, string>; loaded: string[] }> {
         const listings = new Map<string, TreeListing>();
         const problems = new Map<string, string>();
 
@@ -457,6 +472,7 @@ export class TagsIndexBuilder {
         await load(recipeManifests);
 
         const snapshots = new Map<string, RepoSnapshot>();
+        const readers = new Map<string, TreeReader>();
 
         for (const [commit, listing] of listings) {
             const reader = listedTreeReader({
@@ -473,13 +489,14 @@ export class TagsIndexBuilder {
             });
 
             try {
+                readers.set(commit, reader);
                 snapshots.set(commit, await readRepoSnapshot(tools, reader));
             } catch (error) {
                 problems.set(commit, messageOf(error));
             }
         }
 
-        return { snapshots, problems, loaded: [...listings.keys()] };
+        return { snapshots, readers, problems, loaded: [...listings.keys()] };
     }
 
     /**

@@ -478,6 +478,11 @@ export interface IndexVersion {
      * `depends` and `subscribes`; absent on a version released by a sous that predates it.
      */
     recommends?: IndexRecommendation[];
+    /**
+     * What the version installs, one entry per item, by kind then name. Absent on a version
+     * released by a sous that predates it (1.6.0); an empty list means it installs nothing.
+     */
+    contents?: IndexContentItem[];
     /** Unknown keys of a newer format are kept. */
     [key: string]: unknown;
 }
@@ -488,6 +493,17 @@ export interface IndexRecipe {
     description?: string;
     /** At least one, keyed by version. */
     versions: Record<string, IndexVersion>;
+    [key: string]: unknown;
+}
+
+/** One item a published version installs into a subscriber (ADR 0052). */
+export interface IndexContentItem {
+    /** The content group's kind: `skills`, `memories`, `prompts`, `config`, or one a plugin adds. */
+    kind: string;
+    /** The item's name: `resume-task` for the skill in `skills/resume-task/`. */
+    name: string;
+    /** A hash over the item's files; equal hashes mean the same files. */
+    hash: ContentHash;
     [key: string]: unknown;
 }
 

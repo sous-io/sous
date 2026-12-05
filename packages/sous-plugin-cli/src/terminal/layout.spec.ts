@@ -83,6 +83,23 @@ describe("Layout", () => {
         expect(plain().variableLines([{ label: "Config", value: "./my-config.js" }, { label: "Strict", value: "false" }])).toEqual(["    Config: ./my-config.js", "    Strict: false"]);
     });
 
+    /**
+     * An entry's facts are their own block under it, four columns further in, their labels lined up
+     * with each other and not with the entry's.
+     *
+     * variableLines([{ label: "a/b", value: "1.2.0", facts: [{ label: "Added", value: "the skill x" }, ...] }]);
+     * // -> ["    a/b: 1.2.0", "        Added:     the skill x", "        Variables: asks ..."]
+     */
+    it("should line up an entry's facts as their own block under it", () => {
+        expect(
+            plain().variableLines([
+                { label: "a/b", value: "1.2.0", facts: [{ label: "Added", value: "the skill x" }, { label: "Variables", value: "asks one new question, y" }] },
+                { label: "c/longer", value: "2.0.0" },
+            ]),
+        ).toEqual(["    a/b     : 1.2.0", "        Added    : the skill x", "        Variables: asks one new question, y", "    c/longer: 2.0.0"]);
+        expect(plain().factLines(undefined, 8)).toEqual([]);
+    });
+
     it("should write counts, errors, dry-run notices and warnings", () => {
         expect(plain().countLine(5, "tokens")).toBe("Found [5] tokens");
         expect(plain().countLine(5, "tokens", "Deleted")).toBe("Deleted [5] tokens");

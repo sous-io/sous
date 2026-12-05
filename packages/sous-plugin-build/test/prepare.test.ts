@@ -158,6 +158,32 @@ describe("build.prepare", () => {
     });
 
     /**
+     * Each newer version found and each pin moved carries what the update changes, from
+     * `recipes.changes` (ADR 0052), once per recipe and pair of versions.
+     *
+     * acme/jira pinned 1.0.0, 1.2.0 published; // -> changes [{ key: "acme/jira", from: "1.0.0", to: "1.2.0", summary }]
+     */
+    it("should carry what each newer version and each moved pin changes", async () => {
+        const summary = [{ label: "Added", value: "the skill triage" }];
+        const setUp = (alwaysPull: boolean) =>
+            harness({
+                world: (world) => {
+                    world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull } } };
+                    world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                    world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+                    world.changeSummaries = { "acme/jira 1.0.0 1.2.0": summary };
+                },
+            });
+
+        for (const alwaysPull of [false, true]) {
+            const result = await (await setUp(alwaysPull)).run<BuildPrepareResult>("build.prepare");
+
+            expect(result.changes).toEqual([{ key: "acme/jira", repo: "r", from: "1.0.0", to: "1.2.0", summary }]);
+        }
+    });
+
+    /**
      * A version pinned for one holder alone is compared with the version the newest resolve gives
      * that holder: its own pin there, else the shared version, which the resolver chose within that
      * holder's range. Each is reported apart from the shared version, naming its holder.

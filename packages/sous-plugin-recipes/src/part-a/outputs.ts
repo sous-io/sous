@@ -21,8 +21,8 @@ import {
     type VariableEntry,
 } from "@sous-io/sous-plugin-api";
 import { VariablePriority } from "@sous-io/sous-plugin-formats";
-import type { IntentFollowUp, LockDiff, PlannedQuestion, PlannedQuestions } from "../types.js";
-import { describeLockDiff } from "../part-b/lock/lockfile-ops.js";
+import type { IntentFollowUp, LockDiff, PlannedQuestion, PlannedQuestions, VersionChanges } from "../types.js";
+import { describeLockDiff, describeLockDiffItems } from "../part-b/lock/lockfile-ops.js";
 
 // --- Single outputs ---------------------------------------------------------------------------------
 
@@ -52,10 +52,10 @@ export function detailOutput(text: string, title?: string): IntentOutput {
 }
 
 /** A list of items; `listTitle` is shown with the list, `heading` above it. */
-export function listOutput(items: readonly string[], options: { heading?: string; listTitle?: string } = {}): IntentOutput {
+export function listOutput(items: readonly string[], options: { heading?: string; listTitle?: string; facts?: readonly (readonly VariableEntry[] | undefined)[] } = {}): IntentOutput {
     return new IntentOutput({
         ...(options.heading === undefined ? {} : { title: options.heading }),
-        result: new ItemList(items, options.listTitle === undefined ? {} : { title: options.listTitle }),
+        result: new ItemList(items, { ...(options.listTitle === undefined ? {} : { title: options.listTitle }), ...(options.facts === undefined ? {} : { facts: options.facts }) }),
     });
 }
 
@@ -232,6 +232,14 @@ export function finishWithFollowUps<T extends { readonly followUps: IntentFollow
  */
 export function lockDiffLines(diff: LockDiff): string[] {
     return describeLockDiff(diff);
+}
+
+/**
+ * A lockfile diff as `lockDiffLines` words it, with each moved pin's summary of what the update
+ * changes under its line (ADR 0052).
+ */
+export function lockDiffList(diff: LockDiff, changes: readonly VersionChanges[] | undefined): { items: string[]; facts: (readonly VariableEntry[] | undefined)[] } {
+    return describeLockDiffItems(diff, changes);
 }
 
 /** The lockfile section: the diff's lines, or `whenUnchanged`. */

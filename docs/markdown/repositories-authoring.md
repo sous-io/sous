@@ -422,6 +422,14 @@ nowhere but the release tags (`index: tags`). Each form, and what a release writ
 release tag's message carries the version's content hash on a line of its own, `Sous-Hash: sha256-...`, in every
 form.
 
+Each new version's entry also records what it installs: every skill, memory, prompt and config file its
+`contents` groups match, each with a hash over its files ([What each version
+installs](repositories-file-formats.md#what-each-version-installs)). That is how a subscriber's `sous update` and
+build say which items an update adds, changes and removes before fetching anything. A version published
+before sous 1.6.0 keeps its entry as it is, so an update to or from it says the contents summary is not
+available. The first release that records contents in a repository's published data warns that only sous
+1.6.0 or later reads them; a subscriber on an older sous ignores them.
+
 `--namespace <ns>` and `--recipe <ns/name>` narrow the run and both repeat; `--bump <level>` is `patch` (the
 default), `minor`, `major` or `prerelease`; `--no-bump` raises nothing; `--include-unchanged` releases every
 recipe in scope, changed or not; `--check` only reads, validating, failing on any problem the release would

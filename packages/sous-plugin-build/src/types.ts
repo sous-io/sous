@@ -9,7 +9,7 @@
 
 import type { CompileResult, CompilerPruneResult, WrittenFile } from "@sous-io/sous-plugin-compiler/types";
 import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
-import type { LockDiff, RestoreReport, RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
+import type { LockDiff, RestoreReport, RetiredRecipe, SkippedRecipe, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
 import type { EditorApplyResult } from "@sous-io/sous-plugin-editor/types";
 import type { HandlerRunResult } from "@sous-io/sous-plugin-handlers/types";
 
@@ -131,6 +131,11 @@ export interface BuildPrepareResult {
      * as the cached indexes say. Absent when there are none.
      */
     readonly retired?: readonly RetiredRecipe[];
+    /**
+     * What each moved pin of `locked` and each version in `newer` changes (ADR 0052), one entry per
+     * recipe and pair of versions. Absent when nothing moved and nothing newer was found.
+     */
+    readonly changes?: readonly VersionChanges[];
 }
 
 /** The warning for required variables nothing answered. */
