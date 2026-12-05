@@ -4,7 +4,7 @@ import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import { lockShowOutputs, storeGcOutputs } from "../../part-b/intents/lock-intents.js";
 import type { LockDiff, LockShowResult, OutstandingRecommendation, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
 import { describeSize, finish, isAsked, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
-import { namespaceListOutputs, recipeListOutputs, repoSearchOutputs, subscriptionListOutputs } from "./catalog-outputs.js";
+import { BROWSING_DEFAULT_READING, namespaceListOutputs, recipeListOutputs, repoSearchOutputs, subscriptionListOutputs } from "./catalog-outputs.js";
 import { repoAddOutputs } from "./repo-outputs.js";
 import { NO_RECOMMENDATIONS } from "../recommendation-offers.js";
 import { recommendationOutputs, subscriptionAddOutputs, subscriptionUpdateOutputs, updatePlanOutputs } from "./subscription-outputs.js";
@@ -25,7 +25,7 @@ describe("the browsing outputs", () => {
 
         expect(variables?.title).toBe("Command Variables");
         expect(variables?.style).toBe(ReportEntryStyle.CommandVariables);
-        expect((variables?.result as VariableSet).toObject()).toEqual({ Reading: "the cached indexes" });
+        expect((variables?.result as VariableSet).toObject()).toEqual({ Reading: BROWSING_DEFAULT_READING });
         expect(table?.title).toBe("Namespaces in the repositories this project trusts");
         expect((table?.result as Table).rows).toEqual([{ namespace: "workflow", repo: "acme", recipes: "2", subscribed: "some recipes", description: "no description published" }]);
         expect(outputs.toPlain()).toEqual({ namespaces: [{ repo: "acme", namespace: "workflow", recipeCount: 2, subscribed: "some recipes" }] });

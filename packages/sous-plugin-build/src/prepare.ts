@@ -38,7 +38,9 @@ export const NOTHING_RESTORED: RestoreReport = Object.freeze({ restored: [], alr
  *    reported;
  * 5. finding the pinned recipes their repository retired, from the indexes now cached.
  *
- * A dry run writes nothing and never goes upstream. A failed upstream check is reported and then
+ * A dry run reads upstream exactly when the real run would and writes nothing: the index cache
+ * keeps what it read in memory and what it downloads goes to a temporary directory
+ * (`recipes.index-cache`), so it shows what a real build would lock and move. A failed upstream check is reported and then
  * ignored, because a build must not depend on the network being up. When the lockfile changed, the
  * config is marked changed, so the next chain sees the recipes it now pins.
  */
@@ -69,9 +71,9 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
     if (unlocked.length > 0 || projectChanged) {
         try {
-            // A recipe whose index does not record what it depends on is downloaded to read it;
-            // a dry run downloads nothing.
-            const resolved = await resolver.resolveSubscriptions({ ...lock.held(current), ...(dryRun ? {} : { download: true }) });
+            // A recipe whose index does not record what it depends on is downloaded to read it
+            // (by a dry run too, into its temporary directory).
+            const resolved = await resolver.resolveSubscriptions({ ...lock.held(current), download: true });
 
             warnAboutProblems(resolved, ctx);
 
@@ -106,7 +108,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     let checkedUpstream = false;
     const newer: NewerVersion[] = [];
 
-    if (!dryRun && input.offline !== true && Object.keys(current.recipes).length > 0) {
+    if (input.offline !== true && Object.keys(current.recipes).length > 0) {
         const upstream = await checkUpstream(ctx, current, subscriptions);
 
         checkedUpstream = upstream.checked;
@@ -123,9 +125,13 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
                 const next = lock.fromResolved(resolved.resolved, current);
 
-                locked = mergeDiffs(locked, await lock.write(next));
+                locked = mergeDiffs(locked, await lock.write(next, { dryRun }));
                 current = next;
-                restored = mergeRestores(restored, await lock.restore({ keys: [...movedKeys] }));
+
+                // A dry run compiles the versions it already had, so it fetches none of the moved ones.
+                if (!dryRun) {
+                    restored = mergeRestores(restored, await lock.restore({ keys: [...movedKeys] }));
+                }
             } catch (error) {
                 ctx.reporter.problem(`Sous could not move to the newer recipe versions, so this build uses the versions it already had.`, { cause: describe(error) });
             }

@@ -7,6 +7,7 @@ import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RepoEntry, RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome } from "../../types.js";
 import { IndexCacheCore, IndexCacheService, INDEX_SIDECAR_SUFFIX } from "./index-cache.js";
+import { DryRuns } from "./dry-run.js";
 import { IndexReadError } from "./read-chain.js";
 import { readFormats } from "../../../test/part-b/helpers.js";
 
@@ -541,5 +542,118 @@ describe("IndexCacheCore reading sous.repo.yaml first", () => {
         fs.rmSync(path.join(checkout, ".sous"), { recursive: true });
 
         expect(Object.keys(core.readCheckout(checkout)!.recipes["workflow/alpha"]!.versions)).toEqual(["0.0.1"]);
+    });
+});
+
+describe("IndexCacheCore during a dry run", () => {
+    let dryRuns: DryRuns;
+    let dryCore: IndexCacheCore;
+
+    beforeEach(() => {
+        dryRuns = new DryRuns(() => path.join(dir, "tmp"));
+        dryCore = new IndexCacheCore({
+            directory: path.join(dir, "_indexes"),
+            strategiesFile: path.join(dir, "read-strategies.json"),
+            parser: indexFileFormat,
+            formats: readFormats(),
+            hosts: () => [host()],
+            hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
+            now: () => now,
+            dryRuns,
+        });
+    });
+
+    /**
+     * A dry run reads upstream when the real run would (here: nothing cached), keeps what it read in
+     * memory, and writes nothing to disk; a later read in the same dry run sees it without going
+     * upstream again, and once the dry run ends the cache is as it was.
+     *
+     * dryRuns.enter(); core.get(target) // -> "network", no file written
+     * core.get(target)                  // -> "cache", no second read
+     * dryRuns.leave(); core.readCached  // -> undefined
+     */
+    it("should read upstream, keep the index in memory, and write nothing", async () => {
+        dryRuns.enter();
+
+        const first = await dryCore.get(target);
+
+        expect(first.source).toBe("network");
+        expect(dryCore.inDryRun()).toBe(true);
+        expect(fs.existsSync(dryCore.indexPath(IDENTITY))).toBe(false);
+        expect(fs.existsSync(dryCore.sidecarPath(IDENTITY))).toBe(false);
+        expect(fs.existsSync(path.join(dir, "read-strategies.json"))).toBe(false);
+
+        const second = await dryCore.get(target, { freshnessSeconds: 300 });
+
+        expect(second.source).toBe("cache");
+        expect(reads).toHaveLength(1);
+
+        dryRuns.leave();
+
+        expect(dryCore.inDryRun()).toBe(false);
+        expect(dryCore.readCached(IDENTITY)).toBeUndefined();
+    });
+
+    /**
+     * `latest` in a dry run reads upstream whatever the cached copy's age, and the copy on disk keeps
+     * its old content and sidecar.
+     *
+     * cached 1.0.0 just now; dryRuns.enter(); upstream 2.0.0; core.get(target, { latest: true })
+     * // -> 2.0.0 handed out, 1.0.0 still on disk
+     */
+    it("should leave the copy on disk as it was when a dry run reads a newer one", async () => {
+        await dryCore.get(target);
+
+        const sidecar = fs.readFileSync(dryCore.sidecarPath(IDENTITY), "utf8");
+
+        served = index("2.0.0");
+        later(10);
+        dryRuns.enter();
+
+        const lookup = await dryCore.get(target, { latest: true });
+
+        expect(Object.keys(lookup.index.recipes["workflow/alpha"]!.versions)).toEqual(["2.0.0"]);
+        expect(Object.keys(JSON.parse(fs.readFileSync(dryCore.indexPath(IDENTITY), "utf8")).recipes["workflow/alpha"].versions)).toEqual(["1.0.0"]);
+        expect(fs.readFileSync(dryCore.sidecarPath(IDENTITY), "utf8")).toBe(sidecar);
+
+        dryRuns.leave();
+
+        expect(Object.keys(dryCore.readCached(IDENTITY)!.recipes["workflow/alpha"]!.versions)).toEqual(["1.0.0"]);
+    });
+
+    /**
+     * Forgetting an index during a dry run forgets it for the rest of the run only.
+     *
+     * cached; dryRuns.enter(); core.forget(identity) // -> readCached undefined, file still there
+     */
+    it("should forget an index for the rest of the dry run only", async () => {
+        await dryCore.get(target);
+        dryRuns.enter();
+        dryCore.forget(IDENTITY);
+
+        expect(dryCore.readCached(IDENTITY)).toBeUndefined();
+        expect(fs.existsSync(dryCore.indexPath(IDENTITY))).toBe(true);
+
+        dryRuns.leave();
+
+        expect(dryCore.readCached(IDENTITY)).toBeDefined();
+    });
+
+    /**
+     * The download directory of a dry run is the one its state makes, and none outside a dry run.
+     *
+     * core.dryRunDirectory()                   // -> undefined
+     * dryRuns.enter(); core.dryRunDirectory()  // -> <tmp>/sous-dry-run-XXXXXX
+     */
+    it("should name the dry run's download directory only while one is under way", () => {
+        expect(dryCore.dryRunDirectory()).toBeUndefined();
+
+        dryRuns.enter();
+
+        const directory = dryCore.dryRunDirectory()!;
+
+        expect(fs.existsSync(directory)).toBe(true);
+        dryRuns.leave();
+        expect(fs.existsSync(directory)).toBe(false);
     });
 });

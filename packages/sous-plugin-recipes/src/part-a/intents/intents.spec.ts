@@ -132,6 +132,8 @@ function fakeIndexCache(indexes: Map<string, IndexFile>, failing: string[] = [])
         meta: (repo) => cached(repo)?.meta,
         firstStaleNotice: () => true,
         forget: async () => {},
+        inDryRun: () => false,
+        dryRunDirectory: () => undefined,
     };
 }
 
@@ -780,10 +782,15 @@ describe("subscription.add", () => {
         const upstreamReads: string[] = [];
         const cache: RecipesIndexCache = {
             ...fakeIndexCache(new Map([["r", cachedIndex]])),
-            fetchUpstream: async (target) => {
-                upstreamReads.push(target.name);
+            // The cached copy is fresh; only a `latest` read goes upstream.
+            get: async (repo, options) => {
+                if (options?.latest === true) {
+                    upstreamReads.push(repo);
 
-                return upstreamIndex;
+                    return { repo, index: upstreamIndex, source: "network" };
+                }
+
+                return { repo, index: cachedIndex, source: "cache" };
             },
         };
         const { config } = setup({ indexes: { r: cachedIndex }, services: { "recipes.index-cache": cache } });

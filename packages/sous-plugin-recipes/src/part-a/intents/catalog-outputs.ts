@@ -276,6 +276,9 @@ function factIf(label: string, value: string | undefined): VariableEntry[] {
     return value === undefined || value.length === 0 ? [] : [{ label, value }];
 }
 
+/** What a browsing command with neither flag reads (`browseIndex` in `catalog-context.ts`). */
+export const BROWSING_DEFAULT_READING = "the cached indexes, each read again upstream once older than the freshness window";
+
 /**
  * The "Command Variables" output a browsing command opens with: the project, its config, what was
  * asked about, where the indexes were read from and any narrowing.
@@ -285,7 +288,7 @@ function factIf(label: string, value: string | undefined): VariableEntry[] {
  *     Project: my-app
  *     Config : /work/my-app/.sous/sous.config.js
  *     Recipe : alpha
- *     Reading: the cached indexes
+ *     Reading: the cached indexes, each read again upstream once older than the freshness window
  * ```
  */
 export function browsingVariables(ctx: Pick<Context, "project" | "config">, input: BrowsingFlags, asked: Record<string, string | undefined> = {}): IntentOutput {
@@ -297,7 +300,7 @@ export function browsingVariables(ctx: Pick<Context, "project" | "config">, inpu
         }
     }
 
-    extra.Reading = input.latest === true ? "each repository, upstream" : "the cached indexes";
+    extra.Reading = input.latest === true ? "each repository, upstream" : input.installed === true ? "the cached indexes" : BROWSING_DEFAULT_READING;
 
     if (input.installed === true) {
         extra.Showing = "only what this project has installed";

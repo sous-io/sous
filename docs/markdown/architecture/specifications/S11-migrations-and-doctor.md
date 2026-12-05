@@ -192,8 +192,10 @@ pins. The check notes the recipes it downloaded, `--dry-run` included.
 
 ### Flags, exit code, no terminal
 
-- `--dry-run` reports and changes nothing in the project. It may download recipes into this machine's recipe
-  store to read them, and says so (Luke's ruling, 2026-11-20).
+- `--dry-run` reports and changes nothing, on this machine or in the project. A recipe it has to download to
+  read goes to the dry run's temporary directory, never the recipe store, and it says so: every dry run reads
+  upstream as the real run would and writes nothing (Luke's ruling, 2026-12-05, which replaces his ruling of
+  2026-11-20 that let a doctor dry run download into the store).
 
 - `--yes` applies every fix without asking, and takes every migration question's default.
 - `--answer <name>=<value>` answers a migration's question or a recipe variable (one list for both: the entries

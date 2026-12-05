@@ -79,8 +79,8 @@ sous recipe list
   ...
 ```
 
-This reads the cached index of every repository the project trusts, so it works offline and
-downloads nothing. Both built-in repositories are trusted out of the box: `sous`, which publishes
+This reads the index of every repository the project trusts, from the cache while it is fresh and
+from upstream once it is older than five minutes, and downloads no recipe. Both built-in repositories are trusted out of the box: `sous`, which publishes
 `core`, and `the-pantry`, the official recipe repository.
 
 Before subscribing to something, read it:

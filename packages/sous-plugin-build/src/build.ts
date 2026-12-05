@@ -110,7 +110,7 @@ async function runBuild(input: BuildInput, ctx: Context): Promise<BuildResult> {
         reportLinkedRepos(ctx.services.get("recipes.links").all(), ctx.reporter, LogLevel.Warning);
 
         prepared = (await ctx.run("build.prepare", { dryRun })).toPlain();
-        reportPrepared(prepared, ctx.reporter);
+        reportPrepared(prepared, ctx.reporter, dryRun);
 
         // A retired recipe the project subscribes to by name: in a terminal, its replacements are
         // offered; anywhere else the warning names the commands that swap it.

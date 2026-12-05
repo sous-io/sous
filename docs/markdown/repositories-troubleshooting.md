@@ -194,8 +194,11 @@ Sous re-checks a repository's index only once its freshness window has lapsed; t
 default are described under
 [Control freshness and the store](repositories-consuming.md#control-freshness-and-the-store).
 A check is due when the repository has never been checked, when the window has lapsed, or when the
-last recorded check time is in the future (a clock moved under sous). Re-adding an already-trusted
-repository forces one; it refreshes the index and changes nothing else:
+last recorded check time is in the future (a clock moved under sous). Any browsing command run with
+`--latest` (`sous repo list --latest`, `sous search <text> --latest`) forces one for every trusted
+repository and writes what it read to the cache; a dry run reads upstream too, but caches nothing.
+Re-adding an already-trusted repository forces one for that repository; it refreshes the index and
+changes nothing else:
 
 ```term
 $ sous repo add https://github.com/acme/recipes --name acme-recipes

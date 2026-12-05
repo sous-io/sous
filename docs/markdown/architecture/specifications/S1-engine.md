@@ -918,7 +918,9 @@ project loads no other plugin:
    machine and leaves out the rest without a word, so a fresh clone without credentials can still
    run it. When such a command then runs an intent that needs recipe files (`subscription disable`
    runs `build`), `sous-plugin-recipes` rebuilds the config first, from that intent's `.before`, with the
-   downloads (#204, bug 3).
+   downloads (#204, bug 3). `RunPlan.dryRun` is `true` when the line asks for a dry run (`--dry-run`), so
+   a contributor that would write while the config is built (`recipes.core` seeding the store,
+   `recipes.fetch` downloading) writes nothing instead.
 5. The recipe store verifies a stored recipe's content hash only when the name, size or modification
    time of one of its files differs from the last verified read (`statFingerprint` in its marker),
    and refreshes `lastAccessAt` at most once a day, so a build reads no recipe file twice.
@@ -934,6 +936,17 @@ project loads no other plugin:
 None. (The name `sous-plugin-recipes` is an agent decision the user may overrule.)
 
 ## Changes
+
+### 2026-12-05: `RunPlan.dryRun`
+
+"Startup budgets" step 4 gains `RunPlan.dryRun`, which the CLI's `plan` sets from the line's `dryRun`
+input. Every dry run reads upstream exactly when the real run would and writes nothing, the store
+included, and the config is built before the intent runs, so a contributor needs to know. Ruling by
+Luke in an agent session (2026-12-05):
+
+> "I think, in every relevant context, that `--dry-run` should _pull_ the cache IF the command would
+> pull the cache without it, but not write it. This will ensure that `--dry-run` is a real simulation
+> of the event, while keeping it non-mutating."
 
 ### 2026-12-03: The project's own recipes may run code
 

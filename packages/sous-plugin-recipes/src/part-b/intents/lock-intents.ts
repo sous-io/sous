@@ -27,12 +27,12 @@ import { plural } from "../support.js";
  * the pins of switched-off subscriptions, then downloads what the store lacks. A recipe whose index
  * does not record what it depends on is downloaded to read it; while one still cannot be read, the
  * lockfile is not written, since it would leave out that recipe's dependencies (#291). A dry run
- * downloads nothing.
+ * reads and downloads the same, into its temporary directory, and writes nothing.
  */
 export async function rebuildLock(input: LockRebuildInput, ctx: Context): Promise<IntentOutputs<LockRebuildResult>> {
     const lock = ctx.services.get("recipes.lock");
     const resolver = ctx.services.get("recipes.resolver");
-    const result = await resolver.resolveSubscriptions(input.dryRun === true ? {} : { download: true });
+    const result = await resolver.resolveSubscriptions({ download: true });
 
     if (result.missingRepos.length > 0) {
         throw new ConfigError(`This project's subscriptions need ${result.missingRepos.length === 1 ? "a repository" : "repositories"} it does not trust, so the lockfile cannot be rebuilt.`, {
@@ -76,7 +76,7 @@ export async function rebuildLock(input: LockRebuildInput, ctx: Context): Promis
     if (result.unreadable.length > 0) {
         outputs.push(
             noteOutput(
-                `The files of these recipes are not on this machine, and their repository's index does not record what they depend on, so their own dependencies are not in the lockfile above. A dry run downloads nothing: ${result.unreadable.join(", ")}.`,
+                `The files of these recipes are not on this machine, and their repository's index does not record what they depend on, so their own dependencies are not in the lockfile above. Sous could not download them to read it: ${result.unreadable.join(", ")}.`,
             ),
         );
     }

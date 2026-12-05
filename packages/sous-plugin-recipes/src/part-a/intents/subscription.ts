@@ -38,7 +38,7 @@ import type {
 } from "../../types.js";
 import { reachableKeys, stillBuilt } from "../active.js";
 import { findInCatalog, latestVersion } from "../catalog.js";
-import { identityOf, loadCatalog, pickMatch, readingsOf, readUpstream, type CatalogContext } from "../catalog-context.js";
+import { browseIndex, identityOf, loadCatalog, pickMatch, readingsOf, type CatalogContext } from "../catalog-context.js";
 import { isBuiltInEntry, USER_ADDED_BY } from "../defaults.js";
 import { askFollowUp, buildFollowUp } from "../followups.js";
 import { applyResolution, builtInMoves, keysHeldBySubscription, PROJECT_HOLDER, type BuiltInMove, type LockRepoInput } from "../lock-holds.js";
@@ -229,6 +229,8 @@ async function resolveWrittenRef(input: SubscriptionAddInput, ctx: Context, pend
 
         // A dry run reads nothing from a repository the project does not trust.
         if (input.dryRun === true) {
+            ctx.reporter.dryRun(`A dry run reads nothing from a repository this project does not trust yet, so '${name}' (${location.url}) was not read.`);
+
             return { ref: chosen, ctx };
         }
 
@@ -393,10 +395,11 @@ async function resolveClosure(
 
     for (let round = 0; ; round++) {
         // The index does not always say what a version depends on; then its manifest is read from
-        // the store, so the resolver downloads a recipe not here yet. A dry run downloads nothing.
+        // the store, so the resolver downloads a recipe not here yet. A dry run downloads it too,
+        // into its temporary directory (`recipes.index-cache` `dryRunDirectory`).
         const result = await ctx.services.get("recipes.resolver").resolve([newSubscriptionRequest(input, ref, builtInRange)], {
             ...(input.prerelease === true ? { prerelease: true } : {}),
-            ...(input.dryRun === true ? {} : { download: true }),
+            download: true,
         });
         const missing: MissingRepo[] = result.missingRepos;
 
@@ -480,9 +483,9 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
     // An answer given while accepting recommendations may be meant for a recommended recipe, which
     // is subscribed afterwards: those this subscription cannot use are left for it.
     const tolerant = input.recommendedBy !== undefined || input.acceptRecommendations === true;
-    const answers = tolerant ? (await answersInPlay(current, closure.resolved, input, input.dryRun !== true)).flags : input;
+    const answers = tolerant ? (await answersInPlay(current, closure.resolved, input, true)).flags : input;
 
-    await checkProvidedAnswers(current, closure.resolved, answers, input.dryRun !== true);
+    await checkProvidedAnswers(current, closure.resolved, answers, true);
 
     const held = input.dryRun === true ? undefined : await holdAnswers(current, closure.resolved, answers);
 
@@ -755,7 +758,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
     const indexOf = async (repo: string) => {
         if (!fresh.has(repo)) {
             try {
-                fresh.set(repo, input.latest === true ? await readUpstream(ctx, repo) : cache.cached(repo));
+                fresh.set(repo, await browseIndex(ctx, repo, input));
             } catch {
                 fresh.set(repo, safeCached(cache, repo));
             }
@@ -846,7 +849,7 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
 
         if (plan.unreadable.length > 0) {
             questions.push(
-                `Not on this machine yet, and their repository's index does not record their questions, so they cannot be listed: ${plan.unreadable.join(", ")}. A dry run downloads nothing; run this command again without '--dry-run' to install them and be asked.`,
+                `Their repository's index does not record their questions, and sous could not download them to read them, so they cannot be listed: ${plan.unreadable.join(", ")}.`,
             );
         }
 
@@ -856,7 +859,7 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
     const notes: string[] = [];
 
     if (plan.unreadable.length > 0) {
-        notes.push(`A dry run downloads no recipe, so the dependencies of the versions not on this machine yet, and not described by their index, are not shown: ${plan.unreadable.join(", ")}.`);
+        notes.push(`Their repository's index does not record what these versions depend on, and sous could not download them to read it, so their dependencies are not shown: ${plan.unreadable.join(", ")}.`);
     }
 
     for (const entry of plan.unreachable) {
@@ -908,8 +911,9 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
     const base = { trusted: [] as string[], dryRun: input.dryRun === true };
 
     // The index does not always say what a new version depends on: plan again, downloading those
-    // versions, so their dependencies are in the plan. A dry run downloads nothing.
-    if (input.dryRun !== true && plan.unreadable.length > 0) {
+    // versions, so their dependencies are in the plan. A dry run downloads them too, into its
+    // temporary directory (`recipes.index-cache` `dryRunDirectory`).
+    if (plan.unreadable.length > 0) {
         plan = await planUpdate(planInput, ctx, { download: true });
     }
 

@@ -3,9 +3,11 @@
  * trusted repositories and their indexes from `recipes.index-cache`, the pins from `recipes.lock`,
  * the links from `recipes.links`, and settling which match a ref means through `refs.picker`.
  *
- * By default nothing is downloaded: a repository whose index was never fetched is left out and
- * named. `latest` reads every index from upstream first; `installed` never goes upstream and keeps
- * only what the lockfile pins.
+ * By default each index is read as a build reads it: a cached copy older than
+ * `store.freshnessSeconds`, or one never fetched, is read upstream and written to the cache first.
+ * `latest` reads every index upstream whatever its age, and writes it to the cache too;
+ * `installed` keeps only what the lockfile pins, and alone never goes upstream. A repository whose index
+ * could not be read and was never cached is left out and named.
  */
 
 import path from "node:path";
@@ -56,26 +58,24 @@ export function identityOf(ctx: Pick<Context, "services">, url: string): string 
 }
 
 /**
- * A repository's index read upstream now, writing nothing to the cache: browsing with `--latest`
- * shows what upstream publishes and leaves the cache as it was. A linked repository is read from
- * its checkout. Throws when upstream cannot be read.
+ * A repository's index as browsing reads it: the cached copy while it is fresh
+ * (`store.freshnessSeconds`), otherwise read upstream and written to the cache first, as a build
+ * does; with `latest`, read upstream whatever its age (with `installed` too: the out-of-date
+ * view); with `installed` alone, the cached copy only, never going upstream (`undefined` when none
+ * is cached). A failed upstream read answers with the cached copy, marked `stale`; with nothing
+ * cached, it throws.
  */
-export async function readUpstream(ctx: Reader, name: string): Promise<CachedIndex> {
+export async function browseIndex(ctx: Reader, name: string, flags: BrowsingFlags): Promise<CachedIndex | undefined> {
     const cache = ctx.services.get("recipes.index-cache");
-    const entry = trustedRepos(ctx.config)[name];
-    const identity = entry === undefined ? undefined : identityOf(ctx, entry.url);
-    const linked = ctx.services.has("recipes.links") && ctx.services.get("recipes.links").get(name) !== undefined;
 
-    if (entry === undefined || identity === undefined || linked) {
-        return cache.get(name, { latest: true });
+    if (flags.installed === true && flags.latest !== true) {
+        return cache.cached(name);
     }
 
-    const index = await cache.fetchUpstream({ name, url: entry.url, identity, ...(entry.provider === undefined ? {} : { provider: entry.provider }) });
-
-    return { repo: name, index, source: "network" };
+    return cache.get(name, { latest: flags.latest === true });
 }
 
-/** Every trusted repository's index, read the way the flags say. */
+/** Every trusted repository's index, read the way the flags say ({@link browseIndex}). */
 export async function readIndexes(ctx: Reader, flags: BrowsingFlags): Promise<Pick<CatalogContext, "notFetched" | "notChecked" | "sources">> {
     const cache = ctx.services.get("recipes.index-cache");
     const sources = new Map<string, CachedIndex>();
@@ -83,20 +83,20 @@ export async function readIndexes(ctx: Reader, flags: BrowsingFlags): Promise<Pi
     const notChecked: Array<{ repo: string; reason: string }> = [];
 
     for (const name of repoSearchOrder(ctx)) {
-        if (flags.latest === true) {
-            try {
-                const read = await readUpstream(ctx, name);
+        try {
+            const read = await browseIndex(ctx, name, flags);
 
+            if (read !== undefined) {
                 // Upstream failed and the cached copy came back: listed, but marked not checked.
                 if (read.source === "stale") {
-                    notChecked.push({ repo: name, reason: (read as { problem?: string }).problem ?? "upstream could not be reached" });
+                    notChecked.push({ repo: name, reason: read.problem ?? "upstream could not be reached" });
                 }
 
                 sources.set(name, read);
                 continue;
-            } catch (error) {
-                notChecked.push({ repo: name, reason: describeError(error) });
             }
+        } catch (error) {
+            notChecked.push({ repo: name, reason: describeError(error) });
         }
 
         const cached = cache.cached(name);

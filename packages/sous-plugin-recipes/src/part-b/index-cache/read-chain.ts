@@ -64,9 +64,15 @@ export function stillFirst(since: string | undefined, now: Date, memorySeconds: 
     return Number.isFinite(at) && now.getTime() - at < memorySeconds * 1000;
 }
 
-/** Reads and writes `$SOUS_HOME/cache/read-strategies.json`. A missing or damaged file is an empty memory. */
+/**
+ * Reads and writes `$SOUS_HOME/cache/read-strategies.json`. A missing or damaged file is an empty
+ * memory. While `writable` says no (a dry run), nothing is written.
+ */
 export class StrategyMemoryFile {
-    constructor(readonly file: string) {}
+    constructor(
+        readonly file: string,
+        private readonly writable: () => boolean = () => true,
+    ) {}
 
     read(): StrategyMemory {
         try {
@@ -112,6 +118,10 @@ export class StrategyMemoryFile {
     }
 
     private update(identity: string, change: (current: RememberedRepository | undefined) => RememberedRepository | undefined): void {
+        if (!this.writable()) {
+            return;
+        }
+
         const memory = this.read();
         const next = change(memory[identity]);
 

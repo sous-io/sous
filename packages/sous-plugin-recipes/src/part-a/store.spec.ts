@@ -6,7 +6,7 @@ import { isSousErrorOfKind } from "@sous-io/sous-plugin-api";
 import type { ContentHash, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, describe, expect, it } from "vitest";
 import type { StoreKey } from "../types.js";
-import { formatStoreKey, RecipeStore, STORE_ENTRY_FILENAME, storeKeyOf } from "./store.js";
+import { DryRunAwareStore, formatStoreKey, RecipeStore, STORE_ENTRY_FILENAME, storeKeyOf } from "./store.js";
 
 const dirs: string[] = [];
 
@@ -51,10 +51,11 @@ async function hashDirectory(directory: string): Promise<ContentHash> {
     return `sha256-${hash.digest("hex")}`;
 }
 
-function makeStore(): { store: RecipeStore; warnings: string[]; root: string } {
+function makeStore(writable?: () => boolean): { store: RecipeStore; warnings: string[]; root: string } {
     const root = path.join(tmp(), "cache");
     const warnings: string[] = [];
     const store = new RecipeStore({
+        ...(writable === undefined ? {} : { writable }),
         root,
         hashDirectory,
         hashesEqual: (left, right) => left.toLowerCase() === right.toLowerCase(),
@@ -287,5 +288,100 @@ describe("RecipeStore", () => {
         expect(fs.existsSync(oldRestore)).toBe(false);
         expect(fs.existsSync(oldFetch)).toBe(false);
         expect(fs.existsSync(fresh)).toBe(true);
+    });
+});
+
+describe("RecipeStore while it may not write", () => {
+    /**
+     * A read while the store may not write (a dry run) hands the entry out without rewriting its
+     * marker, and leaves a damaged entry in place.
+     *
+     * writable: false; store.get(key) // -> the entry; the marker file unchanged
+     */
+    it("should read without touching the marker or removing a damaged entry", async () => {
+        const allowed = { now: true };
+        const { store, warnings } = makeStore(() => allowed.now);
+
+        await store.put(key, makeSource());
+
+        const marker = path.join(store.entryDir(key), STORE_ENTRY_FILENAME);
+        const before = fs.readFileSync(marker, "utf8");
+
+        allowed.now = false;
+
+        expect((await store.get(key))?.entry.version).toBe("1.2.0");
+        expect(fs.readFileSync(marker, "utf8")).toBe(before);
+
+        write(store.entryDir(key), "SKILL.md", "edited by hand");
+
+        expect(await store.get(key)).toBeUndefined();
+        expect(fs.existsSync(marker)).toBe(true);
+        expect(warnings).toEqual([]);
+    });
+});
+
+describe("DryRunAwareStore", () => {
+    /** The machine-wide store and a dry-run switch the test flips. */
+    function makeAware(): { aware: DryRunAwareStore; real: RecipeStore; realRoot: string; temporary: string; dry: { on: boolean } } {
+        const { store: real, root: realRoot } = makeStore();
+        const temporary = path.join(tmp(), "dry-run");
+        const dry = { on: false };
+        const aware = new DryRunAwareStore(
+            real,
+            () => (dry.on ? temporary : undefined),
+            (root) =>
+                new RecipeStore({
+                    root,
+                    hashDirectory,
+                    hashesEqual: (left, right) => left.toLowerCase() === right.toLowerCase(),
+                    parseEntry: (value) => value as StoreEntry,
+                    stringifyEntry: (entry) => `${JSON.stringify(entry, null, 2)}\n`,
+                }),
+        );
+
+        return { aware, real, realRoot, temporary, dry };
+    }
+
+    /**
+     * Outside a dry run, every call goes to the machine-wide store.
+     *
+     * aware.put(key, source) // -> written under the real root
+     */
+    it("should be the machine-wide store outside a dry run", async () => {
+        const { aware, realRoot } = makeAware();
+
+        await aware.put(key, makeSource());
+
+        expect(aware.root).toBe(path.normalize(realRoot));
+        expect(await aware.has(key)).toBe(true);
+        expect(aware.entryDir(key).startsWith(path.normalize(realRoot))).toBe(true);
+    });
+
+    /**
+     * During a dry run a download goes to the temporary store, the machine-wide store stays as it
+     * was, and a read finds the temporary copy first and the machine-wide one second.
+     *
+     * dry run: aware.put(other, source) // -> under the temporary root only
+     *          aware.get(key)           // -> the machine-wide copy
+     */
+    it("should write to the temporary store during a dry run and read both", async () => {
+        const { aware, real, temporary, dry } = makeAware();
+        const other: StoreKey = { ...key, version: "1.3.0" };
+
+        await real.put(key, makeSource());
+        dry.on = true;
+        await aware.put(other, makeSource("beta"));
+
+        expect(aware.root).toBe(path.normalize(temporary));
+        expect(await real.has(other)).toBe(false);
+        expect(aware.entryDir(other).startsWith(path.normalize(temporary))).toBe(true);
+        expect((await aware.get(other))?.entry.version).toBe("1.3.0");
+        expect((await aware.get(key))?.entry.version).toBe("1.2.0");
+        expect(aware.entryDir(key).startsWith(path.normalize(temporary))).toBe(false);
+        expect(await aware.has(key)).toBe(true);
+
+        dry.on = false;
+
+        expect(await aware.has(other)).toBe(false);
     });
 });

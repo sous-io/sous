@@ -241,4 +241,9 @@ export interface BuildOptions {
 export interface RunPlan {
     /** The intent it will submit, or `undefined` when it runs none (help, the version). */
     readonly intent: IntentDefinition | undefined;
+    /**
+     * True when the command line asks for a dry run (`--dry-run`), so a contributor that would write
+     * something while the config is built (a download into the store) writes nothing instead.
+     */
+    readonly dryRun?: boolean;
 }

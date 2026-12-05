@@ -1,7 +1,9 @@
 /**
  * Browsing namespaces and recipes.
  * The data functions return plain data; each intent turns it into outputs (`catalog-outputs.ts`).
- * Nothing is downloaded unless `--latest` is given.
+ * Each index is read as a build reads it (`browseIndex` in `catalog-context.ts`): a cached copy
+ * older than `store.freshnessSeconds` is read upstream and cached first; `--latest` reads upstream
+ * whatever the age; `--installed` never goes upstream.
  */
 
 import { SousError, type Context, type Sous } from "@sous-io/sous-plugin-api";
@@ -20,17 +22,18 @@ const browsingCli = { flags: { latest: latestFlag } };
 /** Reports the repositories that could not be read, so an empty listing is never a mystery. */
 export function reportUnread(ctx: Pick<Context, "reporter">, catalog: Pick<CatalogContext, "notFetched" | "notChecked">): void {
     if (catalog.notFetched.length > 0) {
-        ctx.reporter.note(`These repositories are trusted and their index has not been fetched yet, so nothing in them is listed: ${catalog.notFetched.join(", ")}.`);
+        ctx.reporter.note(`These repositories are trusted, but sous has no copy of their index to read, so nothing in them is listed: ${catalog.notFetched.join(", ")}.`);
     }
 
-    if (catalog.notChecked.length > 0) {
-        ctx.reporter.note(
-            `These repositories could not be reached, so they are shown from the cache and were not checked: ${catalog.notChecked.map((entry) => entry.repo).join(", ")}.`,
-        );
+    // A repository with no copy to show was named above; the others are shown from the cache.
+    const fromCache = catalog.notChecked.filter((entry) => !catalog.notFetched.includes(entry.repo));
 
-        for (const entry of catalog.notChecked) {
-            ctx.reporter.debug(`${entry.repo}: ${entry.reason}`);
-        }
+    if (fromCache.length > 0) {
+        ctx.reporter.note(`These repositories could not be reached, so they are shown from the cache and were not checked: ${fromCache.map((entry) => entry.repo).join(", ")}.`);
+    }
+
+    for (const entry of catalog.notChecked) {
+        ctx.reporter.debug(`${entry.repo}: ${entry.reason}`);
     }
 }
 

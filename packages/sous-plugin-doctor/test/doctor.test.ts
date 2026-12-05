@@ -393,11 +393,11 @@ describe("the built-in checks", () => {
     });
 
     /**
-     * The check says which recipes it downloaded to look, even on a dry run, and counts a pin
-     * whose holders changed as a difference.
+     * The check says which recipes it downloaded to look, on a dry run into a temporary directory, and
+     * counts a pin whose holders changed as a difference.
      *
      * the store lacked lib/one; support/base now held by lib/one and lib/two
-     * // -> "Sous downloaded this recipe into this machine's recipe store to read it: lib/one."
+     * // -> "Sous downloaded this recipe into a temporary directory, removed when this dry run ends, to read it: lib/one."
      */
     it("should say what it downloaded, and report a pin whose holders changed", async () => {
         const { doctor } = await engineWith((sous) => {
@@ -424,8 +424,8 @@ describe("the built-in checks", () => {
         expect(result.checks[0]?.found).toMatchObject({
             status: "problem",
             details: ["support/base 1.0.0 is pinned for lib/one, and the subscriptions now need it for lib/one, lib/two"],
-            notes: ["Sous downloaded this recipe into this machine's recipe store to read it: lib/one."],
+            notes: ["Sous downloaded this recipe into a temporary directory, removed when this dry run ends, to read it: lib/one."],
         });
-        expect(outputs.toText()).toContain("Sous downloaded this recipe into this machine's recipe store to read it: lib/one.");
+        expect(outputs.toText()).toContain("Sous downloaded this recipe into a temporary directory, removed when this dry run ends, to read it: lib/one.");
     });
 });

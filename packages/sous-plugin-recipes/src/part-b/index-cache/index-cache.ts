@@ -11,6 +11,9 @@
  * {@link IndexCacheCore} is keyed by identity and needs no config, so the `recipes.fetch`
  * contributor uses it while the config is built; {@link IndexCacheService} is the contract, keyed
  * by the project's short names.
+ *
+ * During a dry run ({@link DryRuns}) the cache reads upstream exactly as it otherwise would, keeps
+ * what it read in memory instead of on disk, and every later read in the same run sees it.
  */
 
 import { createHash } from "node:crypto";
@@ -37,6 +40,7 @@ import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import { ensureInStore } from "../fetch/restore.js";
 import { DEFAULT_FRESHNESS_SECONDS } from "../constants.js";
 import { hostFor, identitySegments, messageOf } from "../support.js";
+import type { DryRuns } from "./dry-run.js";
 import { shouldCheckUpstream } from "./freshness.js";
 import type { TagsIndexBuilder } from "./from-tags.js";
 import { fromIndexFile, followManifest, missingIndexFile, readPublishedData, type PublishedRead, type PublishedReadFormats, type RepoFileReader } from "./published-read.js";
@@ -84,6 +88,8 @@ export interface IndexCacheCoreOptions {
     /** How long a remembered read strategy or clone URL stays first (`store.strategyMemorySeconds`). Default seven days. */
     readonly strategyMemorySeconds?: () => number;
     readonly now?: () => Date;
+    /** The dry runs of this process: while one is under way, nothing is written to disk. */
+    readonly dryRuns?: DryRuns;
 }
 
 /** An index read, its sidecar, and whether it came from upstream. */
@@ -141,7 +147,7 @@ export class IndexCacheCore {
     private readonly buildingFromTags = new Set<string>();
 
     constructor(private readonly options: IndexCacheCoreOptions) {
-        this.memory = new StrategyMemoryFile(options.strategiesFile);
+        this.memory = new StrategyMemoryFile(options.strategiesFile, () => options.dryRuns?.current() === undefined);
         this.now = options.now ?? (() => new Date());
     }
 
@@ -201,6 +207,16 @@ export class IndexCacheCore {
         return pending;
     }
 
+    /** Whether a dry run is under way in this process. */
+    inDryRun(): boolean {
+        return this.options.dryRuns?.current() !== undefined;
+    }
+
+    /** The temporary directory the dry run under way downloads recipes to, made on first use; `undefined` outside a dry run. */
+    dryRunDirectory(): string | undefined {
+        return this.options.dryRuns?.current()?.downloads();
+    }
+
     /** Installs an overlay only when none is installed yet. */
     setOverlayIfNone(overlay: IndexOverlay): void {
         this.overlay ??= overlay;
@@ -223,6 +239,18 @@ export class IndexCacheCore {
 
     /** What sous remembers about a cached index, or `undefined`; a damaged sidecar costs only a refetch. */
     readMeta(identity: string): IndexMeta | undefined {
+        const dryRun = this.options.dryRuns?.current();
+
+        if (dryRun?.forgotten.has(identity) === true) {
+            return undefined;
+        }
+
+        const held = dryRun?.metas.get(identity);
+
+        if (held !== undefined) {
+            return held;
+        }
+
         try {
             const raw = JSON.parse(fs.readFileSync(this.sidecarPath(identity), "utf8")) as IndexMeta;
 
@@ -232,8 +260,17 @@ export class IndexCacheCore {
         }
     }
 
-    /** Writes a sidecar. */
+    /** Writes a sidecar; during a dry run, keeps it in memory instead. */
     writeMeta(identity: string, meta: IndexMeta): void {
+        const dryRun = this.options.dryRuns?.current();
+
+        if (dryRun !== undefined) {
+            dryRun.metas.set(identity, meta);
+            dryRun.forgotten.delete(identity);
+
+            return;
+        }
+
         const file = this.sidecarPath(identity);
 
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -249,6 +286,18 @@ export class IndexCacheCore {
 
     /** The cached index as written, with no overlay. */
     readRaw(identity: string): IndexFile | undefined {
+        const dryRun = this.options.dryRuns?.current();
+
+        if (dryRun?.forgotten.has(identity) === true) {
+            return undefined;
+        }
+
+        const held = dryRun?.indexes.get(identity);
+
+        if (held !== undefined) {
+            return held;
+        }
+
         const file = this.indexPath(identity);
         let text: string;
 
@@ -265,10 +314,18 @@ export class IndexCacheCore {
         }
     }
 
-    /** Writes an index as a repository served it. Returns its hash. */
+    /** Writes an index as a repository served it; during a dry run, keeps it in memory instead. Returns its hash. */
     writeIndex(identity: string, index: IndexFile): ContentHash {
         const file = this.indexPath(identity);
         const text = this.options.parser.stringify(index);
+        const dryRun = this.options.dryRuns?.current();
+
+        if (dryRun !== undefined) {
+            dryRun.indexes.set(identity, index);
+            dryRun.forgotten.delete(identity);
+
+            return hashText(text);
+        }
 
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, text, "utf8");
@@ -426,8 +483,18 @@ export class IndexCacheCore {
         return undefined;
     }
 
-    /** Forgets a repository's cached index and sidecar. */
+    /** Forgets a repository's cached index and sidecar; during a dry run, only for the rest of the run. */
     forget(identity: string): void {
+        const dryRun = this.options.dryRuns?.current();
+
+        if (dryRun !== undefined) {
+            dryRun.indexes.delete(identity);
+            dryRun.metas.delete(identity);
+            dryRun.forgotten.add(identity);
+
+            return;
+        }
+
         fs.rmSync(this.indexPath(identity), { force: true });
         fs.rmSync(this.sidecarPath(identity), { force: true });
     }
@@ -661,6 +728,14 @@ export class IndexCacheService implements RecipesIndexCache {
 
     fetchUpstream(target: IndexUpstreamTarget, options: { signal?: AbortSignal } = {}): Promise<IndexFile> {
         return this.core.fetchUpstream(target, options.signal);
+    }
+
+    inDryRun(): boolean {
+        return this.core.inDryRun();
+    }
+
+    dryRunDirectory(): string | undefined {
+        return this.core.dryRunDirectory();
     }
 
     ensureInStore(target: EnsureInStoreTarget, options: EnsureInStoreOptions): Promise<EnsuredRecipe> {

@@ -1281,6 +1281,20 @@ export interface RecipesIndexCache {
     firstStaleNotice(repo: string): boolean;
     /** Forgets a cached index. */
     forget(repo: string): Promise<void>;
+    /**
+     * Whether a dry run is under way in this process: an intent run with `dryRun: true`, or a config
+     * built for a command line that asks for one (`RunPlan.dryRun`). While one is, the cache reads
+     * upstream exactly when it otherwise would, keeps what it read in memory instead of on disk (every
+     * later read in the run sees it), and recipe downloads go to {@link dryRunDirectory} instead of
+     * the store. Nothing on this machine is written.
+     */
+    inDryRun(): boolean;
+    /**
+     * The temporary directory the dry run under way downloads recipes to, made on first use and
+     * removed when the dry run ends (at the latest when the process exits, even after a failure);
+     * `undefined` outside a dry run.
+     */
+    dryRunDirectory(): string | undefined;
 }
 
 // =============================================================================================
@@ -1790,9 +1804,12 @@ export interface RepoTrustResult {
     readonly dryRun: boolean;
 }
 
-/** Inputs of every browsing intent. */
+/**
+ * Inputs of every browsing intent. With neither flag, a cached index older than
+ * `store.freshnessSeconds`, or one never fetched, is read upstream and cached first, as a build does.
+ */
 export interface BrowsingFlags {
-    /** Checks upstream for newer indexes first (`--latest`, `--remote`). */
+    /** Reads every index upstream now, whatever its age, and caches it (`--latest`, `--remote`). */
     latest?: boolean;
     /** Only what is installed, never going upstream. */
     installed?: boolean;
