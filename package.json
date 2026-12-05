@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "sous:build": "./bin/sous build --rebuild",
-    "sous:update": "./bin/sous update --yes --no-build",
+    "sous:build:update": "./bin/sous build --update --rebuild --yes",
     "claude": "./bin/sous launch claude-code",
     "schema:build": "tsx scripts/build-schema.mts",
     "version:sync": "tsx scripts/sync-core-version.mts",
