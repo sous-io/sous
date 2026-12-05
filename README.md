@@ -74,7 +74,8 @@ sous init
 the git hooks, and runs the first build. From then on sous owns the project's agent
 configuration: the memories file (`.claude/rules/SOUS-MEMORIES.md` for Claude Code) and
 `.claude/skills/` are build output, gitignored, and compiled from the sources under `.sous/`.
-Edit the sources, and run `sous build` after cloning.
+Edit the sources; with the git hooks installed, a new worktree or a fresh clone's first install
+builds them by itself.
 
 What init imports, backing up everything it moves to `.sous/backups/<date>/<time>/`:
 
@@ -107,10 +108,13 @@ that part out:
 @#memories/**/*.md
 ```
 
-In a git repository, init asks whether to install a `post-checkout` hook (`sous init hooks`), so
-a new worktree, which starts without the git-ignored output, gets it built: with a `package.json`
-the hook runs the package manager's install through Husky, and the `prepare` script (`postinstall`
-for Yarn) runs `sous build`. `--yes` installs it and runs the install; `--no-hooks` skips it.
+In a git repository, init asks whether to install the git hooks (`sous init hooks`), so a new
+checkout, which starts without the git-ignored output, gets it built: hooks in `.githooks/` run
+`scripts/init-new-worktree.mjs` after a new worktree, a checkout, a pull and a rebase, and it
+copies the gitignored files a worktree needs, installs and builds as needed. The package script
+that runs after an install calls it too, so a fresh clone needs only its first install, and a
+Claude Code `SessionStart` hook builds whatever the hooks missed. `--yes` installs them;
+`--no-hooks` skips them.
 
 `${sousDir}` is the `.sous/` directory sous found, and `${projectRoot}` is the directory that
 holds it, so a config can name paths without hardcoding anything machine-specific. Sous sets
@@ -145,7 +149,7 @@ Useful commands:
 | Command | What it does |
 |---|---|
 | `sous init` | Set a project up: import its agent files into a new `.sous/`, offer the git hooks, then run the first build |
-| `sous init hooks` | Install the git hooks that build Sous's output in each new worktree |
+| `sous init hooks` | Install the git hooks, the worktree script and the Claude Code settings that set up each new checkout |
 | `sous build` | Compile, then prune stale outputs |
 | `sous build --watch` | Rebuild on source changes |
 | `sous compile` | Compile only |

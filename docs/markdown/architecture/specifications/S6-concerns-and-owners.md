@@ -702,7 +702,7 @@ embeds it.
 | Concern | Owner | Package | Kind |
 | --- | --- | --- | --- |
 | Setting a project up: importing its existing agent files, scaffolding its `.sous/`, the first build | `init` | `sous-plugin-init` | intent |
-| Installing the git hooks that build Sous's output in a new worktree (`sous init hooks`, S14) | `init.hooks` | `sous-plugin-init` | intent; asks `package-manager` for the install command |
+| Writing the setup that gets each new checkout its dependencies and Sous's output: the worktree script, the git hooks, `core.hooksPath`, the after-install package script, the Claude Code settings layer (`sous init hooks`, S14) | `init.hooks` | `sous-plugin-init` | intent; asks `package-manager` which manager owns the project and the script it runs after an install |
 | Upgrading sous itself (`sous upgrade`) | `upgrade` | `sous-plugin-update` | intent |
 | Installing a plugin a recipe requires (`--install-plugins`) | `plugins.install` | `sous-plugin-update` | intent |
 | Package managers: detecting one, listing installed packages, installing, a project's install command and the script run after it | `package-manager` | `sous-plugin-update` | entity kind |
@@ -1058,6 +1058,13 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-05: `init.hooks` writes the worktree setup
+
+The `init.hooks` row now names what the intent writes since the Husky design was replaced (S14,
+"Changes", 2026-12-05; ADR 0047). It still asks the `package-manager` entities which manager owns the
+project and which script runs after an install, and no longer asks for the install command.
+`sous-plugin-bun` joins the package-manager plugins, so the worktree script can be generated for Bun.
 
 ### 2026-12-03: Clients read `sous.repo.yaml` first, and a repository's tags
 

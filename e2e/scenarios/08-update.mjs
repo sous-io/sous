@@ -106,18 +106,17 @@ export default {
         initOk = true;
       });
 
-      await t.step(`${pm.id}: init hooks --yes sets up Husky, the install hook and the script, and runs the install`, () => {
+      await t.step(`${pm.id}: init hooks --yes writes the worktree script for this manager and turns the hooks on`, () => {
         if (!ready) t.skip("install failed");
         if (!initOk) t.skip("init did not produce a loadable config, see the init step");
         const r = sous(["init", "hooks", "--yes"]);
         assert.equal(r.code, 0, r.stderr + r.stdout);
         const script = pm.id.startsWith("yarn") ? "postinstall" : "prepare";
         const pkg = JSON.parse(t.read("package.json", dir));
-        expectIncludes(pkg.scripts?.[script] ?? "", "husky && sous build || exit 0", `the ${script} script`);
-        expectIncludes(t.read(".husky/post-checkout", dir), `${pm.id.split("-")[0]} install || echo`, ".husky/post-checkout");
-        expectNotIncludes(r.stderr + r.stdout, "exited with code", "the install");
-        // Husky turns the hooks on by pointing git at its folder when the install runs it.
-        expectIncludes(t.sh("git config core.hooksPath", { cwd: dir }).stdout, ".husky", "core.hooksPath");
+        expectIncludes(pkg.scripts?.[script] ?? "", "node scripts/init-new-worktree.mjs after-install", `the ${script} script`);
+        expectIncludes(t.read("scripts/init-new-worktree.mjs", dir), `const PACKAGE_MANAGER = "${pm.id.split(/[-@]/)[0]}";`, "the worktree script");
+        expectIncludes(t.read(".githooks/post-checkout", dir), "node scripts/init-new-worktree.mjs post-checkout", ".githooks/post-checkout");
+        expectIncludes(t.sh("git config core.hooksPath", { cwd: dir }).stdout, ".githooks", "core.hooksPath");
       });
 
       await t.step(`${pm.id}: upgrade --project --dry-run names ${pm.id} and installs nothing`, () => {
