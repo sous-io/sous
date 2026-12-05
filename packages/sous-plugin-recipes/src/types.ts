@@ -1776,6 +1776,8 @@ export interface RepoListing {
     readonly provider: string;
     readonly enabled: boolean;
     readonly alwaysPull: boolean;
+    /** The range its entry sets for every recipe from it; absent for any version. */
+    readonly range?: string;
     readonly addedBy?: string;
     readonly addedAt?: string;
     readonly namespaces?: string[];
@@ -2087,6 +2089,10 @@ export interface SubscriptionListing {
      * `--latest`; `version` is missing when no index sous has read publishes it.
      */
     readonly latest?: ReadonlyArray<{ readonly key: string; readonly version?: string }>;
+    /** The always-pull setting in effect (`recipes.versions`), in words, and where it comes from. */
+    readonly alwaysPullInEffect?: { readonly value: string; readonly from: string };
+    /** The range in effect, in words, and where it comes from. */
+    readonly rangeInEffect?: { readonly value: string; readonly from: string };
 }
 
 /** What `subscription.list` returns. */

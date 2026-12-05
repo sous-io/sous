@@ -456,6 +456,7 @@ export async function listRepos(input: RepoListInput, ctx: Context): Promise<Rep
             provider: provider ?? "unknown",
             enabled,
             alwaysPull: entry.alwaysPull === true,
+            ...(entry.range === undefined ? {} : { range: entry.range }),
             ...(entry.addedBy === undefined ? {} : { addedBy: entry.addedBy }),
             ...(entry.addedAt === undefined ? {} : { addedAt: entry.addedAt }),
             ...(cached === undefined

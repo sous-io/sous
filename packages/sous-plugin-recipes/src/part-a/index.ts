@@ -16,6 +16,7 @@ import { Declarations } from "./declarations.js";
 import { registerCatalogIntents } from "./intents/catalog.js";
 import { registerRepoIntents } from "./intents/repo.js";
 import { registerSubscriptionIntents } from "./intents/subscription.js";
+import { registerVersionSettings } from "./settings/version-setting-entities.js";
 import { cachedIndexLookup, fetchedIndexLookup } from "./index-lookups.js";
 import { RecipeStore } from "./store.js";
 import { Trust } from "./trust.js";
@@ -116,6 +117,7 @@ export function registerPartA(sous: Sous): void {
     registerRepoIntents(sous);
     registerSubscriptionIntents(sous);
     registerCatalogIntents(sous);
+    registerVersionSettings(sous);
 }
 
 /**
