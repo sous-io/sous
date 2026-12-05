@@ -110,32 +110,32 @@ sous subscription add workflow/task-files
 ```
 
 Sous states what subscribing does, asks once, resolves the whole dependency closure, downloads it,
-then asks the questions the recipe requires that have no answer yet. Answering the confirmation and the
-two questions:
+then asks the questions nothing answers yet. Every variable this recipe publishes has a default and none
+asks to be confirmed (`priority: high`), so each takes its default and nothing more is asked:
 
 ```text
-➔ What was installed:
+▶ What was installed:
   Recipe                         Version  Repository    Why
   -----------------------------  -------  ------------  --------------------------
   workflow/sub-agent-delegation  1.0.0    the-pantry    needed by workflow/task-files
   workflow/task-files            1.0.2    the-pantry    you subscribed to it
 
-➔ Answers stored:
-      taskFileRoot       : .sous/tasks TASK_FILE_ROOT in .env
-      ticketIdExample    : PROJ-1234 TICKET_ID_EXAMPLE in .env
-
-➔ Left unanswered:
-      ticketPrefix       : no answer yet, and this variable is optional
-  To answer an optional variable, run 'sous vars ask <name>'. 'sous vars ask --all' asks every
-    variable, including the ones already answered.
+▶ Defaults used:
+    taskFileRoot   : .sous/tasks
+    ticketIdExample: PROJ-1234
+    ticketPrefix   : PROJ-
+  A default is not stored as an answer, so a later version of its recipe may change it. To choose
+    your own value, run 'sous vars ask <name>'.
 ```
 
-A script, a pipeline or a coding agent has no terminal to answer on, so it passes the answers in:
+To choose your own values, run `sous vars ask workflow/task-files`, which asks every question the recipe
+publishes. A script, a pipeline or a coding agent has no terminal to answer on; the defaults answer there
+too, and it passes in any value of its own:
 
 ```bash
 sous subscription add workflow/task-files --yes \
-  --answer taskFileRoot=.sous/tasks \
-  --answer ticketIdExample=PROJ-1234
+  --answer taskFileRoot=docs/tasks \
+  --answer ticketIdExample=ACME-1234
 ```
 
 The answers land in `.sous/.env`, which is committed; a definition marked secret goes to the

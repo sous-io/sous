@@ -889,3 +889,96 @@ describe("recommended recipes", () => {
 function flat(output: string): string {
   return output.replace(/\s+/g, " ");
 }
+
+describe("variables with a default at subscribe and update (gh-191)", () => {
+  let repo: string;
+  let projectRoot: string;
+
+  /** A variable definition with the fields every published one carries. */
+  function variable(fields: Record<string, unknown>): Record<string, unknown> {
+    return { type: "string", prompt: "Which value?", description: "What this setting is for.", example: "sample", ...fields };
+  }
+
+  /** The two env files, joined. */
+  function envFiles(): string {
+    return [".env", ".env.local"]
+      .map((name) => path.join(projectRoot, ".sous", name))
+      .filter((file) => fs.existsSync(file))
+      .map((file) => fs.readFileSync(file, "utf8"))
+      .join("\n");
+  }
+
+  beforeAll(async () => {
+    repo = path.join(tmp.path, "default-fixtures");
+    projectRoot = path.join(tmp.path, "default-project");
+
+    await buildFixtureRepo(repo, "fixtures", [
+      {
+        namespace: "workflow",
+        name: "gamma",
+        version: "1.0.0",
+        files: { "skills/gamma/SKILL.md": "# gamma\n" },
+        variables: [
+          variable({ name: "taskDir", type: "path", default: "docs/tasks" }),
+          variable({ name: "teamName", required: false, priority: "high" }),
+        ],
+      },
+    ]);
+    writeFixtureFile(
+      path.join(projectRoot, ".sous", "sous.config.js"),
+      ['export const config = {', '  name: "Default Test Project",', '  repos: { "the-pantry": { enabled: false } },', '  subscriptions: { core: { enabled: false } },', "};", ""].join("\n")
+    );
+    sousOk(projectRoot, "repo", "add", repo, "--name", "fixtures", "--trust");
+  }, CLI_TIMEOUT);
+
+  /**
+   * Subscribing takes a standard variable's default without asking or storing it, lists it under
+   * "Defaults used" with the command that changes it, and does not fail for an optional variable
+   * of high priority that nobody can be asked about.
+   *
+   * sous subscription add workflow/gamma --yes --no-build   (no terminal)
+   * // -> exit 0; "Defaults used", "taskDir", "docs/tasks", "sous vars ask <name>"; nothing stored
+   */
+  it(
+    "should use a default at subscribe and list it, with the command that changes it",
+    () => {
+      const result = sousOk(projectRoot, "subscription", "add", "workflow/gamma", "--yes", "--no-build");
+
+      expect(result.output).toContain("Defaults used");
+      expect(result.output).toMatch(/taskDir\s*:\s*docs\/tasks/);
+      expect(result.output.replace(/\s+/g, " ")).toContain("To choose your own value, run 'sous vars ask <name>'.");
+      expect(envFiles()).not.toContain("docs/tasks");
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * An update that brings a new variable with a default lists that default the same way.
+   *
+   * sous subscription update workflow/gamma --yes --no-build   (gamma 1.1.0 adds reviewDir)
+   * // -> exit 0; "Defaults used", "reviewDir", "docs/reviews"; nothing stored
+   */
+  it(
+    "should use a default at update and list it",
+    async () => {
+      await publishVersion(repo, {
+        namespace: "workflow",
+        name: "gamma",
+        version: "1.1.0",
+        variables: [
+          variable({ name: "taskDir", type: "path", default: "docs/tasks" }),
+          variable({ name: "teamName", required: false, priority: "high" }),
+          variable({ name: "reviewDir", type: "path", default: "docs/reviews" }),
+        ],
+      });
+
+      const result = sousOk(projectRoot, "subscription", "update", "workflow/gamma", "--yes", "--no-build");
+
+      expect(lockedVersions(projectRoot)["workflow/gamma"]).toBe("1.1.0");
+      expect(result.output).toContain("Defaults used");
+      expect(result.output).toMatch(/reviewDir\s*:\s*docs\/reviews/);
+      expect(envFiles()).not.toContain("docs/reviews");
+    },
+    CLI_TIMEOUT
+  );
+});

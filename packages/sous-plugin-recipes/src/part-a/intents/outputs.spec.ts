@@ -1,8 +1,9 @@
 import { BufferedReporter, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, Table, TextBlock, VariableSet, type Context } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import { lockShowOutputs, storeGcOutputs } from "../../part-b/intents/lock-intents.js";
 import type { LockDiff, LockShowResult, OutstandingRecommendation, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
-import { describeSize, finish, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
+import { describeSize, finish, isAsked, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
 import { namespaceListOutputs, recipeListOutputs, repoSearchOutputs, subscriptionListOutputs } from "./catalog-outputs.js";
 import { repoAddOutputs } from "./repo-outputs.js";
 import { NO_RECOMMENDATIONS } from "../recommendation-offers.js";
@@ -244,7 +245,7 @@ describe("the subscription outputs", () => {
         const text = JSON.stringify(reporter.messages);
 
         expect(text).not.toContain("The variables it publishes are asked about afterwards");
-        expect(text).toContain("that require an answer and have none yet are asked about before anything is written");
+        expect(text).toContain("that have no answer yet are asked about before anything is written, unless the recipe lets their default answer them");
     });
 
     /** A build that failed ends the command with exit code 1 and an error saying what is recorded. */
@@ -411,6 +412,38 @@ describe("the shared pieces", () => {
     });
 
     /**
+     * The plan follows the rule subscribing and updating ask by (gh-191): an optional question with
+     * a default takes it; a high priority question is asked, offering its default when it has one,
+     * and is counted as unanswered.
+     *
+     * taskDir (optional, default docs/tasks)              // -> "no, so its default is used: docs/tasks"
+     * teamName (default my-team, priority high)           // -> "no, so it is asked, offering its default: my-team"
+     * teamSize (optional, no default, priority high)      // -> "no, so it is asked, though an answer is optional"
+     */
+    it("should describe a question by its default and its priority", () => {
+        const question = (definition: Record<string, unknown>) => ({ recipe: "misc/stuff", definition, answered: false });
+        const outputs = questionPlanOutputs(
+            {
+                questions: [
+                    question({ name: "taskDir", required: false, default: "docs/tasks" }),
+                    question({ name: "teamName", required: true, default: "my-team", priority: VariablePriority.High }),
+                    question({ name: "teamSize", required: false, priority: VariablePriority.High }),
+                ],
+                unreadable: [],
+            } as unknown as PlannedQuestions,
+            { answerHints: false },
+        );
+        const answered = outputs.slice(1, 4).map((output) => (output.result as VariableSet).toObject().answered);
+
+        expect(outputs[0]?.summary).toBe("These recipes ask 3 questions, 2 of which nothing answers yet.");
+        expect(answered).toEqual([
+            "no, so its default is used: docs/tasks",
+            "no, so it is asked, offering its default: my-team",
+            "no, so it is asked, though an answer is optional",
+        ]);
+    });
+
+    /**
      * A version of a recipe that is not asked a question (another version of the recipe is) shows
      * the warning in place of whether it is answered, and is not counted as unanswered.
      */
@@ -553,5 +586,26 @@ describe("the recommendation outputs", () => {
 
         expect(list.title).toBe("'quality/review' recommends:");
         expect(list.items).toEqual(["quality/coverage: Finds untested changes.", "the whole namespace 'workflow'"]);
+    });
+});
+
+describe("isAsked", () => {
+    /** A question as an update plan holds it, nothing answering it yet. */
+    function question(definition: Record<string, unknown>): PlannedQuestions["questions"][number] {
+        return { recipe: "workflow/a", definition: { name: "v", required: true, ...definition }, answered: false } as unknown as PlannedQuestions["questions"][number];
+    }
+
+    /** Subscribing and updating ask what no default answers, unless it is optional and of standard priority. */
+    it("should ask a required question with no default, and a high one even when optional", () => {
+        expect(isAsked(question({}))).toBe(true);
+        expect(isAsked(question({ required: false, priority: VariablePriority.High }))).toBe(true);
+        expect(isAsked(question({ default: "x", priority: VariablePriority.High }))).toBe(true);
+    });
+
+    /** A default of standard priority answers it, and an optional question of standard priority is left alone. */
+    it("should not ask a question its default answers, or an optional one of standard priority", () => {
+        expect(isAsked(question({ default: "x" }))).toBe(false);
+        expect(isAsked(question({ required: false }))).toBe(false);
+        expect(isAsked({ ...question({}), answered: true })).toBe(false);
     });
 });

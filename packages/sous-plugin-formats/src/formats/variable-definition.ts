@@ -16,6 +16,7 @@ import {
   forwardCompatibleObject,
   variableNameSchema,
 } from "./common.js";
+import { VariablePriority } from "../types.js";
 
 // --- Variable definitions -----------------------------------------------------------------------
 
@@ -126,6 +127,12 @@ function variableDefinitionShape<Validate extends z.ZodType>(validate: Validate)
      * gitignored and machine-specific. Defaults to 'shared'.
      */
     scope: z.enum(VARIABLE_SCOPES).default("shared"),
+    /**
+     * Whether `sous subscription add` and `sous update` ask the variable even when it has a
+     * default: 'high' asks it (optional or not), 'standard' lets its default answer. Left out, it
+     * means 'standard', and nothing is filled in, so the index records it only when written.
+     */
+    priority: z.enum(VariablePriority).optional(),
     /** Constraints checked against an answer. */
     validate: validate.optional(),
   };

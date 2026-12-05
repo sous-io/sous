@@ -407,6 +407,7 @@ variables:
 | `env` | no | The environment variable an answer binds to; omitted, it is `SOUS_VAR_` plus the upper snake case form of the variable's own name, so `qaScratchDir` binds to `SOUS_VAR_QA_SCRATCH_DIR` |
 | `required`, `secret` | no | Default to `true` and `false`; a secret is always written to the gitignored `.sous/.env.local` |
 | `scope` | no | `shared` (the committed `.sous/.env`) or `local` (the gitignored `.sous/.env.local`); defaults to `shared` |
+| `priority` | no | When `sous subscription add` and `sous update` ask it: `standard` (the default) asks only when no default that fits answers it and it is required; `high` asks even when it has a default, offering it, and even when it is optional. `sous vars ask` ignores it; see [Which questions subscribing and updating ask](repositories-variables.md#which-questions-subscribing-and-updating-ask). Sous 1.4.0 or later reads it |
 | `validate` | no | `pattern`, `minLength`, `maxLength`, `min`, `max`, `enum` |
 
 At publish time: a `type: enum` variable must list its options under `validate.enum`; `minLength` cannot

@@ -7,6 +7,7 @@ import {
   recommendationsOf,
 } from "./recipe-manifest.js";
 import type { DependencyRefChecker } from "./recipe-manifest.js";
+import { VariablePriority } from "../types.js";
 import { isConfigError } from "../../test/errors.js";
 
 /**
@@ -721,6 +722,39 @@ describe("recipe manifest variable definitions", () => {
       SOURCE
     );
     expect(parsed.variables?.[0]?.scope).toBe("local");
+  });
+
+  /**
+   * `priority` says whether subscribing asks a variable that has a default. It
+   * reads 'standard' or 'high' as the enum's values, and nothing is filled in
+   * when it is left out, so a release copies it to the index only when written.
+   *
+   * withVariable({ ..., priority: "high" }).variables[0].priority;  // -> VariablePriority.High
+   * withVariable({ ... }).variables[0].priority;                    // -> undefined
+   */
+  it("should read 'standard' and 'high' as the priority, and leave it out when absent", () => {
+    for (const value of [VariablePriority.Standard, VariablePriority.High]) {
+      const { manifest, warnings } = parseWithWarnings(
+        withVariable({ name: "teamName", type: "string", prompt: "Team?", default: "my-team", priority: value })
+      );
+      expect(manifest.variables?.[0]?.priority).toBe(value);
+      expect(warnings).toEqual([]);
+    }
+
+    const parsed = parseRecipeManifest(withVariable({ name: "teamName", type: "string", prompt: "Team?" }), SOURCE);
+    expect(parsed.variables?.[0]).not.toHaveProperty("priority");
+  });
+
+  /**
+   * Any other priority is refused, naming the field.
+   *
+   * withVariable({ ..., priority: "urgent" });  // -> ConfigError: variables[0].priority: ...
+   */
+  it("should reject a priority other than 'standard' or 'high'", () => {
+    for (const value of ["urgent", "High", true]) {
+      const message = expectRejectMessage(withVariable({ name: "teamName", type: "string", prompt: "Team?", priority: value }));
+      expect(message).toContain("variables[0].priority:");
+    }
   });
 
   /**

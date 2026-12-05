@@ -2266,3 +2266,16 @@ The built-in repositories are now `sous` (which publishes `core` and cannot be s
   .gitattributes and keep the other lines".
   - **Why:** `sous repo init` writes a `.gitattributes` block (`* text=auto eol=lf`), because sous hashes recipe
     files byte for byte and a CRLF checkout would change every hash.
+
+### A variable with a default is not asked at subscribe or update, unless its priority is high (sous-plugin-formats, sous-plugin-recipe-answers, sous-plugin-recipes, sous-plugin-authoring; gh-191)
+
+- **Changed** "should use a required variable's default without a terminal" (`sous-plugin-recipe-answers/src/ask.spec.ts`): the variable is now in `report.defaulted`, and `report.skipped` is empty.
+  - **Before:** the variable was in `report.skipped` with the reason "no answer yet, so its default is used: prompts/skills".
+  - **Why:** every run that uses a default (a subscription, an update, or any run without a terminal) now lists it under "Defaults used", with the command that changes it, instead of as left unanswered.
+- **Changed** "should skip variables answered up front" (same file): the expected report has `defaulted: []`.
+  - **Why:** the report has a `defaulted` list.
+- **Changed** "should not promise questions before subscribing" in `sous-plugin-recipes/src/part-a/intents/outputs.spec.ts` : the line about variables, "that require an answer and have none yet are asked about before anything is written" -> "that have no answer yet are asked about before anything is written, unless the recipe lets their default answer them".
+  - **Why:** subscribing no longer asks a variable whose default answers it.
+- **New** in `sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`: "should describe a question by its default and its priority". In `sous/test/integration/subscription-update.test.ts`: "variables with a default at subscribe and update (gh-191)".
+- **New** in `sous-plugin-authoring`: "should warn which sous reads a variable's priority" (`src/release/release.spec.ts`) and "checkManifestFeatures()" (`src/shared/repository.spec.ts`). The `recommends` warning keeps its text; it now comes from the one list of manifest features and the first sous that reads each.
+- **New** in `sous-plugin-formats`: `priority` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-recipe-answers`: "askForMissing() while subscribing or updating" and the defaults in `askSummary()` (`ask.spec.ts`), the combined priority (`combine.spec.ts`), a definitions file's priority (`definitions.spec.ts`), and "asking for a subscription or an update (gh-191)" (`test/plugin.test.ts`).

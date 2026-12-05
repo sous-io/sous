@@ -80,11 +80,13 @@ How refs are read and matched is written down in "Ref forms" in
   asked: a recipe's recommendations (ADR 0044) and a retired recipe's replacements (ADR 0042).
   Without a terminal and without the switch that answers it, such an offer is neither accepted nor
   declined; the command finishes and its output lists what is pending.
-- **A question has room around it**: two blank lines above the "Question N of M" header, and two
-  blank lines under the input line, so a question never sits on the terminal's last row
-  (`TerminalPrompter`, `packages/sous-plugin-cli/src/terminal-prompter.ts`). The keys a prompt answers to
-  are named by a legend under the input line, in the style `@inquirer/select` uses
-  (`↑↓ navigate • ⏎ select`); never a bracketed hint above it.
+- **A question has room around it**: two blank lines above the "Question N of M" header
+  (`questionEntry`, `packages/sous-plugin-cli/src/terminal/render-entry.ts`) and one above every
+  prompt (`TerminalPrompter.setApart`, `packages/sous-plugin-cli/src/terminal-prompter.ts`).
+- **A prompt reads one line.** `TerminalPrompter` shows the value Enter alone accepts in parentheses
+  after a text question, numbers a list's choices and takes the number (`Pick a number (1):`), and
+  shows `[Y/n]` or `[y/N]` after a yes-or-no question; an answer that does not fit is refused with
+  the reason and the question asked again. There are no arrow-key pickers and no key legends.
 
 ## Results and Output
 

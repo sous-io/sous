@@ -92,6 +92,12 @@ $ sous recipe show omakase/house
       answered    : no, and this recipe requires an answer
 ```
 
+The `answered` fact says what subscribing does with each question nothing answers yet: `no, so its default
+is used: .sous/notes`, `no, so it is asked, offering its default: my-team`, `no, so it is asked, though an
+answer is optional`, `no, and an answer is optional` (not asked), or `no, and this recipe requires an
+answer` (asked). Which questions are asked is described under
+[Which questions subscribing and updating ask](repositories-variables.md#which-questions-subscribing-and-updating-ask).
+
 ?> A recipe released before sous recorded questions in the index is described from its files
 instead, so its questions are listed once it is installed, and named as unknown until then.
 
@@ -113,8 +119,9 @@ recorded in its canonical form, `namespace/recipe`.
 The whole dependency closure resolves before anything is written, and so is everything else that
 could make the subscription fail: a repository you agree to trust along the way is trusted in memory
 only, every recipe the subscription installs is downloaded into this machine's store, and the
-recipes' questions are asked (without a terminal, a required question nothing answers, with no
-`--answer`, no value in scope and no default, is an error). Only then are the trust, the
+recipes' questions are asked (a question a default answers is not asked unless the variable's priority
+is `high`; without a terminal, a required question nothing answers, with no `--answer`, no value in scope
+and no default, is an error). Only then are the trust, the
 subscription, the lockfile and the answers written; an install is whole or not at all, and a failed
 one, a declined question or Ctrl-C leaves the project as it was.
 
@@ -163,9 +170,10 @@ $ sous subscription add workflow/qa-variables
     into this project's agent directories.
   • Any scripts it ships can be run on this machine when an agent uses them. Sous does not
     run them itself, and it cannot vouch for what they do.
-// two more bullets: the variables it publishes that require an answer and have none yet are
-// asked about before anything is written, and the answers are written into this project's env
-// files with the subscription; and its dependencies are pinned in the lockfile
+// two more bullets: the variables it publishes that have no answer yet are asked about before
+// anything is written, unless the recipe lets their default answer them, and the answers are
+// written into this project's env files with the subscription; and its dependencies are pinned
+// in the lockfile
   • If a dependency turns out to live in a repository this project does not trust, sous stops
     and asks about that repository by name before fetching anything from it.
 ? Proceed? (y/N) y
@@ -297,11 +305,11 @@ When a target in your own config writes the same file, your target wins and the 
 
 ## Answer the questions
 
-A recipe publishes variable definitions; you supply answers. Subscribing asks whatever is
-unanswered, reports whatever it inherited from an answer already in scope, and never re-asks
-something that already fits. [Recipe variables](repositories-variables.md#answer-the-questions)
-covers the question screen, the advanced view and the ladder; what follows is what a subscribe
-needs.
+A recipe publishes variable definitions; you supply answers. Subscribing asks what nothing answers
+yet, except a variable whose default answers it (unless its priority is `high`), lists the defaults
+it used, reports whatever it inherited from an answer already in scope, and never re-asks something
+that already fits. [Recipe variables](repositories-variables.md#answer-the-questions) covers which
+questions are asked, the question screen and the ladder; what follows is what a subscribe needs.
 
 ### Answering questions ahead of time
 
@@ -390,7 +398,11 @@ What it will and will not do:
 - It prints the plan and asks once; `--yes` accepts it, and a run with no terminal and no `--yes`
   fails naming the flag. With nothing to update it says so and asks nothing.
 - A repository a newer version needs that the project does not trust goes through the usual trust
-  question, and new questions the newer versions ask are asked the way subscribing asks them.
+  question, and new questions the newer versions ask are asked the way subscribing asks them: a
+  default answers a variable unless its priority is `high`, and the run lists the defaults it used.
+  The plan's list "Questions the new versions ask that nothing answers yet" holds only the questions
+  the update will ask: it leaves out the ones a default answers, and optional ones of standard
+  priority.
 - Every recommendation the project has not answered yet is offered, as subscribing offers it
   ([Recommended recipes](#recommended-recipes)): one a newer version brings, and one an earlier run
   left pending. A declined one is not. The plan lists them, marking the ones a new version brings.
@@ -602,8 +614,8 @@ megabytes) overrides it for one run, and `--dry-run` reports what would go.
 Sous treats a run as non-interactive, and asks nothing at all, when any of these is true:
 
 - `--non-interactive` is passed (every command that works on a project accepts it);
-- the `CI` environment variable is set to anything but an empty value, `0`, `false`, `no` or `off`
-  (case and surrounding spaces are ignored);
+- the `CI` environment variable is set to anything but an empty value, `0` or `false` (case and
+  surrounding spaces are ignored);
 - stdin or stdout is not a terminal, which is what piping or scripting looks like.
 
 Such a run fails rather than guessing, naming both the question and the flag that answers it:
@@ -617,7 +629,9 @@ $ CI=true sous subscription add quality/qa-pattern
       accept the plan above without being asked.
 ```
 
-An unanswered variable fails the same way, naming every environment variable that answers it:
+A default that fits answers a variable in such a run, and an optional variable with no default is left
+unanswered. A required variable with no answer and no default fails the run the same way, naming every
+environment variable that answers it:
 
 ```text
   Error: One variable still needs an answer, and there is no terminal to ask on.

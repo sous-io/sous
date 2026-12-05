@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { indexFileSchema, parseIndexFile, stringifyIndexFile } from "./index-file.js";
 import { isConfigError } from "../../test/errors.js";
+import { VariablePriority } from "../types.js";
 
 /**
  * Unit tests for the repo index (`sous.index.json`), the machine-written file
@@ -188,6 +189,30 @@ describe("parseIndexFile()", () => {
 
     expect(message).toContain("dependencies.workflow/partials.kind");
     expect(message).toContain("must list its options under 'validate.enum'");
+  });
+
+  /**
+   * A recorded definition carries `priority` as its manifest wrote it, and the
+   * index refuses any value but 'standard' or 'high', as the manifest does.
+   *
+   * parseIndexFile(indexWith({ priority: "high" }));    // -> variables[0].priority === "high"
+   * parseIndexFile(indexWith({ priority: "urgent" }));  // -> throws, naming 'priority'
+   */
+  it("should read a recorded priority and refuse one that is not 'standard' or 'high'", () => {
+    const withPriority = (priority: unknown) => {
+      const index = validIndex() as Record<string, any>;
+      index.recipes["workflow/task-files"].versions["1.0.0"].variables = [
+        { name: "board", type: "string", prompt: "Which board?", description: "The board the task files link to.", example: "Sous", default: "Main", priority },
+      ];
+      return index;
+    };
+
+    for (const value of [VariablePriority.Standard, VariablePriority.High]) {
+      const parsed = parseIndexFile(withPriority(value), SOURCE);
+      expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.variables![0]!.priority).toBe(value);
+    }
+
+    expect(expectRejectMessage(withPriority("urgent"))).toContain("priority");
   });
 
   /**

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { VariablePriority, variableDefinitionFormat } from "@sous-io/sous-plugin-formats";
 import { activeRecipe, definition, definitionParser, pinnedRecipe, readJson } from "../test/stand-ins.js";
 import { definitionsFromRecipes, loadDefinitionsFile, namesVariable, placeIssue, pseudoRecipeName, qualifiedKey, recipeKey } from "./definitions.js";
 
@@ -209,6 +210,29 @@ describe("loadDefinitionsFile()", () => {
         expect(recipeKey(defined[0]!.recipe)).toBe("local/team-vars");
         expect(defined[1]!.key).toBe("local/team-vars.apiToken");
         expect(defined[0]!.definition.required).toBe(true);
+    });
+
+    /**
+     * A definitions file is read by the real `formats.variable-definition` parser, which accepts
+     * `priority: standard` or `high` and refuses any other value, naming the field.
+     *
+     * loadDefinitionsFile(file with priority "high")    // -> definition.priority === "high"
+     * loadDefinitionsFile(file with priority "urgent")  // -> throws, naming variables[0].priority
+     */
+    it("should accept 'standard' and 'high' as a priority, and refuse any other", async () => {
+        const good = path.join(dir, "good.json");
+        const bad = path.join(dir, "bad.json");
+        const team = (priority: string) => ({ name: "teamName", type: "string", prompt: "Team?", description: "The team.", example: "platform", default: "my-team", priority });
+
+        writeFileSync(good, JSON.stringify({ variables: [team("high"), { ...team("standard"), name: "teamSize" }] }));
+        writeFileSync(bad, JSON.stringify({ variables: [team("urgent")] }));
+
+        const defined = await loadDefinitionsFile(good, { readFile: readJson, definition: variableDefinitionFormat });
+
+        expect(defined.map((entry) => entry.definition.priority)).toEqual([VariablePriority.High, VariablePriority.Standard]);
+        await expect(loadDefinitionsFile(bad, { readFile: readJson, definition: variableDefinitionFormat })).rejects.toMatchObject({
+            details: expect.arrayContaining([expect.stringMatching(/^- variables\[0\]\.priority: /)]),
+        });
     });
 
     /** It should report a file with no variables, and a definition that does not fit. */

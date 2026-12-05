@@ -510,6 +510,33 @@ describe("runRelease()", () => {
     });
 
     /**
+     * A recipe that gives a variable a `priority` releases, and the run warns once that a sous older
+     * than 1.2.0 cannot read the manifest, and one before 1.4.0 ignores the priority (gh-191).
+     *
+     * variables: [taskDir (no priority), teamName (priority high)]
+     * // -> one warning, naming the sous versions
+     */
+    it("should warn which sous reads a variable's priority", async () => {
+        writeRecipe(
+            "user",
+            "1.0.0",
+            "variables:\n  - name: taskDir\n    type: path\n    prompt: Where?\n    description: Where task files go.\n    example: docs/tasks\n    default: docs/tasks\n" +
+                "  - name: teamName\n    type: string\n    prompt: Team?\n    description: The team.\n    example: platform\n    default: my-team\n    priority: high\n",
+        );
+        listRecipe("user");
+        commitAll(repo, "a recipe with a high priority variable");
+
+        await release({ yes: true });
+
+        const needs = reporter.at("warning").filter((line) => line.includes("'priority'"));
+        expect(needs).toEqual([
+            "'core/user' gives a variable a 'priority', which only sous 1.4.0 or later reads. " +
+                "A subscriber on a sous older than 1.2.0 cannot read this recipe's manifest at all, and one on sous 1.2.0 or later but older than 1.4.0 " +
+                "ignores 'priority' and asks this recipe's variables as that sous always has.",
+        ]);
+    });
+
+    /**
      * A recipe manifest key this sous does not know is dropped by the manifest format, and the
      * release prints the format's warning about it. The real format is used here, since the
      * stand-in parser drops nothing.

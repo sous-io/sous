@@ -154,6 +154,14 @@ The fields in that example, and the ones it leaves out:
 - Every variable MUST provide a conservative default: the answer that does the least harm when the
   project never chose one. For example, a setting for whether the agent may merge pull requests on
   its own defaults to "only when asked", never to "always".
+- `priority` (`standard` when absent, or `high`) decides whether `sous subscription add` and
+  `sous update` ask the variable. A `standard` variable whose default fits is not asked: its default
+  is used, not stored, and listed under "Defaults used". A `high` variable is asked even when it has
+  a default (offering it) and even when it is optional. Mark a variable `high` when the subscriber
+  should confirm its default, for example a placeholder such as `my-team` that every project is
+  expected to replace. Only sous 1.4.0 or later reads `priority`, and `sous repo release` warns
+  about every recipe that uses it. When several recipes define one name, it is `high` if any
+  definition is.
 - `scope: local` stores the answer in the gitignored `.sous/.env.local`; use it for anything that
   belongs to one person or one machine. `scope: shared`, the default, stores it in the committed
   `.sous/.env`.
@@ -164,15 +172,15 @@ The fields in that example, and the ones it leaves out:
   (`reviewNotesDir` becomes `SOUS_VAR_REVIEW_NOTES_DIR`). Two definitions of different names MUST
   NOT claim the same environment variable.
 - `validate` takes `pattern`, `minLength`, `maxLength`, `min`, `max` and `enum`. Within a major
-  version a definition MAY only loosen; tightening is a major bump, because an upgrade re-checks the
-  answers already stored.
+  version a definition MAY only loosen; tightening is a major bump, because an answer a project
+  already stored may stop fitting, and `sous vars ask` then asks it again.
 
 A template may also read a variable another recipe defines. List that recipe under `depends`, so
 the variable is there wherever this recipe is, and MUST NOT redefine it; branch on it in the
 template rather than telling the agent to look the setting up (`about-liquid-templates` shows how).
 
 When two recipes do define one name, the project is asked one question built from the strictest
-combination: secret, `local` or required if any definition is, and only the values every definition
+combination: secret, `local`, required or `high` priority if any definition is, and only the values every definition
 accepts. When no value can satisfy both (different types, no shared `enum` option), each recipe is
 asked separately under its recipe-scoped name.
 

@@ -20,6 +20,7 @@ import {
     type TableColumn,
     type VariableEntry,
 } from "@sous-io/sous-plugin-api";
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import type { IntentFollowUp, LockDiff, PlannedQuestion, PlannedQuestions } from "../types.js";
 import { describeLockDiff } from "../part-b/lock/lockfile-ops.js";
 
@@ -270,15 +271,64 @@ function questionCount(count: number): string {
 }
 
 /**
- * Whether an unanswered question is answered by its default: a required variable with a default
- * takes it when nothing else answers, as a build does.
+ * Whether an unanswered question is answered by its default: a variable with a default and
+ * standard priority takes it when nothing else answers, as subscribing, updating and a build do.
+ * A variable of high priority is asked instead.
  *
  * ```ts
- * usesDefault({ definition: { name: "skillsRoot", required: true, default: "prompts/skills" }, answered: false, ... }); // true
+ * usesDefault({ definition: { name: "skillsRoot", default: "prompts/skills" }, answered: false, ... }); // true
+ * usesDefault({ definition: { name: "teamName", default: "my-team", priority: "high" }, answered: false, ... }); // false
  * ```
  */
-function usesDefault(question: PlannedQuestion): boolean {
-    return !question.answered && question.unanswerable === undefined && question.definition.required !== false && question.definition.default !== undefined;
+export function usesDefault(question: PlannedQuestion): boolean {
+    return !question.answered && question.unanswerable === undefined && question.definition.default !== undefined && !isHighPriority(question);
+}
+
+/**
+ * Whether subscribing or updating asks a question nothing answers yet: it has no default that
+ * answers it, and it is required or of high priority. An optional variable of standard priority
+ * is left unanswered.
+ *
+ * ```ts
+ * isAsked({ definition: { name: "teamName", required: true }, answered: false, ... }); // true
+ * isAsked({ definition: { name: "notes", required: false }, answered: false, ... }); // false
+ * ```
+ */
+export function isAsked(question: PlannedQuestion): boolean {
+    return !question.answered && question.unanswerable === undefined && !usesDefault(question) && (question.definition.required !== false || isHighPriority(question));
+}
+
+/** Whether subscribing and updating ask the question even when it has a default or is optional. */
+function isHighPriority(question: PlannedQuestion): boolean {
+    return question.definition.priority === VariablePriority.High;
+}
+
+/**
+ * What the "answered" fact says of a question nothing answers yet: whether its default is used,
+ * or whether it is asked, and why.
+ *
+ * ```ts
+ * unansweredWords({ definition: { name: "teamName", default: "my-team", priority: "high" }, answered: false, ... });
+ * // -> "no, so it is asked, offering its default: my-team"
+ * ```
+ */
+function unansweredWords(question: PlannedQuestion): string {
+    const variable = question.definition;
+    const shown = variable.secret === true ? "" : `: ${String(variable.default)}`;
+
+    if (usesDefault(question)) {
+        return `no, so its default is used${shown}`;
+    }
+
+    if (isHighPriority(question) && variable.default !== undefined) {
+        return `no, so it is asked, offering its default${shown}`;
+    }
+
+    if (isHighPriority(question) && variable.required === false) {
+        return "no, so it is asked, though an answer is optional";
+    }
+
+    return variable.required === false ? "no, and an answer is optional" : "no, and this recipe requires an answer";
 }
 
 /**
@@ -314,15 +364,7 @@ export function questionFacts(question: PlannedQuestion, answerHint: boolean): V
 
     entries.push({
         label: "answered",
-        value: question.answered
-            ? `yes${question.answeredFrom === undefined ? "" : `, from ${question.answeredFrom}`}`
-            : variable.required === false
-              ? "no, and an answer is optional"
-              : usesDefault(question)
-                ? variable.secret === true
-                  ? "no, so its default is used"
-                  : `no, so its default is used: ${String(variable.default)}`
-                : "no, and this recipe requires an answer",
+        value: question.answered ? `yes${question.answeredFrom === undefined ? "" : `, from ${question.answeredFrom}`}` : unansweredWords(question),
     });
 
     if (answerHint) {

@@ -311,8 +311,9 @@ $ sous subscription add workflow/task-files
 ```
 
 **Answer the questions** the recipe publishes. A question is asked only when a subscribed recipe
-needs a variable and no valid answer is already in scope, and the answers land in this project's
-env files. See [Recipe variables](repositories-variables.md).
+needs a variable, no valid answer is already in scope, and no default answers it (a recipe can mark a
+variable `priority: high` to have its default confirmed), and the answers land in this project's env
+files. See [Recipe variables](repositories-variables.md).
 
 **Build.** Every later build reads the pins, restores anything missing from the store, then
 compiles the recipe's files into your project's agent directories alongside your own templates:
