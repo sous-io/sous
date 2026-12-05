@@ -31,7 +31,7 @@ import { colorizeJson } from "../views/json.js";
 import { formatResolvedReference } from "../views/ref-report.js";
 import type { Paint } from "../views/style.js";
 import { BULLET, wrapText } from "../views/text.js";
-import { BLANK, ERROR_PREFIX, type Layout } from "./layout.js";
+import { BLANK, ERROR_PREFIX, VARIABLE_INDENT, type Layout } from "./layout.js";
 
 /** What the entries written so far tell the next one: whether a step of the current operation is open. */
 export interface RenderState {
@@ -480,11 +480,13 @@ function listLines(layout: Layout, list: ItemList): string[] {
         lines.push(...layout.paragraphLines(list.title));
     }
 
-    for (const item of list.items) {
+    list.items.forEach((item, at) => {
         wrapText(`${BULLET} ${item}`, Math.max(20, layout.wrapWidth - indentBy), { hangingIndent: 2 }).forEach((line, index) => {
             lines.push(`${" ".repeat(indentBy)}${index === 0 ? colors.cyan(BULLET) + line.slice(BULLET.length) : line}`);
         });
-    }
+        // Under the item's text, past its bullet.
+        lines.push(...layout.factLines(list.facts?.[at], indentBy + 2 + VARIABLE_INDENT));
+    });
 
     if (list.footer !== undefined) {
         lines.push(BLANK, ...layout.paragraphLines(list.footer));
