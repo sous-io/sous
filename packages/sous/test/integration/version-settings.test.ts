@@ -30,6 +30,8 @@ function sous(...args: string[]): { status: number | null; output: string } {
     delete env.SOUS_CONFIG;
     delete env.SOUS_DIR;
     delete env.SOUS_CONFD;
+    // A build in CI holds always-pull moves (ADR 0053); these tests build as a developer would, on every machine.
+    delete env.CI;
 
     const result = spawnSync(process.execPath, [binPath, ...args], { cwd: project, encoding: "utf8", env });
 

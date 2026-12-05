@@ -38,6 +38,8 @@ function sous(cwd: string, ...args: string[]): RunResult {
   delete env.SOUS_CONFIG;
   delete env.SOUS_DIR;
   delete env.SOUS_CONFD;
+  // A build in CI holds always-pull moves (ADR 0053); these tests build as a developer would, on every machine.
+  delete env.CI;
   const result = spawnSync(process.execPath, [binPath, ...args], { cwd, encoding: "utf8", env, input: "" });
   // eslint-disable-next-line no-control-regex
   return { status: result.status, output: `${result.stdout}${result.stderr}`.replace(/\u001B\[[0-9;]*m/g, "") };
