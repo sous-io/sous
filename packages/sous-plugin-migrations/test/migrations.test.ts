@@ -132,6 +132,34 @@ describe("migrations.run", () => {
         expect(error.details.join("\n")).toContain('memories.location takes move or keep, not "elsewhere"');
     });
 
+    /**
+     * A yes-or-no question takes every spelling of a boolean through --answer, and the migration
+     * reads `yes` or `no`; a word that is not a boolean is refused, naming the spellings.
+     *
+     * --answer acme.tidy=off  // -> the migration gets { "acme.tidy": "no" }
+     */
+    it("should read any spelling of a boolean for a yes-or-no question", async () => {
+        const tidy = { id: "acme.tidy", message: "Tidy up?", default: "true" };
+        const log: string[] = [];
+        const { submit } = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(log, "1.1.0", { questions: [tidy] })] });
+
+        await submit("migrations.run", { answer: ["acme.tidy=off"] });
+
+        expect(log).toEqual(['1.1.0 {"acme.tidy":"no"}']);
+
+        const byDefault: string[] = [];
+        const defaults = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording(byDefault, "1.1.0", { questions: [tidy] })] });
+
+        await defaults.submit("migrations.run", { yes: true });
+
+        expect(byDefault).toEqual(['1.1.0 {"acme.tidy":"yes"}']);
+
+        const again = await engineWith({ lock: { lockfile: emptyLock("1.0.0") }, migrations: [recording([], "1.1.0", { questions: [tidy] })] });
+        const error = (await again.submit("migrations.run", { answer: ["acme.tidy=maybe"] }).catch((caught: unknown) => caught)) as { details: string[] };
+
+        expect(error.details.join("\n")).toContain('acme.tidy takes yes or no, written as one of true/false, t/f, yes/no, y/n, on/off, 1/0, enable/disable, enabled/disabled; "maybe" is not one of them');
+    });
+
     /** A question the config already answers is not asked, even with no terminal. */
     it("should not ask a question the config already answers", async () => {
         const log: string[] = [];

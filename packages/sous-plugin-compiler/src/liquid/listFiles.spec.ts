@@ -45,6 +45,19 @@ describe("registerListFilesTag()", () => {
     expect(result).toBe("- a.mjs\n- b.mjs\n- sub/c.mjs");
   });
 
+  it("should read any spelling of a boolean for relative", async () => {
+    for (const on of ["yes", "on", "1", "true"]) {
+      const result = await engine.parseAndRender(`{% listFiles root="${rootLiteral}" include="**/*.mjs" relative="${on}" %}`);
+      expect(result).toBe("- a.mjs\n- b.mjs\n- sub/c.mjs");
+    }
+
+    const unquoted = await engine.parseAndRender(`{% listFiles root="${rootLiteral}" include="**/*.mjs" relative=true %}`);
+    expect(unquoted).toBe("- a.mjs\n- b.mjs\n- sub/c.mjs");
+
+    const off = await engine.parseAndRender(`{% listFiles root="${rootLiteral}" include="**/*.mjs" relative="no" %}`);
+    expect(off).toBe("- a.mjs\n- b.mjs\n- c.mjs");
+  });
+
   it("should apply exclude globs", async () => {
     const tpl = `{% listFiles root="${rootLiteral}" include="**/*.mjs" exclude="sub/**" %}`;
     const result = await engine.parseAndRender(tpl);
