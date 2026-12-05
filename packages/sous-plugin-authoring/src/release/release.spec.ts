@@ -537,6 +537,33 @@ describe("runRelease()", () => {
     });
 
     /**
+     * A recipe that gives a variable `allowEmpty` releases, and the run warns once that a sous older
+     * than 1.2.0 cannot read the manifest, and one before 1.5.0 ignores it (gh-320).
+     *
+     * variables: [taskDir (no allowEmpty), teamName (allowEmpty: true)]
+     * // -> one warning, naming the sous versions
+     */
+    it("should warn which sous reads a variable's allowEmpty", async () => {
+        writeRecipe(
+            "user",
+            "1.0.0",
+            "variables:\n  - name: taskDir\n    type: path\n    prompt: Where?\n    description: Where task files go.\n    example: docs/tasks\n    default: docs/tasks\n" +
+                "  - name: teamName\n    type: string\n    prompt: Team?\n    description: The team.\n    example: platform\n    required: false\n    allowEmpty: true\n",
+        );
+        listRecipe("user");
+        commitAll(repo, "a recipe with a variable that allows an empty answer");
+
+        await release({ yes: true });
+
+        const needs = reporter.at("warning").filter((line) => line.includes("'allowEmpty'"));
+        expect(needs).toEqual([
+            "'core/user' gives a variable 'allowEmpty', which only sous 1.5.0 or later reads. " +
+                "A subscriber on a sous older than 1.2.0 cannot read this recipe's manifest at all, and one on sous 1.2.0 or later but older than 1.5.0 " +
+                "ignores 'allowEmpty' and accepts an empty answer for an optional variable, and never for a required one, as that sous always has.",
+        ]);
+    });
+
+    /**
      * A recipe manifest key this sous does not know is dropped by the manifest format, and the
      * release prints the format's warning about it. The real format is used here, since the
      * stand-in parser drops nothing.

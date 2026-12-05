@@ -167,6 +167,11 @@ export interface VariableDefinition extends Extensions {
     scope: VariableScope;
     /** Absent means `VariablePriority.Standard`; a release copies it to the index only when written. */
     priority?: VariablePriority;
+    /**
+     * Whether an empty answer (`NAME=` or `NAME=""`) is valid. Only `true` allows it; absent means
+     * `false`. A release copies it to the index only when written.
+     */
+    allowEmpty?: boolean;
     validate?: VariableValidation;
 }
 

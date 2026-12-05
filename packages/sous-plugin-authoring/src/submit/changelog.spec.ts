@@ -223,6 +223,26 @@ describe("isTightened()", () => {
       expect(isTightened(parsedVariable("v", before), parsedVariable("v", after))).toBe(expected);
     }
   });
+
+  /**
+   * Taking `allowEmpty: true` away rejects the empty answer it used to accept, so
+   * it tightens; giving it does not.
+   *
+   * isTightened(before({ allowEmpty: true }), after({}));  // -> true
+   * isTightened(before({}), after({ allowEmpty: true }));  // -> false
+   */
+  it("should count taking allowEmpty away as tightening, and giving it as not", () => {
+    const pairs: Array<[Record<string, unknown>, Record<string, unknown>, boolean]> = [
+      [{ required: false, allowEmpty: true }, { required: false }, true],
+      [{ required: false, allowEmpty: true }, { required: false, allowEmpty: false }, true],
+      [{ required: false }, { required: false, allowEmpty: true }, false],
+      [{ required: false, allowEmpty: true }, { required: false, allowEmpty: true }, false],
+    ];
+
+    for (const [before, after, expected] of pairs) {
+      expect(isTightened(parsedVariable("v", before), parsedVariable("v", after))).toBe(expected);
+    }
+  });
 });
 
 describe("changelogOutputs()", () => {

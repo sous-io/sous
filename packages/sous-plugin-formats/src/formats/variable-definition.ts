@@ -133,6 +133,11 @@ function variableDefinitionShape<Validate extends z.ZodType>(validate: Validate)
      * means 'standard', and nothing is filled in, so the index records it only when written.
      */
     priority: z.enum(VariablePriority).optional(),
+    /**
+     * Whether an empty answer (`NAME=` or `NAME=""`) is valid. Only `true` allows it; left out, it
+     * means `false`, and nothing is filled in, so the index records it only when written.
+     */
+    allowEmpty: z.boolean().optional(),
     /** Constraints checked against an answer. */
     validate: validate.optional(),
   };
