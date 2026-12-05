@@ -99,8 +99,9 @@ YOU MUST load `about-sous-repos` when working inside a recipe repository (one wi
 
 ## Sous's Shared Recipes
 
-The `about-sous`, `about-sous-configuration`, `about-agent-skills` and
-`about-liquid-templates` skills you are reading come from the `core/sous-skills` recipe, which
+The `about-sous`, `about-sous-configuration`, `about-sous-recipes`, `about-sous-repos`,
+`about-agent-skills` and `about-liquid-templates` skills, the `create-skill` command and the
+always-loaded memory that says the project uses sous all come from the `core/sous-skills` recipe, which
 the sous repository (https://github.com/sous-io/sous) publishes itself, as the built-in
 repository `sous`. Every project trusts it and subscribes to `core`; it cannot be switched off,
 and `subscriptions: { core: { enabled: false } }` is the only way to drop `core`. A copy of the
