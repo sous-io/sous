@@ -64,6 +64,8 @@ The fields in that example:
   `projectRoot`, which sous sets itself (to the directory holding `.sous/`); setting it is an error. A recipe that only bundles others
   may leave `contents` out.
 - `plugin` and `requires` are described in "Shipping Sous Plugins" below.
+- `edits` declares editor edits the recipe makes to a subscriber's files (for example adding to
+  `permissions.deny` in `.claude/settings.json`); see `docs/markdown/editing-files.md`.
 - `depends`, `subscribes`, `recommends` and `variables` are described below; `submissions` is in
   `about-sous-repos`.
 
@@ -103,6 +105,11 @@ Every change to a published recipe raises its version, in the same change. Versi
 - **minor** for new files or a new optional variable;
 - **major** for anything that breaks an existing subscriber: removing or renaming a file, renaming or
   removing a variable, or tightening a variable's validation.
+
+NEVER raise a recipe's major version without asking the user first, even when the rules above call
+for it. Ruling by the user (2026-12-05): "never increment a major without asking me first". Ask
+before the change is proposed: the user may prefer a change that avoids the break (keeping the old
+name beside the new one, for example) over a major release.
 
 The version rises once per release. When several changes to one recipe travel together, it rises
 once, by the largest step any of them needs. A version already raised past the recipe's last tag
