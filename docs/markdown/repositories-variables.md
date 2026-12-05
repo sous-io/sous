@@ -64,8 +64,40 @@ name in its templates, does not define it, so it adds nothing to the combination
 
 ## Answer the questions
 
-Subscribing asks whatever is unanswered, so in normal use you rarely run `sous vars ask` yourself; reach for
-it after editing an env file by hand, after an upgrade tightened a constraint, or to re-answer with `--all`.
+Subscribing and updating ask what a recipe needs, so in normal use you rarely run `sous vars ask` yourself;
+reach for it to choose your own value for a variable a default answered, after editing an env file by hand,
+after an upgrade tightened a constraint, or to re-answer with `--all`.
+
+### Which questions subscribing and updating ask
+
+`sous subscription add` and `sous update` ask a variable only when nothing answers it yet and its
+definition's `priority` says to:
+
+| The variable | `priority: standard` (or none) | `priority: high` |
+|--------------|--------------------------------|------------------|
+| Has a default that fits | Not asked; the default is used | Asked, offering the default |
+| Has no default, and is required | Asked | Asked |
+| Has no default, and is optional (`required: false`) | Not asked; left unanswered | Asked; an empty answer is accepted |
+
+A default used this way is not stored as an answer: the build reads the definition's default, so a later
+version of the recipe may change it. The run lists every default it used, and how to choose your own value:
+
+```text
+▶ Defaults used:
+    taskDir  : docs/tasks
+    reviewDir: docs/reviews
+  A default is not stored as an answer, so a later version of its recipe may change it. To choose your own value, run 'sous vars ask <name>'.
+```
+
+Under `--json`, and through MCP, the same list is `defaulted: [{ variable, value }]`. When several recipes
+define one name, the variable is `high` when any of their definitions says so.
+
+`sous vars ask` itself ignores `priority`: run with no name it asks every required variable nothing answers,
+offering its default, and every variable whose answer no longer fits; with a name or `--all` it asks every
+variable it covers. Without a terminal,
+see [Answer without a terminal](#answer-without-a-terminal).
+
+### What a question looks like
 
 Every trust decision is settled first: a subscribe resolves the dependency closure and runs the trust
 ceremony for each new repository before the first question prints. Questions then run one recipe at a time,
@@ -77,82 +109,55 @@ workflow/task-files needs 4 answers, and workflow/sub-agent-delegation, which it
 workflow/task-files needs 4 answers before it can be used.
 ```
 
-Each question prints its header, the publisher's description wrapped to your terminal, and four labeled facts:
+Each question prints its header, the publisher's description wrapped to your terminal, and the facts about
+the answer: the example, the recipe that asks it, the file the answer is stored in and the environment
+variable it is stored as. The prompt shows the value Enter alone accepts in parentheses: the definition's
+default, or the value already in scope.
 
 ```text
-Question 1 of 4: taskFileRoot
+  Question 1 of 4: taskFileRoot
 
-This recipe mandates the creation of task files that are stored locally and, in
-general, should not be committed. The default stores them in the project's .sous
-directory; any local path works, relative to the project root or absolute.
+  This recipe mandates the creation of task files that are stored locally and, in
+  general, should not be committed. The default stores them in the project's .sous
+  directory; any local path works, relative to the project root or absolute.
 
-    default     : .sous/tasks
-    example     : ~/my-task-files
-    stored-as   : SOUS_VAR_TASK_FILE_ROOT
-    storage-path: /home/you/project/.sous/.env
+    Example  : ~/my-task-files
+    Recipe   : workflow/task-files
+    Stored in: /home/you/project/.sous/.env
+    Stored as: SOUS_VAR_TASK_FILE_ROOT
 
-? Where should task files be stored? (.sous/tasks):
-⏎ accept default • ⇥ advanced
+Where should task files be stored? (.sous/tasks)
 ```
 
-The legend under the input line names the keys that do anything: Enter accepts what is typed, or the default
-when there is one; a list question names the arrow keys instead, and a yes-or-no question the two letters.
+An `enum` question lists its options by number and takes the number of the one you pick; a `boolean`
+question takes yes or no, with the default capitalized in `[Y/n]` or `[y/N]`. An answer that does not fit
+the definition is refused with the reason, and the question is asked again.
 
-### Tab opens the advanced view
-
-Tab works at every kind of question. The advanced view repeats the header and description, prints every fact
-about the variable through the renderer `sous vars show` uses, and offers a menu:
+An answer goes to the file its definition's `scope` names: `.sous/.env`, or `.sous/.env.local` for a
+machine-specific variable or a secret. `--save-locally` and `--save-shared` send every answer of a run to
+one file instead. Sending a secret, or a variable the publisher declared machine-specific, to the committed
+file is allowed; sous says what that means and asks you to confirm, which is informed consent rather than a
+locked door:
 
 ```text
-[Advanced Variable Settings]
+workflow/task-files declared this variable a secret, and .sous/.env is committed to git. An answer
+stored there enters your project's git history, is pushed with every clone, and is visible to everyone
+who can read the repository.
 
-Question 1 of 4: taskFileRoot
-
-    default     : .sous/tasks
-    example     : ~/my-task-files
-    required-by : workflow/task-files https://example.com/owner/recipes/workflow/task-files
-    defined-by  : workflow/task-files https://example.com/owner/recipes/workflow/task-files
-    storage-path: /home/you/project/.sous/.env
-    stored-as   : SOUS_VAR_TASK_FILE_ROOT
-    constraints : • must be a value of the type path (type: path)
-
-? What would you like to do?
-  Return to value entry
-  Change the storage file
-  Change the stored variable name
+Store this answer in .sous/.env anyway? [y/N]
 ```
 
-`required-by` names the recipe whose closure pulled this variable in, and spells out the chain when it
-arrived through a dependency; `defined-by` names the recipe that declares it. Both carry the location beside
-the recipe key, in muted grey: a repository URL, or a filesystem path for a repository on this machine.
-
-**Changing the stored variable name** offers every rung the ladder looks up, sous's choice preselected, plus
-a name you type; one the ladder never looks at is bound with a [mapping record](#when-names-collide-mapping-records).
-
-**Changing the storage file** offers the committed `.sous/.env` and the gitignored `.sous/.env.local`.
-Pointing a secret, or a variable the publisher declared machine-specific, at the committed file is allowed;
-sous says what that means and asks you to confirm, which is informed consent rather than a locked door:
-
-```text
-workflow/task-files declared this variable a secret, and .env is committed to git. An answer stored
-there enters your project's git history, is pushed with every clone, and is visible to everyone who
-can read the repository.
-
-? Store this answer in .env anyway? (y/N)
-```
-
-Once anything has changed, the first menu item becomes "Save changes and return to value entry" and a
-"Discard changes and return to value entry" item joins it; returning prints the question again with the
-updated facts. When an answer is entered, two lines say what was stored and where; a secret is never printed:
+When an answer is entered, two lines say what was stored and where; a secret is never printed:
 
 ```text
     Answer  : SOUS_VAR_TASK_FILE_ROOT=.sous/tasks
     Saved to: /home/you/project/.sous/.env
 ```
 
-Every run ends with a three-part report: `Answers already in scope:`, `Answers stored:`, `Left unanswered:`.
-A name several recipes share is reported once, naming the recipes. When optional variables are left
-unanswered, the report ends with how to answer them: `sous vars ask <name>`, or `sous vars ask --all`.
+Every run ends with a report in up to four parts: `Answers already in scope:`, `Answers stored:`,
+`Left unanswered:` and `Defaults used:`. A name several recipes share is reported once, naming the recipes.
+When optional variables are left unanswered, the report ends with how to answer them: `sous vars ask <name>`,
+or `sous vars ask --all`.
 
 ## Where answers are stored
 
@@ -253,8 +258,8 @@ source `its default; no answer is stored`, because a build uses the default. `(u
 no answer and no default.
 
 `sous vars show <name>` prints one variable in full: the question, the publisher's description and example,
-the recipe and version that published it, the value in scope and whether it fits, the labeled facts the
-advanced view draws, and the ladder table above. `Stored in` names the file the value in scope came from (or
+the recipe and version that published it, the value in scope and whether it fits, its default, the recipes
+that require and define it, the name it is stored as and its constraints, and the ladder table above. `Stored in` names the file the value in scope came from (or
 the shell environment), and `Saved to` names the file a new answer goes to; the two differ when, say, a
 machine-specific answer was put in `.sous/.env` by hand. A default in use shows as `Value: PROJ- (default)`.
 The name may be bare, the full `namespace/recipe.name`, or an environment variable name that answers it,
@@ -276,7 +281,7 @@ lists them and asks which one, and `--accept-first` takes the first.
 | `sous vars ask --save-locally` | Stores every answer of the run in `.sous/.env.local` (gitignored, this machine only) |
 | `sous vars ask --save-shared` | Stores every answer of the run in `.sous/.env` (committed); a secret or machine-specific variable sent there needs a yes (`--yes`). It cannot be used with `--save-locally` |
 | `sous vars ask --answer <name>=<value>` | Answers one question ahead of time; repeat it for each answer |
-| `sous vars ask --answers-file <path>` | Reads answers from a YAML or JSON file of `name: value` pairs |
+| `sous vars ask --answers-file <path>` | Reads answers from a YAML, JSON, JSONC or `.env` file of `name: value` pairs |
 | `sous vars ask --dry-run` | Reports what would be asked and written, without writing anything; with no terminal, it lists the questions it would ask instead of failing |
 | `sous vars ask --non-interactive` | Never asks; fails instead, naming the environment variable or flag that would answer each question |
 
@@ -311,7 +316,7 @@ the long way: `sous vars show ask`.
 ### Answering ahead of the questions
 
 `--answer <name>=<value>` answers a question before it is asked and repeats as often as needed, and
-`--answers-file <path>` reads the same pairs from YAML or JSON; an `--answer` wins over the same name in the
+`--answers-file <path>` reads the same pairs from a YAML, JSON, JSONC or `.env` file; an `--answer` wins over the same name in the
 file. Pair either with `--dry-run` first, as in
 `sous vars ask --var qaScratchDir --answer qaScratchDir=/var/tmp/qa-review --dry-run`. Both work the same way
 on `sous subscription add`; see [Answer the questions](repositories-consuming.md#answer-the-questions).
@@ -331,8 +336,16 @@ one is written where that answer lives, and a value the shell supplies is never 
 ## Answer without a terminal
 
 Sous never hangs waiting on a prompt it cannot show; what counts as "no terminal" is listed under
-[Run sous in CI, or from an agent](repositories-consuming.md#run-sous-in-ci-or-from-an-agent). Such a run
-fails on the unanswered required variables, naming every environment variable that would satisfy each one:
+[Run sous in CI, or from an agent](repositories-consuming.md#run-sous-in-ci-or-from-an-agent). In such a run,
+an unanswered variable is settled without a question:
+
+- one with a default that fits takes that default, whatever its `priority`, as a build does, and the run
+  lists it under `Defaults used:`;
+- an optional one with no default is left unanswered;
+- a required one with no default fails the run.
+
+A variable named on the command line, or covered by `--all`, needs an answer of its own, so its default does
+not answer it. The failure names every environment variable that would satisfy each variable:
 
 ```text
   Error: 1 variable still needs an answer, and there is no terminal to ask on.

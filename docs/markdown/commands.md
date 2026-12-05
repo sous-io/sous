@@ -33,13 +33,12 @@ finds by walking up from the working directory.
   command takes it.
 - `--non-interactive` never asks anything. A run that would have asked fails instead, naming the question and
   the flag that would have answered it.
-- `--dry-run` prints what the command would do, and writes, downloads and asks nothing.
+- `--dry-run` prints what the command would do, and writes and downloads nothing. It asks nothing either,
+  except `sous vars ask --dry-run`, which asks its questions in a terminal to show what each answer would
+  write.
 
 Sous asks a question only when it can. Piping output, redirecting it to a file and running in CI therefore do
 what `--non-interactive` does; see [When sous cannot ask](repositories-consuming.md#when-sous-cannot-ask).
-
-!> `sous clear` is the exception: without `-f` it asks even under `--non-interactive` or in CI, so pass `-f`
-whenever you script it.
 
 ?> `sous repo init --force` used to overwrite a repository that already existed. It is now the same flag as
 `--yes`, as on every other command, and `sous repo init` never replaces a file unless `--overwrite` is given.
@@ -685,7 +684,9 @@ merge job. A recipe the repository no longer lists keeps its published versions,
 replacements `sous.repo.yaml` names (see
 [Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)). It warns about every recipe that
 uses `recommends`, which needs sous 1.2.0 or later in every subscribing project (see
-[Recommend other recipes](repositories-authoring.md#recommend-other-recipes)).
+[Recommend other recipes](repositories-authoring.md#recommend-other-recipes)), and about every recipe that gives
+a variable a `priority`, which only sous 1.4.0 or later reads (see
+[Declare the variables a recipe needs](repositories-authoring.md#declare-the-variables-a-recipe-needs)).
 
 `--create-manifest` creates `sous.repo.yaml` at the project root, listing the project's recipe paths, when there
 is none, without asking. `--publish-dependencies` also publishes the project's own recipes that a published
@@ -717,7 +718,8 @@ Manages which recipes the project subscribes to. `REF` is `namespace` or `namesp
   recipe's questions ahead of time with `--answer <name>=<value>` or `--answers-file <path>`, and let it install
   the sous plugins it requires with `--install-plugins`. It checks everything before it writes anything: a
   repository it has to trust is trusted in memory only, every recipe it installs is downloaded, and the recipes'
-  questions are asked (without a terminal, a required question nothing answers fails it). Only then are the
+  questions are asked (a question a default answers is not asked unless the variable's priority is `high`;
+  without a terminal, a required question nothing answers fails it). Only then are the
   trust, the subscription, the lockfile and the answers written, so a failed subscription, a declined question
   or Ctrl-C leaves the project as it was. Without `@<range>` the subscription accepts any version,
   so an update may move it to a new major version; the plan shown before the question, and the result, name

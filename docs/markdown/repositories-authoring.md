@@ -287,14 +287,20 @@ variables:
   `GITLAB_TOKEN`, `NPM_TOKEN`, or anything starting `AWS_` or `SOUS_`, except the `SOUS_VAR_` names sous
   derives itself). Two definitions of the same name share one variable; two of **different** names
   claiming the same one is an error.
+- **`priority: high`** asks the variable at `sous subscription add` and `sous update` even though it has a
+  default, offering that default, and even when it is optional. Without it (`standard`), a default that fits
+  answers the variable and nothing is asked. Mark a variable `high` when the subscriber should confirm its
+  default, for example a placeholder such as `my-team` that every project is expected to replace. Only
+  sous 1.4.0 or later reads it: `sous repo release` warns about each recipe that uses it, because sous 1.2.0
+  or later but older than 1.4.0 ignores it, and a sous older than 1.2.0 cannot read the manifest at all.
 - **`secret: true`** hides the value everywhere sous prints it, and **`scope`** picks the file the answer is
   written to: `shared` for the committed `.sous/.env`, `local` for the gitignored `.sous/.env.local`. A secret
   is always stored locally, so a secret declared `shared` is rejected.
 - **`validate`** carries `pattern`, `minLength`, `maxLength`, `min`, `max` and `enum`. A published `pattern` runs on
   a worker under a time budget, so one that backtracks forever fails validation rather than hanging the person
   answering, and the message names your pattern. Within a major version a schema may only LOOSEN: tightening a
-  constraint is a major bump, and an upgrade re-validates stored answers, re-prompting only where an old one no
-  longer fits.
+  constraint is a major bump, because an answer a project already stored may stop fitting, and `sous vars ask`
+  then asks it again.
 - **Reading another recipe's variable** needs no definition: list that recipe under `depends` and use the name in
   your templates. Redefining it makes a second definition, which sous combines with the first; see
   [Two recipes, one name](repositories-variables.md#two-recipes-one-name).
