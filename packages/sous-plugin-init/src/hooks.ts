@@ -1,166 +1,133 @@
 /**
- * The text `sous init hooks` writes: the block it adds to a git hook file, and the package script
- * that runs `sous build` after an install. Pure functions over strings, so the plan and the dry run
- * are exactly what a real run writes.
+ * The text of the files `sous init hooks` writes once into a project, beside the worktree script
+ * (`worktree-script.ts`): the git hooks, the package script that runs after an install, and the
+ * `conf.d` layer that declares the edits to Claude Code's project settings. Pure functions over
+ * strings, so the plan and the dry run are exactly what a real run writes.
  *
- * A git worktree starts without Sous's output, which is git-ignored. Git runs `post-checkout`
- * whenever a worktree is created or a branch is checked out, whoever ran git, so the hook is what
- * gets the output there:
+ * Every caller runs the one script, which decides what is needed:
  *
  * ```text
- * git worktree add / git checkout <branch>
- *   -> .husky/post-checkout runs `pnpm install`
- *      -> pnpm runs the "prepare" script
- *         -> sous build
+ * git worktree add / checkout / pull / rebase -> .githooks/<hook>     -> node scripts/init-new-worktree.mjs <hook> ...
+ * pnpm install (a fresh clone)                -> the "prepare" script -> node scripts/init-new-worktree.mjs after-install
+ * a Claude Code session starts                -> SessionStart hook    -> node .../init-new-worktree.mjs session-start
  * ```
- *
- * Without a `package.json` the hook in the repository's own hooks folder runs `sous build`
- * directly. Either way the hook prints a failure and exits 0, so git carries on.
  */
 
 import type { GitHookName } from "./types.js";
 
-/** Husky's folder at the project root. */
-export const HUSKY_DIR = ".husky";
+/** The tracked folder the hooks go in, unless the project already points git at a folder of its own. */
+export const HOOKS_FOLDER = ".githooks";
 
-/** The Husky range added to `devDependencies`. */
-export const HUSKY_RANGE = "^9.1.7";
+/** The script every hook runs, relative to the project root. */
+export const WORKTREE_SCRIPT = "scripts/init-new-worktree.mjs";
 
-/** The hooks installed by default: the one git runs after a checkout and a new worktree. */
-export const DEFAULT_HOOKS: readonly GitHookName[] = ["post-checkout"];
+/** The `conf.d` layer that declares the edits to Claude Code's project settings, relative to `.sous/`. */
+export const SETTINGS_LAYER = "conf.d/300-worktree-setup.jsonc";
 
-/** The hooks installed on request: after a pull that merges, and after a rebase. */
+/** Where agents create worktrees of their own; Claude Code may read and edit there. */
+export const WORKTREES_DIRECTORY = "~/worktrees";
+
+/** The hooks installed by default: after a checkout (a new worktree, a clone), a merge (a pull) and a rebase. */
+export const DEFAULT_HOOKS: readonly GitHookName[] = ["post-checkout", "post-merge", "post-rewrite"];
+
+/** The hooks `--no-pull-hooks` leaves out. */
 export const PULL_HOOKS: readonly GitHookName[] = ["post-merge", "post-rewrite"];
 
-/** The name inside the markers of Sous's block in a hook file. */
-const BLOCK_NAME = "init hooks";
-
-/** The opening marker of Sous's block in a hook file. */
-export const HOOK_BLOCK_START = `# >>> sous managed: ${BLOCK_NAME} (do not edit between these markers)`;
-
-/** The closing marker of Sous's block in a hook file. */
-export const HOOK_BLOCK_END = `# <<< sous managed: ${BLOCK_NAME}`;
-
-/**
- * When each hook acts, as a shell test of the arguments git passes it, and what to call the event.
- * `post-checkout` acts on a branch checkout (its third argument is 1), which includes a new
- * worktree and a clone, and not on a checkout of single files. `post-rewrite` acts after a rebase,
- * not after an amend, which leaves the files as they were.
- */
-const EVENTS: Readonly<Record<GitHookName, { readonly test?: string; readonly event: string }>> = {
-    "post-checkout": { test: '[ "$3" = "1" ]', event: "a checkout" },
-    "post-merge": { event: "a merge" },
-    "post-rewrite": { test: '[ "$1" = "rebase" ]', event: "a rebase" },
+/** What git does before it runs each hook, in the hook's comment. */
+const EVENTS: Readonly<Record<GitHookName, string>> = {
+    "post-checkout": "a checkout (a branch checkout, a new worktree, a clone's first checkout)",
+    "post-merge": "a merge (which includes a pull)",
+    "post-rewrite": "a rebase or an amend",
 };
 
-/** What a hook runs, and how it was set up. */
-export interface HookCommand {
-    /** The command line: `pnpm install`, or `sous build`. */
-    readonly command: string;
-    /** `husky` when the install runs `sous build` through a package script; `git` when the hook runs it itself. */
-    readonly via: "husky" | "git";
-    /** The package script the install runs, with Husky. */
-    readonly script?: "prepare" | "postinstall";
-}
-
 /**
- * Sous's block for one hook, markers included, ending in a newline. With Husky it runs the
- * install; without, it runs `sous build`, and does nothing when there is no `sous` command.
- *
- * ```sh
- * # >>> sous managed: init hooks (do not edit between these markers)
- * # After a checkout, install the dependencies; the "prepare" script then runs `sous build`, so the
- * # files Sous writes match this checkout. A failure is printed, and git carries on.
- * if [ "$3" = "1" ]; then
- *   pnpm install || echo "sous: 'pnpm install' failed after a checkout; git carried on." >&2
- * fi
- * # <<< sous managed: init hooks
- * ```
+ * One hook file: find Node, then run the script with the hook's name and git's arguments. It never
+ * stops git: when Node or the script is missing, it says so (or nothing) and exits 0. POSIX sh, which
+ * Git for Windows runs with the shell it bundles.
  */
-export function hookBlock(hook: GitHookName, run: HookCommand): string {
-    const { test, event } = EVENTS[hook];
-    const explanation =
-        run.via === "husky"
-            ? [`# After ${event}, install the dependencies; the "${run.script ?? "prepare"}" script then runs \`sous build\`, so the`, "# files Sous writes match this checkout. A failure is printed, and git carries on."]
-            : [`# After ${event}, run \`sous build\`, so the files Sous writes match this checkout. Nothing`, "# happens without a `sous` command. A failure is printed, and git carries on."];
-    const tests = [...(test === undefined ? [] : [test]), ...(run.via === "git" ? ["command -v sous >/dev/null 2>&1"] : [])];
-    const line = `${run.command} || echo "sous: '${run.command}' failed after ${event}; git carried on." >&2`;
-    const body = tests.length === 0 ? [line] : [`if ${tests.join(" && ")}; then`, `  ${line}`, "fi"];
+export function hookFile(hook: GitHookName): string {
+    return `#!/bin/sh
+# Git runs this after ${EVENTS[hook]}. It runs ${WORKTREE_SCRIPT}, which installs the
+# dependencies and builds the agent files when they need it. \`sous init hooks\` wrote this file once;
+# it belongs to the project now. It never stops git: when something fails, it says so and exits 0.
 
-    return [HOOK_BLOCK_START, ...explanation, ...body, HOOK_BLOCK_END, ""].join("\n");
+[ -f ${WORKTREE_SCRIPT} ] || exit 0
+
+# Find Node: on the PATH (Volta, asdf and mise put their shims there), else through nvm.
+if ! command -v node >/dev/null 2>&1 && [ -s "\${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
+  . "\${NVM_DIR:-$HOME/.nvm}/nvm.sh" >/dev/null 2>&1
+fi
+
+if command -v node >/dev/null 2>&1; then
+  node ${WORKTREE_SCRIPT} ${hook} "$@" || true
+else
+  echo "Node was not found, so this checkout was not set up. Run 'node ${WORKTREE_SCRIPT}' once Node is on the PATH." >&2
+fi
+
+exit 0
+`;
 }
 
-/**
- * A hook file's text with Sous's block in it: the block replaced where the markers already are,
- * added after the existing lines otherwise, or a new file. A new file in git's own hooks folder
- * starts with `#!/bin/sh`; a Husky hook needs no first line.
- *
- * @throws Error when the opening marker has no closing one, so the end of the block is unknown.
- */
-export function applyHookBlock(existing: string | undefined, block: string, via: "husky" | "git"): string {
-    if (existing === undefined || existing.trim() === "") {
-        return via === "git" ? `#!/bin/sh\n${block}` : block;
-    }
-
-    const lines = existing.split("\n");
-    const start = lines.findIndex((line) => line.trim() === HOOK_BLOCK_START);
-
-    if (start === -1) {
-        const prefix = existing.endsWith("\n") ? existing : `${existing}\n`;
-
-        return `${prefix}\n${block}`;
-    }
-
-    const end = lines.findIndex((line, index) => index > start && line.trim() === HOOK_BLOCK_END);
-
-    if (end === -1) {
-        throw new Error(`Sous's block opens with '${HOOK_BLOCK_START}' but the line '${HOOK_BLOCK_END}' is missing, so sous cannot tell where it ends.`);
-    }
-
-    const before = lines.slice(0, start).map((line) => `${line}\n`).join("");
-
-    return `${before}${block}${lines.slice(end + 1).join("\n")}`;
-}
+/** The line every package script gains: set the checkout up after an install. */
+export const AFTER_INSTALL_COMMAND = `node ${WORKTREE_SCRIPT} after-install`;
 
 /**
- * The package script that runs `sous build` after an install, with Husky's own command in front
- * when the script lacks it. `|| exit 0` is the guard: a missing `sous` (an install that leaves out
- * dev dependencies) or a failed build prints its error and does not fail the install. The syntax
- * (`&&`, `||`, parentheses, `exit`) works in sh, in Windows' cmd.exe and in Yarn's own shell. An
- * existing script keeps what it has, and Sous's part runs after it. Returns `undefined` when the
- * script already runs both.
+ * The package script that runs after an install, with the script's call added after what it
+ * already runs. The script exits 0 whatever happens, so it never fails the install. Returns
+ * `undefined` when the script already calls it, or already runs `sous build` (a project set up by
+ * an older sous, through Husky).
  *
  * ```ts
- * composeScript(undefined);   // "husky && sous build || exit 0"
- * composeScript("husky");     // "husky && (sous build || exit 0)"
- * composeScript("tsc -b");    // "tsc -b && (husky && sous build || exit 0)"
+ * composeAfterInstall(undefined);                          // "node scripts/init-new-worktree.mjs after-install"
+ * composeAfterInstall("tsc -b");                           // "tsc -b && node scripts/init-new-worktree.mjs after-install"
+ * composeAfterInstall("husky && sous build || exit 0");    // undefined
  * ```
  */
-export function composeScript(existing: string | undefined): string | undefined {
+export function composeAfterInstall(existing: string | undefined): string | undefined {
     const current = existing?.trim() ?? "";
-    const parts = [...(/(^|[\s;&|(])husky($|[\s;&|)])/.test(current) ? [] : ["husky"]), ...(/\bsous build\b/.test(current) ? [] : ["sous build"])];
 
-    if (parts.length === 0) {
+    if (current.includes(WORKTREE_SCRIPT) || /\bsous build\b/.test(current)) {
         return undefined;
     }
 
-    const ours = `${parts.join(" && ")} || exit 0`;
-
-    return current === "" ? ours : `${current} && (${ours})`;
+    return current === "" ? AFTER_INSTALL_COMMAND : `${current} && ${AFTER_INSTALL_COMMAND}`;
 }
 
-/**
- * The lines to add by hand when `.sous/` is not at the top of the git repository: a hook line that
- * changes into the project's folder first, and, with a `package.json`, the script.
- *
- * @param relative - The project's folder from the top of the repository, with `/` separators.
- */
-export function manualLines(relative: string, run: HookCommand): string[] {
-    const hookLine = `(cd "${relative}" && ${run.command}) || echo "sous: '${run.command}' failed after a checkout; git carried on." >&2`;
+/** Claude Code's SessionStart hook entry, as it goes into `hooks.SessionStart` in `.claude/settings.json`. */
+export const SESSION_START_HOOK = {
+    matcher: "startup",
+    hooks: [{ type: "command", command: `node "$CLAUDE_PROJECT_DIR/${WORKTREE_SCRIPT}" session-start`, timeout: 60 }],
+} as const;
 
-    return [
-        `In the repository's post-checkout hook${run.via === "husky" ? ` (${HUSKY_DIR}/post-checkout at the top of the repository, with Husky)` : ""}:`,
-        `  ${hookLine}`,
-        ...(run.via === "husky" ? [`In the "${run.script ?? "prepare"}" script of ${relative}/package.json, after what is there:`, "  sous build || exit 0"] : []),
+/**
+ * The `conf.d` layer declaring the edits to Claude Code's project settings, which every build
+ * applies through the editor: the SessionStart hook that sets up a checkout whose agent files are
+ * missing, and the worktrees directory as a directory Claude Code may work in. JSONC, so it
+ * explains itself; the project owns it after it is written.
+ */
+export function settingsLayer(): string {
+    const edits = [
+        {
+            file: ".claude/settings.json",
+            ensureIncludes: { path: "hooks.SessionStart", items: [SESSION_START_HOOK] },
+        },
+        {
+            file: ".claude/settings.json",
+            ensureIncludes: { path: "permissions.additionalDirectories", items: [WORKTREES_DIRECTORY] },
+        },
     ];
+    const body = JSON.stringify({ editor: { edits } }, null, 2);
+
+    return `// Edits sous makes to Claude Code's project settings (.claude/settings.json) on every build.
+//
+// - A SessionStart hook: when a session starts in a checkout whose agent files are missing (a
+//   fresh clone, or a worktree git's hooks did not reach), ${WORKTREE_SCRIPT} builds
+//   them in the background and tells the agent so.
+// - ${WORKTREES_DIRECTORY} as an additional directory, where agents create worktrees of their own, so
+//   Claude Code may read and edit there.
+//
+// \`sous init hooks\` wrote this file once; it belongs to the project now. Change or delete it as you
+// like: a build undoes an edit that is no longer declared here.
+${body}
+`;
 }

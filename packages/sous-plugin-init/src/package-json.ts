@@ -99,21 +99,18 @@ export interface HooksPackageJsonPlan {
     readonly file: string;
     /** The complete new file, when it changes. */
     readonly contents?: string;
-    /** Whether Husky was added to `devDependencies`. */
-    readonly huskyAdded: boolean;
-    /** The script that runs `sous build` after an install, as it will read. */
+    /** The script that runs after an install, as it will read. */
     readonly script: { readonly name: string; readonly text: string; readonly changed: boolean };
 }
 
 /**
- * Works out the edit `sous init hooks` makes to a `package.json`: Husky in `devDependencies` when
- * neither section has it, and the script the package manager runs after an install
- * (`scriptName`) running Husky and `sous build`, added to the script already there.
+ * Works out the edit `sous init hooks` makes to a `package.json`: the script the package manager
+ * runs after an install (`scriptName`) gains the worktree script's call, after what it already runs.
  *
- * @param compose - Works out the script's new text from its current one; `undefined` when it already does both.
+ * @param compose - Works out the script's new text from its current one; `undefined` when it needs no change.
  * @throws ConfigError when the file is not a JSON object.
  */
-export function planHooksPackageJson(projectRoot: string, scriptName: string, huskyRange: string, compose: (existing: string | undefined) => string | undefined): HooksPackageJsonPlan {
+export function planHooksPackageJson(projectRoot: string, scriptName: string, compose: (existing: string | undefined) => string | undefined): HooksPackageJsonPlan {
     const file = path.join(projectRoot, "package.json");
     const raw = fs.readFileSync(file, "utf8");
     let pkg: Record<string, unknown>;
@@ -131,21 +128,22 @@ export function planHooksPackageJson(projectRoot: string, scriptName: string, hu
     const scripts = typeof pkg.scripts === "object" && pkg.scripts !== null ? (pkg.scripts as Record<string, unknown>) : {};
     const current = typeof scripts[scriptName] === "string" ? (scripts[scriptName] as string) : undefined;
     const composed = compose(current);
-    const huskyAdded = !declares(pkg, "husky");
-    let next = pkg;
-
-    if (huskyAdded) {
-        next = { ...next, devDependencies: withDevDependency(next, "husky", huskyRange) };
-    }
-
-    if (composed !== undefined) {
-        next = { ...next, scripts: { ...scripts, [scriptName]: composed } };
-    }
 
     return {
         file,
-        ...(next === pkg ? {} : { contents: serialize(raw, next) }),
-        huskyAdded,
+        ...(composed === undefined ? {} : { contents: serialize(raw, { ...pkg, scripts: { ...scripts, [scriptName]: composed } }) }),
         script: { name: scriptName, text: composed ?? current ?? "", changed: composed !== undefined },
     };
+}
+
+/** The package's scripts, and whether it depends on sous, for the worktree script's build command. */
+export function readPackageScripts(projectRoot: string, packageName: string): { scripts: Record<string, unknown>; dependsOnSous: boolean } {
+    try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8")) as Record<string, unknown>;
+        const scripts = typeof pkg.scripts === "object" && pkg.scripts !== null ? (pkg.scripts as Record<string, unknown>) : {};
+
+        return { scripts, dependsOnSous: declares(pkg, packageName) };
+    } catch {
+        return { scripts: {}, dependsOnSous: false };
+    }
 }

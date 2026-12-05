@@ -6,15 +6,16 @@
  * the sous-managed ignore blocks), stops git tracking the files it moved, then runs the first build through the one build path, which is what seeds the
  * `core` recipe and pins it in the lockfile.
  *
- * In a project with a `.git` folder it offers the git hooks (`init.hooks`, `sous init hooks`). When
- * the install the hooks run also runs `sous build` through the package script, init skips its own
- * build; when the install is declined, it builds by itself.
+ * In a project with a `.git` folder it offers the worktree setup (`init.hooks`, `sous init hooks`):
+ * the git hooks, `scripts/init-new-worktree.mjs` and the Claude Code settings edits. On a project
+ * already set up, `hooks` or `worktreeScript` writes only those files and leaves `.sous/` alone;
+ * without either, init refuses.
  *
  * Every question has a flag: setting a project up inside another one is answered by `yes`, what
  * happens to the files the instructions include by `moveIncludes`, `copyIncludes` or
- * `leaveIncludes` (`yes` picks the default, move), and the hooks by `hooks`, `pullHooks` and
- * `install` (`yes` installs the hooks without the pull hooks, and runs the install). Nothing prints
- * or prompts directly.
+ * `leaveIncludes` (`yes` picks the default, move), the hooks by `hooks` and `pullHooks` (`yes`
+ * installs them), and each file `overwrite` would replace by `yes`. Nothing prints or prompts
+ * directly.
  */
 
 import fs from "node:fs";
@@ -24,9 +25,9 @@ import "@sous-io/sous-plugin-build/types";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
 import { applyImport, type ImportOutcome, type ImportScan, INCLUDES_DIR, type IncludeFate, type IncludedFile, scanImport, settleFates } from "./import.js";
 import { assertNoExistingConfig, findEnclosingProject, scaffoldProject, sousDirFor } from "./scaffold.js";
-import { askPullHooks, type HooksSupport, hooksSupport } from "./init-hooks.js";
+import { installWorktreeSetup } from "./init-hooks.js";
 import { MEMORIES_SOURCE_RELATIVE_PATH } from "./templates.js";
-import type { InitHooksResult, InitInput, InitResult, PackageJsonOutcome } from "./types.js";
+import type { InitHooksResult, InitInput, InitResult, PackageJsonOutcome, WorktreeSetupParts } from "./types.js";
 
 /** The package `init` adds to a project's `package.json`. */
 const SOUS_PACKAGE_NAME = "@sous-io/sous";
@@ -181,7 +182,7 @@ async function untrack(ctx: Context, root: string, paths: readonly string[], dry
 
 /** The "Dependency" row: where sous sits in `package.json`, or nothing without one. */
 function dependencyRow(outcome: PackageJsonOutcome): VariableEntry[] {
-    if (outcome.kind === "no-package-json") {
+    if (outcome.kind === "no-package-json" || outcome.kind === "left-alone") {
         return [];
     }
 
@@ -278,6 +279,15 @@ export async function handle(input: InitInput, ctx: Context): Promise<IntentOutp
     const root = path.resolve(ctx.cwd, input.directory ?? ".");
     const name = (input.name ?? path.basename(root)).trim() || path.basename(root);
 
+    if (input.install !== undefined) {
+        ctx.reporter.warn(`--${input.install ? "" : "no-"}install no longer does anything: the hooks are on as soon as they are written, without an install.`);
+    }
+
+    // A project already set up gains the worktree setup, and its .sous/ is left alone.
+    if ((input.hooks === true || input.worktreeScript === true) && ctx.services.get("config-files.loader").findMain(sousDirFor(root)) !== undefined) {
+        return setUpCheckoutsOnly(ctx, input, root, dryRun);
+    }
+
     await confirmNesting(ctx, root, input.yes === true);
     assertNoExistingConfig(ctx, root);
 
@@ -285,7 +295,7 @@ export async function handle(input: InitInput, ctx: Context): Promise<IntentOutp
     const scan = scanImport(root, sousDirFor(root));
     const answer = await includeAnswer(ctx, input, scan, dryRun);
     const fates = await settleFates(scan, answer, askForFile(ctx));
-    const hooks = await hooksAnswer(ctx, input, root, dryRun);
+    const parts = await setupAnswer(ctx, input, root, dryRun);
 
     const scaffold = await scaffoldProject(ctx, { root, name, dryRun, starterMemory: scan.instructions.length === 0 });
     const imported = applyImport(scan, fates, { dryRun });
@@ -307,7 +317,7 @@ export async function handle(input: InitInput, ctx: Context): Promise<IntentOutp
     };
 
     const anythingDone = reportFiles(ctx, result);
-    const installedHooks = hooks === undefined ? undefined : await installHooks(ctx, input, root, hooks, dryRun);
+    const installedHooks = parts === undefined ? undefined : await installHooks(ctx, input, root, parts, dryRun);
     const hookOutputs = installedHooks?.outputs ?? [];
 
     if (installedHooks !== undefined) {
@@ -331,11 +341,6 @@ export async function handle(input: InitInput, ctx: Context): Promise<IntentOutp
         return new IntentOutputs<InitResult>([...hookOutputs, ...whatWasSetUp(result)]);
     }
 
-    // The install the hooks ran also ran 'sous build', through the package script.
-    if (result.hooks?.installed === true && result.hooks.install?.outcome === "ran") {
-        return new IntentOutputs<InitResult>([...hookOutputs, ...whatWasSetUp(result, `The first build ran in '${result.hooks.install.command}', through the "${result.hooks.script?.name}" script.`)]);
-    }
-
     // The build must read the config just written: rebuild it for the rest of this chain.
     ctx.configChanged();
 
@@ -355,65 +360,80 @@ export async function handle(input: InitInput, ctx: Context): Promise<IntentOutp
     return new IntentOutputs<InitResult>([...hookOutputs, ...built.toArray(), ...whatWasSetUp({ ...result, build })]);
 }
 
-/** What init does about the git hooks, when it installs them: whether it can, and with the pull hooks or not. */
-interface HooksAnswer {
-    readonly support: HooksSupport;
-    readonly pullHooks: boolean;
-}
-
 /**
- * Whether to install the git hooks, asked before anything is written: the flag's answer
- * (`--hooks`, `--no-hooks`); nothing without a `.git` folder; yes under `yes` or in a dry run
- * (the default); else the user's answer. With hooks, whether to install the pull hooks too.
+ * Which part of the worktree setup to write, asked before anything is written: everything when
+ * `--hooks` says so (or, with no flag, when the project has a `.git` folder and `yes`, a dry run or
+ * the user says so), only the script under `--worktree-script`, nothing under `--no-hooks` or
+ * without a `.git` folder.
  *
  * @throws NonInteractiveError when it has to ask and cannot.
  */
-async function hooksAnswer(ctx: Context, input: InitInput, root: string, dryRun: boolean): Promise<HooksAnswer | undefined> {
+async function setupAnswer(ctx: Context, input: InitInput, root: string, dryRun: boolean): Promise<WorktreeSetupParts | undefined> {
     const wanted =
         input.hooks ??
-        (!fs.existsSync(path.join(root, ".git"))
+        (input.worktreeScript === true || !fs.existsSync(path.join(root, ".git"))
             ? false
             : input.yes === true || dryRun
               ? true
               : await ctx.prompter.confirm({
-                    message: "Install git hooks, so each new worktree and each checked-out branch gets Sous's output?",
+                    message: "Install git hooks, so each new worktree, clone and checked-out branch gets its dependencies and Sous's output?",
                     default: true,
                     answeredBy: HOOKS_FLAGS,
                 }));
 
-    if (!wanted) {
-        return undefined;
-    }
-
-    const support = await hooksSupport(ctx, root);
-
-    return { support, pullHooks: support.supported ? await askPullHooks(ctx, input, dryRun) : false };
+    return wanted ? "all" : input.worktreeScript === true ? "script" : undefined;
 }
 
 /**
- * Installs the git hooks through `init.hooks`. Where hooks cannot be installed (the project is not
- * at the top of its git repository), says why and names the lines to add by hand, without failing
- * the init. Under `noBuild`, the install (which builds) runs only when `--install` asks for it.
+ * Writes the worktree setup. Where it cannot be installed (the project is not at the top of its
+ * git repository), says why, without failing the init.
  */
-async function installHooks(ctx: Context, input: InitInput, root: string, answer: HooksAnswer, dryRun: boolean): Promise<{ result: InitHooksResult; outputs: IntentOutput[] }> {
-    const { support } = answer;
-
-    if (!support.supported) {
-        ctx.reporter.problem("Sous did not install the git hooks.", { cause: support.reason, subject: root, ...(support.manual.length === 0 ? {} : { hint: support.manual.join("\n") }) });
-
-        return { result: { installed: false, root, reason: support.reason, manual: support.manual, dryRun }, outputs: [] };
-    }
-
-    const install = input.install ?? (input.noBuild === true ? false : undefined);
-    const ran = await ctx.run("init.hooks", {
-        directory: root,
-        pullHooks: answer.pullHooks,
-        yes: input.yes === true,
+async function installHooks(ctx: Context, input: InitInput, root: string, parts: WorktreeSetupParts, dryRun: boolean): Promise<{ result: InitHooksResult; outputs: IntentOutput[] }> {
+    const { result, outputs } = await installWorktreeSetup(ctx, root, {
+        parts,
         dryRun,
-        ...(install === undefined ? {} : { install }),
+        ...(input.pullHooks === undefined ? {} : { pullHooks: input.pullHooks }),
+        ...(input.overwrite === undefined ? {} : { overwrite: input.overwrite }),
+        ...(input.yes === undefined ? {} : { yes: input.yes }),
     });
 
-    return { result: ran.toPlain(), outputs: ran.toArray().map((output) => new IntentOutput({ ...output, data: undefined })) };
+    if (!result.installed) {
+        ctx.reporter.problem("Sous did not install the git hooks.", { cause: result.reason, subject: root, ...(result.manual.length === 0 ? {} : { hint: result.manual.join("\n") }) });
+    }
+
+    return { result, outputs: outputs.map((output) => new IntentOutput({ ...output, data: undefined })) };
+}
+
+/**
+ * `sous init --hooks` or `--worktree-script` on a project already set up: writes only the worktree
+ * setup's files, and leaves `.sous/` alone.
+ *
+ * @throws ConfigError where the setup cannot be installed.
+ */
+async function setUpCheckoutsOnly(ctx: Context, input: InitInput, root: string, dryRun: boolean): Promise<IntentOutputs<InitResult>> {
+    const parts: WorktreeSetupParts = input.hooks === true ? "all" : "script";
+    const { result, outputs } = await installHooks(ctx, input, root, parts, dryRun);
+
+    if (!result.installed) {
+        throw new ConfigError(`Sous did not install the git hooks. ${result.reason}`, { details: [...result.manual] });
+    }
+
+    const sousDir = sousDirFor(root);
+    const done: InitResult = {
+        root,
+        sousDir,
+        configPath: ctx.services.get("config-files.loader").findMain(sousDir)!,
+        files: result.files.filter((file) => file.change === "created" || file.change === "overwritten" || file.change === "updated").map((file) => file.file),
+        kept: result.files.filter((file) => file.change === "kept").map((file) => file.file),
+        imported: [],
+        removed: [],
+        untracked: [],
+        packageJson: { kind: "left-alone" },
+        hooks: result,
+        dryRun,
+    };
+
+    return new IntentOutputs<InitResult>([...outputs, new IntentOutput<InitResult>({ summary: `${root} was already set up for sous, so .sous/ was left as it is.`, data: done })]);
 }
 
 /** The closing outputs: what was set up, then the note about build output. The last carries the result. */

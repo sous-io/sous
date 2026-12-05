@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { ConfigError, NonInteractiveError } from "@sous-io/sous-plugin-api";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HOOK_BLOCK_START } from "../src/hooks.js";
+import { hookFile, settingsLayer } from "../src/hooks.js";
 import { handle } from "../src/init-hooks.js";
-import { fakeGitRunner, fakePnpm, fakeProcesses, initContext } from "./helpers.js";
+import { fakeGitRunner, fakePnpm, initContext } from "./helpers.js";
 
 let tmp: string;
 let root: string;
@@ -23,150 +23,168 @@ afterEach(() => {
 });
 
 /** A context with a git repository whose top is `top` (the project root by default). */
-function hooksContext(options: { top?: string | null; answers?: unknown[]; exitCode?: number } = {}) {
-    const git = fakeGitRunner({ ...(options.top === null ? {} : { top: options.top ?? root }) });
-    const processes = fakeProcesses(options.exitCode ?? 0);
-    const context = initContext({
-        answers: options.answers ?? [],
-        managers: [fakePnpm],
-        services: { "git.runner": git.runner, "host.processes": processes.processes },
-    });
+function hooksContext(options: { top?: string | null; answers?: unknown[]; hooksPath?: string } = {}) {
+    const git = fakeGitRunner({ ...(options.top === null ? {} : { top: options.top ?? root }), ...(options.hooksPath === undefined ? {} : { hooksPath: options.hooksPath }) });
+    const context = initContext({ ...(options.answers === undefined ? {} : { answers: options.answers }), managers: [fakePnpm], services: { "git.runner": git.runner } });
 
-    return { ...context, git, ran: processes.ran };
+    return { ...context, commands: git.commands };
+}
+
+/** The files under the project root, relative, sorted. */
+function files(): string[] {
+    return (fs.readdirSync(root, { recursive: true }) as string[]).filter((file) => fs.statSync(path.join(root, file)).isFile()).sort();
 }
 
 describe("init hooks without a package.json", () => {
-    /** The repository's own post-checkout hook should run sous build, executable, and nothing else is written. */
-    it("should write the repository's post-checkout hook", async () => {
-        const { ctx, ran } = hooksContext();
-        const result = (await handle({ directory: root, yes: true }, ctx)).toPlain();
-        const file = path.join(root, ".git/hooks/post-checkout");
+    /**
+     * It should write the script, the three hooks (executable) and the settings layer, and point git
+     * at .githooks/ in this clone; the script builds with `sous build` and installs nothing.
+     */
+    it("should write the hooks, the script and the settings layer, and set core.hooksPath", async () => {
+        const { ctx, commands } = hooksContext();
+        const result = (await handle({ directory: root }, ctx)).toPlain();
 
-        expect(result).toMatchObject({ installed: true, via: "git", hooks: ["post-checkout"], hookCommand: "sous build", install: undefined });
-        expect(fs.readFileSync(file, "utf8")).toMatch(/^#!\/bin\/sh\n# >>> sous managed: init hooks/);
-        expect(fs.statSync(file).mode & 0o111).not.toBe(0);
-        expect(fs.existsSync(path.join(root, ".husky"))).toBe(false);
-        expect(ran).toEqual([]);
+        expect(result).toMatchObject({ installed: true, hooksFolder: ".githooks", hooks: ["post-checkout", "post-merge", "post-rewrite"], hooksPathSet: true, buildCommand: "sous build" });
+        expect(files()).toEqual([".githooks/post-checkout", ".githooks/post-merge", ".githooks/post-rewrite", ".sous/conf.d/300-worktree-setup.jsonc", ".sous/sous.config.jsonc", "scripts/init-new-worktree.mjs"]);
+        expect(fs.readFileSync(path.join(root, ".githooks/post-merge"), "utf8")).toBe(hookFile("post-merge"));
+        expect(fs.statSync(path.join(root, ".githooks/post-checkout")).mode & 0o111).not.toBe(0);
+        expect(fs.readFileSync(path.join(root, "scripts/init-new-worktree.mjs"), "utf8")).toContain("const PACKAGE_MANAGER = null;");
+        expect(commands).toContainEqual(["config", "core.hooksPath", ".githooks"]);
     });
 
-    /** An existing hook keeps its lines, and Sous's block goes after them. */
-    it("should add its block to an existing hook", async () => {
-        const file = path.join(root, ".git/hooks/post-checkout");
+    /** --no-pull-hooks leaves out post-merge and post-rewrite. */
+    it("should leave out the pull hooks under --no-pull-hooks", async () => {
+        const result = (await handle({ directory: root, pullHooks: false }, hooksContext().ctx)).toPlain();
 
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, "#!/bin/sh\necho mine\n");
+        expect(result.installed && result.hooks).toEqual(["post-checkout"]);
+        expect(fs.readdirSync(path.join(root, ".githooks"))).toEqual(["post-checkout"]);
+    });
 
-        const result = (await handle({ directory: root, yes: true }, hooksContext().ctx)).toPlain();
+    /**
+     * A core.hooksPath the project set to a folder of its own keeps it, and the hooks go there;
+     * Husky's `.husky/_` means `.husky/`. A folder outside the project is replaced by .githooks/.
+     */
+    it("should write into the project's own hooks folder, and replace one outside the project", async () => {
+        const husky = hooksContext({ hooksPath: ".husky/_" });
+        const result = (await handle({ directory: root }, husky.ctx)).toPlain();
 
-        expect(fs.readFileSync(file, "utf8")).toMatch(/^#!\/bin\/sh\necho mine\n\n# >>> sous managed: init hooks/);
-        expect(result.installed && result.files).toEqual([{ file, change: "added" }]);
+        expect(result).toMatchObject({ hooksFolder: ".husky", hooksPathSet: false });
+        expect(fs.existsSync(path.join(root, ".husky/post-checkout"))).toBe(true);
+        expect(husky.commands.filter((command) => command[0] === "config" && command.length === 3)).toEqual([]);
+
+        const outside = hooksContext({ hooksPath: path.join(tmp, "shared-hooks") });
+
+        expect((await handle({ directory: root, dryRun: true }, outside.ctx)).toPlain()).toMatchObject({ hooksFolder: ".githooks", hooksPathSet: true });
     });
 });
 
 describe("init hooks with a package.json", () => {
     beforeEach(() => {
-        fs.writeFileSync(path.join(root, "package.json"), '{\n  "name": "app",\n  "scripts": { "prepare": "tsc -b" }\n}\n');
+        fs.writeFileSync(path.join(root, "package.json"), '{\n  "name": "app",\n  "scripts": { "prepare": "tsc -b", "sous:build": "./bin/sous build" }\n}\n');
     });
 
     /**
-     * Husky should be added, .husky/post-checkout should run the install, the prepare script should
-     * keep what it had and gain Husky and the guarded build, and --yes should run the install.
+     * The prepare script should keep what it had and gain the after-install call, and the script
+     * should install with pnpm and build through the package script that runs `sous build`.
      */
-    it("should set up Husky, the script and the hook, and run the install under --yes", async () => {
-        const { ctx, ran } = hooksContext();
-        const result = (await handle({ directory: root, yes: true }, ctx)).toPlain();
+    it("should add the after-install call and generate the script for pnpm", async () => {
+        const result = (await handle({ directory: root }, hooksContext().ctx)).toPlain();
         const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+        const script = fs.readFileSync(path.join(root, "scripts/init-new-worktree.mjs"), "utf8");
 
-        expect(result).toMatchObject({
-            installed: true,
-            via: "husky",
-            manager: "pnpm",
-            hooks: ["post-checkout"],
-            hookCommand: "pnpm install",
-            script: { name: "prepare", text: "tsc -b && (husky && sous build || exit 0)" },
-            install: { command: "pnpm install", outcome: "ran", exitCode: 0 },
-        });
-        expect(pkg).toEqual({ name: "app", scripts: { prepare: "tsc -b && (husky && sous build || exit 0)" }, devDependencies: { husky: "^9.1.7" } });
-        expect(fs.readFileSync(path.join(root, ".husky/post-checkout"), "utf8")).toContain("  pnpm install || echo");
-        expect(ran).toEqual([{ command: "pnpm", args: ["install"] }]);
-    });
-
-    /** Without flags, it should ask about the pull hooks and the install; a no to the install runs nothing. */
-    it("should ask about the pull hooks and the install", async () => {
-        const { ctx, ran, recorded } = hooksContext({ answers: [true, false] });
-        const result = (await handle({ directory: root }, ctx)).toPlain();
-
-        expect(recorded.asked).toEqual([
-            "Also install post-merge and post-rewrite, so the same runs after a pull and a rebase?",
-            "Run 'pnpm install' now? It installs Husky, which turns the hooks on, and its \"prepare\" script runs 'sous build'.",
-        ]);
-        expect(result).toMatchObject({ hooks: ["post-checkout", "post-merge", "post-rewrite"], install: { outcome: "declined" } });
-        expect(fs.readdirSync(path.join(root, ".husky")).sort()).toEqual(["post-checkout", "post-merge", "post-rewrite"]);
-        expect(ran).toEqual([]);
-    });
-
-    /** With no terminal and no flags, the error names the flags that answer the question. */
-    it("should name the flags when it cannot ask", async () => {
-        const error = await handle({ directory: root }, hooksContext().ctx).catch((caught: unknown) => caught);
-
-        expect(error).toBeInstanceOf(NonInteractiveError);
-        expect((error as NonInteractiveError).answeredBy).toBe("--pull-hooks or --no-pull-hooks (--yes leaves them out)");
-    });
-
-    /** --no-install skips the install; a failed install is a warning, not an error. */
-    it("should skip the install under --no-install, and warn when it fails", async () => {
-        const skipped = hooksContext();
-
-        expect((await handle({ directory: root, yes: true, install: false }, skipped.ctx)).toPlain()).toMatchObject({ install: { outcome: "skipped" } });
-        expect(skipped.ran).toEqual([]);
-
-        const failed = hooksContext({ exitCode: 1 });
-
-        expect((await handle({ directory: root, yes: true }, failed.ctx)).toPlain()).toMatchObject({ install: { outcome: "failed", exitCode: 1 } });
-        expect(failed.recorded.reporter.at("warning").join("\n")).toContain("'pnpm install' exited with code 1");
+        expect(result).toMatchObject({ manager: "pnpm", buildCommand: "pnpm run sous:build", script: { name: "prepare", text: "tsc -b && node scripts/init-new-worktree.mjs after-install" } });
+        expect(pkg.scripts.prepare).toBe("tsc -b && node scripts/init-new-worktree.mjs after-install");
+        expect(pkg.devDependencies).toBeUndefined();
+        expect(script).toContain('const PACKAGE_MANAGER = "pnpm";');
+        expect(script).toContain('const BUILD_COMMAND = ["pnpm", "run", "sous:build"];');
+        expect(script).toContain('const DEPENDENCY_FILES = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];');
     });
 
     /** A dry run plans everything and writes nothing. */
     it("should write nothing on a dry run", async () => {
         const before = fs.readFileSync(path.join(root, "package.json"), "utf8");
-        const { ctx, ran } = hooksContext();
+        const { ctx, commands } = hooksContext();
         const result = (await handle({ directory: root, dryRun: true }, ctx)).toPlain();
 
-        expect(result).toMatchObject({ installed: true, dryRun: true, install: { outcome: "planned" } });
-        expect(fs.existsSync(path.join(root, ".husky"))).toBe(false);
+        expect(result).toMatchObject({ installed: true, dryRun: true, hooksPathSet: true });
+        expect(files()).toEqual([".sous/sous.config.jsonc", "package.json"]);
         expect(fs.readFileSync(path.join(root, "package.json"), "utf8")).toBe(before);
-        expect(ran).toEqual([]);
+        expect(commands.filter((command) => command[0] === "config" && command.length === 3)).toEqual([]);
     });
 
     /** A second run changes nothing it already wrote. */
     it("should change nothing on a second run", async () => {
-        await handle({ directory: root, yes: true, install: false }, hooksContext().ctx);
+        await handle({ directory: root }, hooksContext().ctx);
 
         const pkg = fs.readFileSync(path.join(root, "package.json"), "utf8");
-        const result = (await handle({ directory: root, yes: true, install: false }, hooksContext().ctx)).toPlain();
+        const result = (await handle({ directory: root }, hooksContext().ctx)).toPlain();
 
-        expect(result.installed && result.files).toEqual([{ file: path.join(root, ".husky/post-checkout"), change: "unchanged" }]);
+        expect(result.installed && result.files.map((file) => file.change)).toEqual(["unchanged", "unchanged", "unchanged", "unchanged", "unchanged"]);
         expect(fs.readFileSync(path.join(root, "package.json"), "utf8")).toBe(pkg);
-        expect(fs.readFileSync(path.join(root, ".husky/post-checkout"), "utf8").split(HOOK_BLOCK_START)).toHaveLength(2);
+    });
+});
+
+describe("init hooks and files that already exist", () => {
+    beforeEach(() => {
+        fs.mkdirSync(path.join(root, ".githooks"), { recursive: true });
+        fs.writeFileSync(path.join(root, ".githooks/post-checkout"), "#!/bin/sh\necho mine\n");
+        fs.mkdirSync(path.join(root, ".sous/conf.d"), { recursive: true });
+        fs.writeFileSync(path.join(root, ".sous/conf.d/300-worktree-setup.jsonc"), "{}\n");
+    });
+
+    /** Without --overwrite, a file that exists is kept and reported. */
+    it("should keep existing files without --overwrite", async () => {
+        const { ctx, recorded } = hooksContext();
+        const result = (await handle({ directory: root }, ctx)).toPlain();
+
+        expect(result.installed && result.files.filter((file) => file.change === "kept").map((file) => path.relative(root, file.file))).toEqual([".githooks/post-checkout", ".sous/conf.d/300-worktree-setup.jsonc"]);
+        expect(fs.readFileSync(path.join(root, ".githooks/post-checkout"), "utf8")).toBe("#!/bin/sh\necho mine\n");
+        expect(JSON.stringify(recorded.reporter.messages)).toContain("kept, because it already exists; it should run");
+    });
+
+    /** --overwrite asks before each file and replaces only those answered yes; --yes replaces all. */
+    it("should ask before each overwrite, and replace all under --yes", async () => {
+        const { ctx, recorded } = hooksContext({ answers: [true, false] });
+
+        await handle({ directory: root, overwrite: true }, ctx);
+
+        expect(recorded.asked).toEqual([
+            "Replace .githooks/post-checkout? It already exists, and differs from the file sous would write.",
+            "Replace .sous/conf.d/300-worktree-setup.jsonc? It already exists, and differs from the file sous would write.",
+        ]);
+        expect(fs.readFileSync(path.join(root, ".githooks/post-checkout"), "utf8")).toBe(hookFile("post-checkout"));
+        expect(fs.readFileSync(path.join(root, ".sous/conf.d/300-worktree-setup.jsonc"), "utf8")).toBe("{}\n");
+
+        await handle({ directory: root, overwrite: true, yes: true }, hooksContext().ctx);
+
+        expect(fs.readFileSync(path.join(root, ".sous/conf.d/300-worktree-setup.jsonc"), "utf8")).toBe(settingsLayer());
+    });
+
+    /** --overwrite with no terminal and no --yes fails naming --yes, and writes nothing. */
+    it("should fail naming --yes when it cannot ask", async () => {
+        const error = await handle({ directory: root, overwrite: true }, hooksContext().ctx).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(NonInteractiveError);
+        expect((error as NonInteractiveError).answeredBy).toMatch(/^--yes/);
+        expect(fs.existsSync(path.join(root, "scripts"))).toBe(false);
     });
 });
 
 describe("init hooks where it stops", () => {
-    /** A .sous/ below the top of the repository is refused, naming the lines to add by hand. */
-    it("should stop when .sous/ is not at the top of the repository, naming the lines to add", async () => {
-        const error = await handle({ directory: root, yes: true }, hooksContext({ top: tmp }).ctx).catch((caught: unknown) => caught);
+    /** A .sous/ below the top of the repository is refused, saying why. */
+    it("should stop when .sous/ is not at the top of the repository", async () => {
+        const error = await handle({ directory: root }, hooksContext({ top: tmp }).ctx).catch((caught: unknown) => caught);
 
         expect(error).toBeInstanceOf(ConfigError);
         expect((error as ConfigError).message).toContain("but this project's .sous/ is in app/");
-        expect((error as ConfigError).details.join("\n")).toContain('(cd "app" && sous build)');
-        expect(fs.existsSync(path.join(root, ".git/hooks"))).toBe(false);
+        expect(fs.existsSync(path.join(root, ".githooks"))).toBe(false);
     });
 
     /** Outside a git repository, and in a directory not set up for sous, it stops and says why. */
     it("should stop outside a git repository, or a project not set up", async () => {
-        await expect(handle({ directory: root, yes: true }, hooksContext({ top: null }).ctx)).rejects.toThrow(/not inside a git repository/);
+        await expect(handle({ directory: root }, hooksContext({ top: null }).ctx)).rejects.toThrow(/not inside a git repository/);
 
         fs.rmSync(path.join(root, ".sous"), { recursive: true });
-        await expect(handle({ directory: root, yes: true }, hooksContext().ctx)).rejects.toThrow(/not set up for sous/);
+        await expect(handle({ directory: root }, hooksContext().ctx)).rejects.toThrow(/not set up for sous/);
     });
 });

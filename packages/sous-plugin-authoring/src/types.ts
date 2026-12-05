@@ -243,9 +243,9 @@ export interface RepoInitInput {
     noBuild?: boolean;
     /** Passed to `init`: install the git hooks, or not. */
     hooks?: boolean;
-    /** Passed to `init`: also install the hooks that run after a pull and a rebase. */
+    /** Passed to `init`: `false` leaves out the hooks that run after a pull and a rebase. */
     pullHooks?: boolean;
-    /** Passed to `init`: run the package manager's install after installing the hooks. */
+    /** Passed to `init`, where it no longer does anything: the hooks need no install to turn on. */
     install?: boolean;
 }
 
