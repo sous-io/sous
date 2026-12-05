@@ -15,6 +15,7 @@ import { configLayersContributor } from "./config-layers/config-layers.js";
 import { coreIndexOverlay, packagedCoreRecipeDir } from "./core/core-recipe.js";
 import { CoreSeeder, coreContributor } from "./core/core-contributor.js";
 import { fetchContributor } from "./fetch/fetch-contributor.js";
+import { asksForDryRun } from "./index-cache/dry-run.js";
 import { IndexCacheService } from "./index-cache/index-cache.js";
 import { collectStore, lockShowOutputs, rebuildLock, showLock, storeGcOutputs } from "./intents/lock-intents.js";
 import { linkOutputs, linkRepo } from "./links/link-intent.js";
@@ -54,25 +55,15 @@ export async function registerPartB(sous: Sous): Promise<void> {
     sous.entities.add("ref-lookup", lockfileLookup());
     sous.entities.add("ref-lookup", projectLookup());
 
-    // Every intent run with `dryRun: true` is a dry run of the index cache and the store
-    // (`index-cache/dry-run.ts`): it reads upstream as the real run would, and writes nothing. It is
-    // entered before any other listener runs, so their work is part of the dry run too.
-    sous.on(
-        "*.before",
-        (event) => {
-            if (isDryRun(event)) {
-                runtime.dryRuns.enter();
-            }
-        },
-        { priority: Number.MAX_SAFE_INTEGER },
-    );
-
+    // Every intent run with `dryRun: true` is a dry run of the index cache and the store, for that
+    // run only (`index-cache/dry-run.ts`): it reads upstream as the real run would, and writes
+    // nothing. The run's own listeners are part of it; once the last of them has run, it ends.
     for (const ending of ["*.after", "*.error"] as const) {
         sous.on(
             ending,
             (event) => {
-                if (isDryRun(event)) {
-                    runtime.dryRuns.leave();
+                if (asksForDryRun(event)) {
+                    runtime.dryRuns.endOwned();
                 }
             },
             { priority: Number.MIN_SAFE_INTEGER },
@@ -309,11 +300,4 @@ function registerIntents(sous: Sous, runtime: PartBRuntime): void {
         },
         handle: async (input, ctx) => unlinkOutputs(ctx, await unlinkRepo(input, ctx, runtime)),
     });
-}
-
-/** Whether an event is one of an intent's own events (never a custom one), run with `dryRun: true`. */
-export function isDryRun(event: { readonly kind: string; readonly input?: unknown }): boolean {
-    const input = event.input;
-
-    return event.kind !== "custom" && typeof input === "object" && input !== null && (input as { dryRun?: unknown }).dryRun === true;
 }

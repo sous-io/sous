@@ -546,11 +546,13 @@ describe("IndexCacheCore reading sous.repo.yaml first", () => {
 });
 
 describe("IndexCacheCore during a dry run", () => {
+    let running: Array<{ intent: string; input: unknown }>;
     let dryRuns: DryRuns;
     let dryCore: IndexCacheCore;
 
     beforeEach(() => {
-        dryRuns = new DryRuns(() => path.join(dir, "tmp"));
+        running = [];
+        dryRuns = new DryRuns(() => running, () => path.join(dir, "tmp"));
         dryCore = new IndexCacheCore({
             directory: path.join(dir, "_indexes"),
             strategiesFile: path.join(dir, "read-strategies.json"),
@@ -568,12 +570,12 @@ describe("IndexCacheCore during a dry run", () => {
      * memory, and writes nothing to disk; a later read in the same dry run sees it without going
      * upstream again, and once the dry run ends the cache is as it was.
      *
-     * dryRuns.enter(); core.get(target) // -> "network", no file written
+     * (a dry-run intent starts) core.get(target) // -> "network", no file written
      * core.get(target)                  // -> "cache", no second read
-     * dryRuns.leave(); core.readCached  // -> undefined
+     * (it ends) core.readCached  // -> undefined
      */
     it("should read upstream, keep the index in memory, and write nothing", async () => {
-        dryRuns.enter();
+        running.push({ intent: "build", input: { dryRun: true } });
 
         const first = await dryCore.get(target);
 
@@ -588,7 +590,8 @@ describe("IndexCacheCore during a dry run", () => {
         expect(second.source).toBe("cache");
         expect(reads).toHaveLength(1);
 
-        dryRuns.leave();
+        dryRuns.endOwned();
+        running.pop();
 
         expect(dryCore.inDryRun()).toBe(false);
         expect(dryCore.readCached(IDENTITY)).toBeUndefined();
@@ -598,7 +601,7 @@ describe("IndexCacheCore during a dry run", () => {
      * `latest` in a dry run reads upstream whatever the cached copy's age, and the copy on disk keeps
      * its old content and sidecar.
      *
-     * cached 1.0.0 just now; dryRuns.enter(); upstream 2.0.0; core.get(target, { latest: true })
+     * cached 1.0.0 just now; (a dry-run intent starts); upstream 2.0.0; core.get(target, { latest: true })
      * // -> 2.0.0 handed out, 1.0.0 still on disk
      */
     it("should leave the copy on disk as it was when a dry run reads a newer one", async () => {
@@ -608,7 +611,7 @@ describe("IndexCacheCore during a dry run", () => {
 
         served = index("2.0.0");
         later(10);
-        dryRuns.enter();
+        running.push({ intent: "build", input: { dryRun: true } });
 
         const lookup = await dryCore.get(target, { latest: true });
 
@@ -616,7 +619,8 @@ describe("IndexCacheCore during a dry run", () => {
         expect(Object.keys(JSON.parse(fs.readFileSync(dryCore.indexPath(IDENTITY), "utf8")).recipes["workflow/alpha"].versions)).toEqual(["1.0.0"]);
         expect(fs.readFileSync(dryCore.sidecarPath(IDENTITY), "utf8")).toBe(sidecar);
 
-        dryRuns.leave();
+        dryRuns.endOwned();
+        running.pop();
 
         expect(Object.keys(dryCore.readCached(IDENTITY)!.recipes["workflow/alpha"]!.versions)).toEqual(["1.0.0"]);
     });
@@ -624,17 +628,18 @@ describe("IndexCacheCore during a dry run", () => {
     /**
      * Forgetting an index during a dry run forgets it for the rest of the run only.
      *
-     * cached; dryRuns.enter(); core.forget(identity) // -> readCached undefined, file still there
+     * cached; (a dry-run intent starts); core.forget(identity) // -> readCached undefined, file still there
      */
     it("should forget an index for the rest of the dry run only", async () => {
         await dryCore.get(target);
-        dryRuns.enter();
+        running.push({ intent: "build", input: { dryRun: true } });
         dryCore.forget(IDENTITY);
 
         expect(dryCore.readCached(IDENTITY)).toBeUndefined();
         expect(fs.existsSync(dryCore.indexPath(IDENTITY))).toBe(true);
 
-        dryRuns.leave();
+        dryRuns.endOwned();
+        running.pop();
 
         expect(dryCore.readCached(IDENTITY)).toBeDefined();
     });
@@ -643,17 +648,18 @@ describe("IndexCacheCore during a dry run", () => {
      * The download directory of a dry run is the one its state makes, and none outside a dry run.
      *
      * core.dryRunDirectory()                   // -> undefined
-     * dryRuns.enter(); core.dryRunDirectory()  // -> <tmp>/sous-dry-run-XXXXXX
+     * (a dry-run intent starts); core.dryRunDirectory()  // -> <tmp>/sous-dry-run-XXXXXX
      */
     it("should name the dry run's download directory only while one is under way", () => {
         expect(dryCore.dryRunDirectory()).toBeUndefined();
 
-        dryRuns.enter();
+        running.push({ intent: "build", input: { dryRun: true } });
 
         const directory = dryCore.dryRunDirectory()!;
 
         expect(fs.existsSync(directory)).toBe(true);
-        dryRuns.leave();
+        dryRuns.endOwned();
+        running.pop();
         expect(fs.existsSync(directory)).toBe(false);
     });
 });

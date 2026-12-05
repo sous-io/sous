@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { deepFreeze, stableStringify } from "@sous-io/sous-lib-documents";
@@ -5,6 +6,7 @@ import {
     type AppInfo,
     type BuildOptions,
     type RunPlan,
+    type RunningIntent,
     type BuiltConfig,
     BufferedReporter,
     CancelledError,
@@ -155,6 +157,8 @@ export class Engine {
     private readonly contributors = new ContributorRegistry();
     private readonly entityRegistry: EntityRegistry;
     private readonly intents: IntentRegistry;
+    /** The intent runs the calling code is inside (`sous.intents.running()`). */
+    private readonly running = new AsyncLocalStorage<RunningIntentImpl>();
     private readonly bus: EventBus;
     private readonly services: ServiceRegistry;
     private readonly singletons = new Map<string, unknown>();
@@ -1119,6 +1123,15 @@ export class Engine {
         wrapIntent: (intent: string, wrapper: IntentWrapper, record: PluginRecord) => {
             this.intents.wrap(intent, wrapper, record.name);
         },
+        runningIntents: () => {
+            const path: RunningIntentImpl[] = [];
+
+            for (let current = this.running.getStore(); current !== undefined; current = current.parent) {
+                path.unshift(current);
+            }
+
+            return path;
+        },
         addService: (name: string, factory: ServiceFactory<unknown>, options: ServiceOptions, replaces: boolean, record: PluginRecord) => {
             if (typeof factory !== "function") {
                 throw new SousError(`${record.name} added the service "${name}" without a factory function.`);
@@ -1358,10 +1371,19 @@ export class Engine {
             });
         }
 
-        const frame = pushFrame(call.frame, "intent", name, input);
-        const inner: CallState = { ...call, frame };
         const data = new Map<string, unknown>();
         const before = new BeforeEventImpl(name, input, data);
+        // A new chain starts no matter which chain's code submitted it; a nested intent runs inside its caller.
+        const running = new RunningIntentImpl(name, before, call.frame === undefined ? undefined : this.running.getStore());
+
+        return this.running.run(running, () => this.runStarted(name, input, call, info, config, before, data));
+    }
+
+    /** Runs one intent from its `.before` event on, inside its entry in {@link running}. */
+    private async runStarted(name: string, input: unknown, call: CallState, info: IntentInfo, config: BuiltConfigImpl, before: BeforeEventImpl, data: Map<string, unknown>): Promise<IntentOutputs> {
+        const definition = info.definition;
+        const frame = pushFrame(call.frame, "intent", name, input);
+        const inner: CallState = { ...call, frame };
 
         await this.dispatch(before, inner);
 
@@ -1721,5 +1743,18 @@ function noProjectError(cwd: string): ConfigError {
 function requireOutputs(intent: string, value: unknown, what: string): void {
     if (!IntentOutputs.is(value)) {
         throw new SousError(`The intent "${intent}" ${what} something that is not IntentOutputs. A handler must return IntentOutputs (for example IntentOutputs.of({ ... })), and wrappers and listeners must keep it so.`);
+    }
+}
+
+/** One run of an intent, with the run it is nested in. Its input is read from its `.before` event. */
+class RunningIntentImpl implements RunningIntent {
+    constructor(
+        readonly intent: string,
+        private readonly before: BeforeEventImpl,
+        readonly parent: RunningIntentImpl | undefined,
+    ) {}
+
+    get input(): unknown {
+        return this.before.input;
     }
 }

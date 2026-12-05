@@ -453,7 +453,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 | The project's own recipes, read from its working tree on every build as active recipes of the reserved repository `project`; the project's `sous.repo.yaml` and `sous.namespace.yaml` files added to the config as `recipes.repository` and `recipes.namespaces` (law L8) | `recipes.project` | contributor, before `recipes.fetch` |
 | Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none, in any tree it is handed (a working tree, or a commit in the git object store); used for the project's own recipes, linked checkouts, and a repository's `recipes` list wherever `recipes.published` reads one | `recipes.finder` | service, singleton |
 | The machine-wide recipe store | `recipes.store` | service, singleton |
-| Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, making sure a pinned recipe version is in the store, and the dry-run mode (while any intent runs with `dryRun: true`, or the command line plans one: indexes read upstream are kept in memory, downloads go to a temporary directory instead of the store, nothing under the sous home is written) | `recipes.index-cache` | service, singleton |
+| Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, making sure a pinned recipe version is in the store, and the dry-run mode (for code running inside an intent run with `dryRun: true`, found through `sous.intents.running()`, or in the config built before an intent the command line plans as one: indexes read upstream are kept in memory, downloads go to a temporary directory instead of the store, nothing under the sous home is written; a run beside it writes as usual) | `recipes.index-cache` | service, singleton |
 | The built-in repositories `sous` and `the-pantry` and the `core` subscription (S2, "The built-in entries"), the core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
 | Moving a project off `sous-recipes`, which is no longer built in (S11), and reading a lockfile the move has not rewritten yet as before | `recipes/move-off-sous-recipes` | migration; its table of moved repositories is also read by `recipes.fetch` and `recipes.lock` |
 | Recipe config layers, filtered to the keys a recipe may set | `recipes.config-layers` | contributor |
@@ -1063,10 +1063,10 @@ None.
 ### 2026-12-05: The index cache owns the dry-run mode
 
 The `recipes.index-cache` row adds the dry-run mode: one place every command's `--dry-run` gets its
-"read upstream when the real run would, write nothing" behavior from. `sous-plugin-recipes` enters it
-from a `*.before` listener for every intent whose input has `dryRun: true`, and leaves it from
-`*.after` and `*.error`; the store reads the mode to send downloads to the dry run's temporary
-directory. Design agreed by Luke in an agent session (2026-12-05). In the same change, the browsing
+"read upstream when the real run would, write nothing" behavior from. Code is in it while it runs inside an intent
+run whose input has `dryRun: true` (`sous.intents.running()`, S1), so a real command running beside a
+dry run in one process writes as usual; the owning run's `*.after` and `*.error` listeners end it. The
+store reads the mode to send downloads to the dry run's temporary directory. Design agreed by Luke in an agent session (2026-12-05). In the same change, the browsing
 commands read an index the way a build does (refreshing one older than `store.freshnessSeconds`), and
 `--latest` caches what it reads. Ruling by Luke in an agent session (2026-12-05), then "recommendation
 accepted":

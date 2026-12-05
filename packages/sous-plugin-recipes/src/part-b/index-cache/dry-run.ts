@@ -6,16 +6,18 @@
  * read-strategy memory and the tags cache are left as they were. The temporary directory is
  * removed when the dry run ends, and at the latest when the process exits, even after a failure.
  *
- * The mode is switched on for the whole process while any dry run is under way: the `*.before`
- * listener of part B enters it for every intent whose input has `dryRun: true`, and its `*.after`
- * and `*.error` listeners leave it. A config built for a command line that asks for a dry run
- * (`RunPlan.dryRun`) enters it before the intent starts, so what that build downloads is kept out
- * of the store too; the intent's own dry run takes it over.
+ * The mode covers only the run that asked for it: code runs in a dry run when an intent it runs
+ * inside (`sous.intents.running()`, which the engine keeps per chain) has `dryRun: true`, so a
+ * real command running beside a dry run in one process (an MCP server) writes as usual. The
+ * outermost such intent owns the dry run; its `*.after` and `*.error` listeners end it. A config
+ * built for a command line that asks for a dry run (`RunPlan.dryRun`), before any intent runs,
+ * is a planned dry run, which the intent's own dry run takes over.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { RunningIntent } from "@sous-io/sous-plugin-api";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { IndexMeta } from "../../types.js";
 
@@ -85,48 +87,75 @@ export class DryRunState {
     }
 }
 
-/** The dry runs under way in this process. */
+/** Whether an intent run, or an intent's event, has `dryRun: true` in its input. */
+export function asksForDryRun(run: { readonly input?: unknown }): boolean {
+    const input = run.input;
+
+    return typeof input === "object" && input !== null && (input as { dryRun?: unknown }).dryRun === true;
+}
+
+/** The dry runs under way in this process, each scoped to the intent run that asked for it. */
 export class DryRuns {
-    private depth = 0;
-    private state: DryRunState | undefined;
+    /** The dry run of each owning intent run; one never ended (a cancelled run) is dropped with it. */
+    private readonly states = new WeakMap<RunningIntent, DryRunState>();
+    private planned: DryRunState | undefined;
 
-    /** @param temporaryRoot - Where temporary download directories are made. Default: the system's temporary directory. */
-    constructor(private readonly temporaryRoot: () => string = () => os.tmpdir()) {}
+    /**
+     * @param running - The intents the calling code runs inside, outermost first (`sous.intents.running`).
+     * @param temporaryRoot - Where temporary download directories are made. Default: the system's temporary directory.
+     */
+    constructor(
+        private readonly running: () => readonly RunningIntent[],
+        private readonly temporaryRoot: () => string = () => os.tmpdir(),
+    ) {}
 
-    /** The dry run under way, or `undefined` when none is. */
+    /**
+     * The dry run the calling code is in: that of the outermost intent it runs inside that asked for
+     * one; outside any intent, the planned one; otherwise `undefined`.
+     */
     current(): DryRunState | undefined {
-        return this.state;
-    }
+        const running = this.running();
+        const owner = running.find(asksForDryRun);
 
-    /** Enters a dry run: the one under way, or a new one. Every `enter` is matched by one {@link leave}. */
-    enter(): DryRunState {
-        this.depth += 1;
-        this.state ??= new DryRunState(this.temporaryRoot());
-
-        return this.state;
-    }
-
-    /** Leaves a dry run; leaving the outermost one ends it. */
-    leave(): void {
-        if (this.depth === 0) {
-            return;
+        if (owner === undefined) {
+            return running.length === 0 ? this.planned : undefined;
         }
 
-        this.depth -= 1;
+        let state = this.states.get(owner);
 
-        if (this.depth === 0) {
-            this.state?.end();
-            this.state = undefined;
+        if (state === undefined) {
+            state = this.planned ?? new DryRunState(this.temporaryRoot());
+            this.planned = undefined;
+            this.states.set(owner, state);
         }
+
+        return state;
     }
 
     /**
-     * Starts the dry run a command line plans, before its intent runs: the intent's own dry run
-     * takes it over and ends it, and a process that never runs one removes its directory on exit.
+     * Ends the dry run the innermost running intent owns, if it owns one: called from its `.after`
+     * and `.error` listeners. A nested intent with `dryRun: true` owns none, so it ends nothing.
+     */
+    endOwned(): void {
+        const running = this.running();
+        const innermost = running.at(-1);
+
+        if (innermost === undefined || running.find(asksForDryRun) !== innermost) {
+            return;
+        }
+
+        this.states.get(innermost)?.end();
+        this.states.delete(innermost);
+    }
+
+    /**
+     * Starts the dry run a command line plans, seen only outside any intent (the config built before
+     * the intent runs): the intent's own dry run takes it over and ends it, and a process that never
+     * runs one removes its directory on exit.
      */
     plan(): DryRunState {
-        this.state ??= new DryRunState(this.temporaryRoot());
+        this.planned ??= new DryRunState(this.temporaryRoot());
 
-        return this.state;
+        return this.planned;
     }
 }

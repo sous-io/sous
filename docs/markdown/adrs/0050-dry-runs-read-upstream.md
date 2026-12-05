@@ -38,9 +38,11 @@ user ruled:
    upstream; with `--latest` it is the out-of-date view.
 3. **Every dry run reads upstream exactly when the real run would, uses what it read, and writes nothing**:
    not the index cache, the lockfile, the config, the store or any output.
-4. **One in-memory mode on the index cache gives every command this** (the design the user agreed to). While
-   any intent runs with `dryRun: true`, or the command line asks for a dry run before the config is built, the
-   cache keeps every index it reads in memory instead of on disk, and every later read in the run sees it.
+4. **One in-memory mode on the index cache gives every command this** (the design the user agreed to). For
+   code running inside an intent run with `dryRun: true`, or in the config built before an intent the command
+   line plans as a dry run, the cache keeps every index it reads in memory instead of on disk, and every later
+   read in the run sees it. The mode covers only that run: a real command running beside it in the same
+   process writes as usual.
 5. **A recipe a dry run has to read** (its dependencies or questions, which its version's index does not
    record) is downloaded into a temporary directory, removed when the dry run ends and at the latest when the
    process exits, never into the store.

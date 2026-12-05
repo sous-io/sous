@@ -20,7 +20,7 @@ import { publishedToolsFrom, type PublishedTools } from "./published/tools.js";
 import { hostFor } from "./support.js";
 
 /** The parts of `Sous` part B uses; tests hand in stand-ins. */
-export type RuntimeHost = Pick<Sous, "services" | "entities" | "env" | "project" | "reporter" | "emit"> & {
+export type RuntimeHost = Pick<Sous, "services" | "entities" | "env" | "project" | "reporter" | "emit" | "intents"> & {
     readonly engine: { readonly config: BuiltConfig; readonly app?: { readonly version: string } };
 };
 
@@ -33,9 +33,11 @@ export class PartBRuntime {
     /** How many reached recipes the latest build left out, because their files were not on this machine. */
     private leftOut = 0;
     /** The dry runs under way in this process (`index-cache/dry-run.ts`). */
-    readonly dryRuns = new DryRuns();
+    readonly dryRuns: DryRuns;
 
-    constructor(readonly host: RuntimeHost) {}
+    constructor(readonly host: RuntimeHost) {
+        this.dryRuns = new DryRuns(() => host.intents.running());
+    }
 
     /**
      * Records the recipes the `recipes.fetch` contributor downloaded while the config was built. No

@@ -374,8 +374,9 @@ export class IndexCacheCore {
         }
 
         // Overlapping reads of one repository (every recipe of a build downloading at once) share
-        // one upstream read, and so one set of token lookups and one failure.
-        const key = `${target.identity}\u0000${options.latest === true ? "latest" : ""}`;
+        // one upstream read, and so one set of token lookups and one failure. A dry run never shares
+        // one with a real run, since only the real one writes what it read.
+        const key = `${target.identity}\u0000${options.latest === true ? "latest" : ""}\u0000${this.inDryRun() ? "dry" : ""}`;
         let pending = this.inFlight.get(key);
 
         if (pending === undefined) {
