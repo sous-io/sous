@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import { lockShowOutputs, storeGcOutputs } from "../../part-b/intents/lock-intents.js";
 import type { LockDiff, LockShowResult, OutstandingRecommendation, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
-import { describeSize, finish, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
+import { describeSize, finish, isAsked, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
 import { namespaceListOutputs, recipeListOutputs, repoSearchOutputs, subscriptionListOutputs } from "./catalog-outputs.js";
 import { repoAddOutputs } from "./repo-outputs.js";
 import { NO_RECOMMENDATIONS } from "../recommendation-offers.js";
@@ -586,5 +586,26 @@ describe("the recommendation outputs", () => {
 
         expect(list.title).toBe("'quality/review' recommends:");
         expect(list.items).toEqual(["quality/coverage: Finds untested changes.", "the whole namespace 'workflow'"]);
+    });
+});
+
+describe("isAsked", () => {
+    /** A question as an update plan holds it, nothing answering it yet. */
+    function question(definition: Record<string, unknown>): PlannedQuestions["questions"][number] {
+        return { recipe: "workflow/a", definition: { name: "v", required: true, ...definition }, answered: false } as unknown as PlannedQuestions["questions"][number];
+    }
+
+    /** Subscribing and updating ask what no default answers, unless it is optional and of standard priority. */
+    it("should ask a required question with no default, and a high one even when optional", () => {
+        expect(isAsked(question({}))).toBe(true);
+        expect(isAsked(question({ required: false, priority: VariablePriority.High }))).toBe(true);
+        expect(isAsked(question({ default: "x", priority: VariablePriority.High }))).toBe(true);
+    });
+
+    /** A default of standard priority answers it, and an optional question of standard priority is left alone. */
+    it("should not ask a question its default answers, or an optional one of standard priority", () => {
+        expect(isAsked(question({ default: "x" }))).toBe(false);
+        expect(isAsked(question({ required: false }))).toBe(false);
+        expect(isAsked({ ...question({}), answered: true })).toBe(false);
     });
 });

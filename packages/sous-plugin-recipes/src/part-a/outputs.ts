@@ -284,6 +284,20 @@ export function usesDefault(question: PlannedQuestion): boolean {
     return !question.answered && question.unanswerable === undefined && question.definition.default !== undefined && !isHighPriority(question);
 }
 
+/**
+ * Whether subscribing or updating asks a question nothing answers yet: it has no default that
+ * answers it, and it is required or of high priority. An optional variable of standard priority
+ * is left unanswered.
+ *
+ * ```ts
+ * isAsked({ definition: { name: "teamName", required: true }, answered: false, ... }); // true
+ * isAsked({ definition: { name: "notes", required: false }, answered: false, ... }); // false
+ * ```
+ */
+export function isAsked(question: PlannedQuestion): boolean {
+    return !question.answered && question.unanswerable === undefined && !usesDefault(question) && (question.definition.required !== false || isHighPriority(question));
+}
+
 /** Whether subscribing and updating ask the question even when it has a default or is optional. */
 function isHighPriority(question: PlannedQuestion): boolean {
     return question.definition.priority === VariablePriority.High;

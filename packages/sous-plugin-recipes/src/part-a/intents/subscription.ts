@@ -60,7 +60,7 @@ import { answersInPlay, checkProvidedAnswers, holdAnswers } from "../provided-an
 import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
-import { lockDiffLines, type RanFollowUp, usesDefault } from "../outputs.js";
+import { isAsked, lockDiffLines, type RanFollowUp } from "../outputs.js";
 import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
 import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
@@ -835,8 +835,9 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
         reporter.list(plan.recommendations.map(recommendationPlanLine), { title: RECOMMENDATIONS_PLAN_TITLE }, LogLevel.Notice);
     }
 
-    // A question something answers already, or whose default answers it, is not asked (gh-191).
-    const unanswered = plan.newVariables.filter((variable) => !variable.answered && variable.unanswerable === undefined && !usesDefault(variable));
+    // Only the questions the update will ask: not one already answered or answered by its default,
+    // and not an optional one of standard priority.
+    const unanswered = plan.newVariables.filter(isAsked);
 
     if (unanswered.length > 0 || plan.unreadable.length > 0) {
         const questions = unanswered.map((variable) => `${variable.recipe} asks ${variable.definition.name}: answer it with --answer ${variable.definition.name}=<value>`);

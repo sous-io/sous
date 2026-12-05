@@ -400,8 +400,9 @@ What it will and will not do:
 - A repository a newer version needs that the project does not trust goes through the usual trust
   question, and new questions the newer versions ask are asked the way subscribing asks them: a
   default answers a variable unless its priority is `high`, and the run lists the defaults it used.
-  The plan's list "Questions the new versions ask that nothing answers yet" leaves out the questions
-  a default answers.
+  The plan's list "Questions the new versions ask that nothing answers yet" holds only the questions
+  the update will ask: it leaves out the ones a default answers, and optional ones of standard
+  priority.
 - Every recommendation the project has not answered yet is offered, as subscribing offers it
   ([Recommended recipes](#recommended-recipes)): one a newer version brings, and one an earlier run
   left pending. A declined one is not. The plan lists them, marking the ones a new version brings.
