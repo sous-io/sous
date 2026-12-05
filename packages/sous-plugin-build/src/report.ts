@@ -128,18 +128,30 @@ function alone(change: { readonly holder?: string }): string {
 }
 
 /**
- * Why a pin moved, when it moved because a subscription sous provides itself follows the installed
- * sous: `, because the subscription to 'core' follows the installed sous, version 1.0.16`. Empty
- * otherwise.
+ * Why a pin moved: because a subscription sous provides itself follows the installed sous
+ * (`, because the subscription to 'core' follows the installed sous, version 1.0.16`), or because
+ * always-pull is on for it, naming the setting that turned it on (`, because the subscription to
+ * the namespace 'workflow' is set to always pull`). Empty otherwise.
  */
-function whyMoved(change: { readonly key: string; readonly to?: string; readonly holder?: string }, followsSous: BuildPrepareResult["followsSous"]): string {
+export function whyMoved(
+    change: { readonly key: string; readonly to?: string; readonly holder?: string },
+    followsSous: BuildPrepareResult["followsSous"],
+    pulled?: BuildPrepareResult["pulled"],
+): string {
     const follows = change.holder === undefined ? followsSous?.find((entry) => entry.key === change.key && entry.version === change.to) : undefined;
 
-    return follows === undefined ? "" : `, because the subscription to '${follows.subscription}' follows the installed sous, version ${follows.version}`;
+    if (follows !== undefined) {
+        return `, because the subscription to '${follows.subscription}' follows the installed sous, version ${follows.version}`;
+    }
+
+    const pull = pulled?.find((entry) => entry.key === change.key && entry.to === change.to && entry.holder === change.holder);
+
+    // A phrase holding a ", which ..." clause closes it with a comma before the verb.
+    return pull === undefined ? "" : `, because ${pull.setBy}${pull.setBy.includes(", which ") ? "," : ""} is set to always pull`;
 }
 
 /** Reports pins that were added or moved, or says nothing. */
-function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"]): void {
+function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"], pulled?: BuildPrepareResult["pulled"]): void {
     if (diff.unchanged || (diff.added.length === 0 && diff.updated.length === 0)) {
         return;
     }
@@ -147,7 +159,7 @@ function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPre
     reporter.list(
         [
             ...diff.added.map((change) => `pinned: ${change.key} at version ${change.to ?? "?"}${alone(change)}.`),
-            ...diff.updated.map((change) => `${change.key} moved from version ${change.from ?? "?"} to version ${change.to ?? "?"}${alone(change)}${whyMoved(change, followsSous)}.`),
+            ...diff.updated.map((change) => `${change.key} moved from version ${change.from ?? "?"} to version ${change.to ?? "?"}${alone(change)}${whyMoved(change, followsSous, pulled)}.`),
         ],
         {
             title: "Locking subscribed recipes",
@@ -327,7 +339,7 @@ export function reportUnanswerable(unanswerable: readonly DefinedVariable[], rep
 
 /** Reports what preparing did, as a build shows it. */
 export function reportPrepared(result: BuildPrepareResult, reporter: Reporter): void {
-    reportLocked(result.locked, reporter, result.followsSous);
+    reportLocked(result.locked, reporter, result.followsSous, result.pulled);
     reportRestored(result.restored, reporter);
     reportRestoreFailures(result.restored, reporter);
     reportNewer(result.newer, reporter);

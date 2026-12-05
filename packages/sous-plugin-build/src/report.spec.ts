@@ -1,10 +1,43 @@
 import { describe, expect, it } from "vitest";
 import { BufferedReporter, ItemList, LogLevel, messageText, ReportEntryStyle } from "@sous-io/sous-plugin-api";
 import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
-import { filesSummaryLine, prunedForSkippedLine, reportEmptyAnswers, reportLinkedRepos, reportPrepared, reportUnanswered, reportUnincludedMemories, skippedLine } from "./report.js";
+import { filesSummaryLine, prunedForSkippedLine, reportEmptyAnswers, reportLinkedRepos, reportPrepared, reportUnanswered, reportUnincludedMemories, skippedLine, whyMoved } from "./report.js";
 import type { BuildPrepareResult } from "./types.js";
 import { nestedBuildHeading } from "./build.js";
 import { NO_CHANGE, NOTHING_RESTORED } from "./prepare.js";
+
+describe("whyMoved()", () => {
+    /**
+     * whyMoved should say a pin moved because of always-pull, naming the setting that asked for
+     * it, and match a holder's own pin only for that holder.
+     *
+     * whyMoved({ key: "workflow/task-files", to: "1.3.0" }, undefined, [{ key: "workflow/task-files", to: "1.3.0", setBy: "the subscription to the namespace 'workflow'" }]);
+     * // -> ", because the subscription to the namespace 'workflow' is set to always pull"
+     */
+    it("should name the always-pull setting that moved a pin", () => {
+        const pulled = [
+            { key: "workflow/task-files", to: "1.3.0", setBy: "the subscription to the namespace 'workflow'" },
+            { key: "communication/agent-conduct", to: "1.3.0", setBy: "'omakase/house', which brings it in" },
+        ];
+
+        expect(whyMoved({ key: "workflow/task-files", to: "1.3.0" }, undefined, pulled)).toBe(", because the subscription to the namespace 'workflow' is set to always pull");
+        expect(whyMoved({ key: "communication/agent-conduct", to: "1.3.0" }, undefined, pulled)).toBe(", because 'omakase/house', which brings it in, is set to always pull");
+        expect(whyMoved({ key: "workflow/task-files", to: "1.3.0", holder: "a/b" }, undefined, pulled)).toBe("");
+        expect(whyMoved({ key: "other/recipe", to: "1.0.0" }, undefined, pulled)).toBe("");
+    });
+
+    /**
+     * whyMoved should keep the reason of a pin that follows the installed sous.
+     *
+     * whyMoved({ key: "core/sous-skills", to: "1.6.0" }, [{ key: "core/sous-skills", subscription: "core", version: "1.6.0" }]);
+     * // -> ", because the subscription to 'core' follows the installed sous, version 1.6.0"
+     */
+    it("should say a core pin follows the installed sous", () => {
+        expect(whyMoved({ key: "core/sous-skills", to: "1.6.0" }, [{ key: "core/sous-skills", subscription: "core", version: "1.6.0" }])).toBe(
+            ", because the subscription to 'core' follows the installed sous, version 1.6.0",
+        );
+    });
+});
 
 describe("skippedLine()", () => {
     /**

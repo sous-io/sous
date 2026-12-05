@@ -158,6 +158,77 @@ describe("build.prepare", () => {
     });
 
     /**
+     * Always-pull carries down: a recipe a subscription brings in moves when that subscription
+     * always pulls, even from another repository, and the move says which setting asked for it; a
+     * `false` on the recipe itself keeps its pin, and an unrelated recipe stays.
+     *
+     * omakase/house always pulls and holds acme/member and other/lib; acme/stay says false
+     * // -> acme/member and other/lib move; acme/stay and lone/recipe are only reported
+     */
+    it("should move what an always-pull recipe brings in, and say why", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { "omakase/house": { alwaysPull: true }, "lone/recipe": {} }, versions: { "acme/stay": { alwaysPull: false } } };
+                world.lockfile = {
+                    formatVersion: 1,
+                    repos: {},
+                    recipes: {
+                        "omakase/house": locked("1.0.0"),
+                        "acme/member": { ...locked("1.0.0"), requestedBy: ["omakase/house"], kind: "subscribes" },
+                        "acme/stay": { ...locked("1.0.0"), requestedBy: ["omakase/house"], kind: "subscribes" },
+                        "other/lib": { ...locked("1.0.0"), repo: "other", requestedBy: ["acme/member"], kind: "depends" },
+                        "lone/recipe": locked("1.0.0"),
+                    },
+                } as never;
+                world.published = {
+                    "omakase/house": { repo: "acme", namespace: "omakase", version: "1.0.0" },
+                    "acme/member": { repo: "acme", namespace: "acme", version: "1.1.0", requestedBy: ["omakase/house"] },
+                    "acme/stay": { repo: "acme", namespace: "acme", version: "1.1.0", requestedBy: ["omakase/house"] },
+                    "other/lib": { repo: "other", namespace: "other", version: "2.0.0", requestedBy: ["acme/member"] },
+                    "lone/recipe": { repo: "acme", namespace: "lone", version: "1.5.0" },
+                };
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never, { repo: "other", source: "network" } as never], failed: [] };
+            },
+        });
+        const result = await h.run<BuildPrepareResult>("build.prepare");
+
+        expect(result.newer).toEqual([
+            { key: "acme/stay", from: "1.0.0", to: "1.1.0" },
+            { key: "lone/recipe", from: "1.0.0", to: "1.5.0" },
+        ]);
+        expect(result.pulled).toEqual([
+            { key: "acme/member", to: "1.1.0", setBy: "'omakase/house', which brings it in" },
+            { key: "other/lib", to: "2.0.0", setBy: "'acme/member', which brings it in" },
+        ]);
+        expect(result.locked.updated.map((change) => change.key)).toEqual(["acme/member", "other/lib"]);
+    });
+
+    /**
+     * A subscription entry and a `versions` entry for one key that disagree are warned about once
+     * per build, naming the value used; a pin the project's range setting no longer allows is
+     * locked again.
+     *
+     * subscriptions: { acme: { alwaysPull: true } }, versions: { acme: { alwaysPull: false, range: "^2" } }, acme/jira pinned 1.0.0
+     * // -> a warning; a resolve that relocks acme/jira
+     */
+    it("should warn about a disagreement and relock a pin outside the project's range", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { acme: { alwaysPull: true } }, versions: { acme: { alwaysPull: false, range: "^2" } } };
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "2.0.0" } };
+            },
+        });
+
+        await h.run<BuildPrepareResult>("build.prepare", { offline: true });
+
+        expect(h.reporter.messages.map((entry) => String(entry.message)).join("\n")).toContain(
+            "The subscription to 'acme' sets alwaysPull to true, and its entry under 'versions' sets it to false. This build uses the subscription's value, true.",
+        );
+        expect(h.world.resolveCalls).toHaveLength(1);
+    });
+
+    /**
      * A version pinned for one holder alone is compared with the version the newest resolve gives
      * that holder: its own pin there, else the shared version, which the resolver chose within that
      * holder's range. Each is reported apart from the shared version, naming its holder.

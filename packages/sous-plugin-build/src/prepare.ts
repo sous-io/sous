@@ -1,5 +1,5 @@
 import { IntentOutputs, type Context } from "@sous-io/sous-plugin-api";
-import type { LockDiff, RecipesLock, RecipesResolver, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry } from "@sous-io/sous-plugin-recipes/types";
+import type { LockDiff, RecipesLock, RecipesResolver, RecipesVersions, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry } from "@sous-io/sous-plugin-recipes/types";
 import semver from "semver";
 import type { BuildPrepareInput, BuildPrepareResult } from "./types.js";
 
@@ -33,9 +33,9 @@ export const NOTHING_RESTORED: RestoreReport = Object.freeze({ restored: [], alr
  *    so this only lists the core recipes that are active;
  * 2. locking every switched-on subscription the lockfile does not pin yet;
  * 3. restoring what the store is missing, at exactly the pinned versions;
- * 4. checking upstream: a recipe whose repository or subscription prefers newer versions
- *    (`alwaysPull`) moves to the newest version in range; every other newer version is only
- *    reported;
+ * 4. checking upstream: a recipe for which always-pull is on (`recipes.versions`: its own entry,
+ *    its namespace's, a recipe that brings it in and always pulls, or its repository's) moves to
+ *    the newest version in range; every other newer version is only reported;
  * 5. finding the pinned recipes their repository retired, from the indexes now cached.
  *
  * A dry run writes nothing and never goes upstream. A failed upstream check is reported and then
@@ -61,13 +61,18 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
     let current = lock.read();
     let locked: LockDiff = NO_CHANGE;
+    const versions = ctx.services.has("recipes.versions") ? ctx.services.get("recipes.versions") : undefined;
 
-    // 2. Lock new subscriptions, and what the project's own recipes need from other repositories.
+    warnAboutDisagreements(versions, ctx);
+
+    // 2. Lock new subscriptions, what the project's own recipes need from other repositories, and
+    // the recipes whose pin the project's range setting no longer allows.
     const unlocked = Object.entries(subscriptions).filter(([key, entry]) => !isLocked(key, entry, current));
     // A resolver that knows nothing of the project's own recipes (a stand-in) leaves their holds alone.
     const projectChanged = resolver.projectRequests !== undefined && !projectHoldsMatch(resolver.projectRequests(), current);
+    const outOfRange = versions === undefined ? [] : pinsOutsideProjectRange(current, versions);
 
-    if (unlocked.length > 0 || projectChanged) {
+    if (unlocked.length > 0 || projectChanged || outOfRange.length > 0) {
         try {
             // A recipe whose index does not record what it depends on is downloaded to read it;
             // a dry run downloads nothing.
@@ -85,7 +90,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
                 ctx.reporter.problem(unreadableNotWritten(resolved.unreadable));
             }
         } catch (error) {
-            const keys = [...unlocked.map(([key]) => `'${key}'`), ...(projectChanged ? ["what this project's own recipes depend on"] : [])].join(", ");
+            const keys = [...unlocked.map(([key]) => `'${key}'`), ...outOfRange.map((key) => `'${key}'`), ...(projectChanged ? ["what this project's own recipes depend on"] : [])].join(", ");
 
             ctx.reporter.problem(`Sous could not work out which version of ${keys} to use, so nothing from it was compiled.`, { cause: describe(error) });
         }
@@ -105,14 +110,17 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     // 4. Check upstream.
     let checkedUpstream = false;
     const newer: NewerVersion[] = [];
+    const pulled: NonNullable<BuildPrepareResult["pulled"]>[number][] = [];
 
     if (!dryRun && input.offline !== true && Object.keys(current.recipes).length > 0) {
-        const upstream = await checkUpstream(ctx, current, subscriptions);
+        const upstream = await checkUpstream(ctx, current, versions);
 
         checkedUpstream = upstream.checked;
         newer.push(...upstream.newer);
 
         if (upstream.moved.length > 0) {
+            pulled.push(...upstream.moved.map((change) => ({ key: change.key, to: change.to, ...(change.holder === undefined ? {} : { holder: change.holder }), setBy: change.setBy })));
+
             const movedKeys = new Set(upstream.moved.map((change) => change.key));
             try {
                 const resolved = await resolver.resolveSubscriptions({ ...lock.held(current, movedKeys), download: true });
@@ -161,6 +169,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         unanswerable,
         ...(emptyAnswers === undefined || emptyAnswers.length === 0 ? {} : { emptyAnswers }),
         ...(followsSous.length === 0 ? {} : { followsSous }),
+        ...(pulled.length === 0 ? {} : { pulled }),
         ...(retired.length === 0 ? {} : { retired }),
     };
 
@@ -176,8 +185,8 @@ type NewerVersion = BuildPrepareResult["newer"][number];
 interface UpstreamReport {
     /** Whether any index was read from upstream. */
     checked: boolean;
-    /** Newer versions of recipes that prefer them: these move. */
-    moved: NewerVersion[];
+    /** Newer versions of recipes that always pull: these move, each with where its setting came from. */
+    moved: Array<NewerVersion & { setBy: string }>;
     /** Newer versions of every other recipe: only reported. */
     newer: NewerVersion[];
 }
@@ -187,7 +196,7 @@ interface UpstreamReport {
  * nothing held, so each recipe resolves to the newest version its ranges allow. A failed read is a
  * warning; the cached index answers instead.
  */
-async function checkUpstream(ctx: Context, current: Lockfile, subscriptions: Record<string, SubscriptionEntry>): Promise<UpstreamReport> {
+async function checkUpstream(ctx: Context, current: Lockfile, versions: RecipesVersions | undefined): Promise<UpstreamReport> {
     const report: UpstreamReport = { checked: false, moved: [], newer: [] };
     let indexes;
 
@@ -239,8 +248,6 @@ async function checkUpstream(ctx: Context, current: Lockfile, subscriptions: Rec
         return report;
     }
 
-    const repos = ctx.config.get("repos") ?? {};
-
     for (const recipe of latest.resolved) {
         const pinned = current.recipes[recipe.key];
 
@@ -248,14 +255,52 @@ async function checkUpstream(ctx: Context, current: Lockfile, subscriptions: Rec
             continue;
         }
 
-        const preferred = prefersNewer(recipe, subscriptions, repos[recipe.repo]?.alwaysPull === true);
+        // The most specific always-pull setting decides, carried down from the recipes that bring it in.
+        const setting = versions?.alwaysPull(recipe.key, { lockfile: current, repo: recipe.repo });
 
-        for (const change of newerVersions(recipe, pinned)) {
-            (preferred ? report.moved : report.newer).push(stale.has(recipe.repo) ? { ...change, staleIndex: true } : change);
+        for (const found of newerVersions(recipe, pinned)) {
+            const change = stale.has(recipe.repo) ? { ...found, staleIndex: true as const } : found;
+
+            if (setting?.value === true) {
+                report.moved.push({ ...change, setBy: versions!.describeSource(setting.source) });
+            } else {
+                report.newer.push(change);
+            }
         }
     }
 
     return report;
+}
+
+/**
+ * The locked recipes whose version the project's range setting (`recipes.versions`) no longer
+ * allows, such as after a `versions` range was written by hand.
+ *
+ * ```ts
+ * // the lockfile pins workflow/task-files at 2.0.0; versions: { workflow: { range: "^1" } }
+ * pinsOutsideProjectRange(lock, versions); // ["workflow/task-files"]
+ * ```
+ */
+export function pinsOutsideProjectRange(lockfile: Lockfile, versions: RecipesVersions): string[] {
+    return Object.entries(lockfile.recipes)
+        .filter(([key, entry]) => {
+            const range = versions.range(key, { lockfile, repo: entry.repo }).value;
+
+            return range !== "*" && semver.validRange(range) !== null && semver.valid(entry.version) !== null && !semver.satisfies(entry.version, range, { includePrerelease: true });
+        })
+        .map(([key]) => key);
+}
+
+/**
+ * Warns, once per build, about each key whose subscription entry and `versions` entry set one
+ * field differently: the subscription entry's value is the one used.
+ */
+function warnAboutDisagreements(versions: RecipesVersions | undefined, ctx: Context): void {
+    for (const found of versions?.disagreements() ?? []) {
+        ctx.reporter.warn(
+            `The subscription to '${found.key}' sets ${found.field} to ${JSON.stringify(found.subscription)}, and its entry under 'versions' sets it to ${JSON.stringify(found.versions)}. This build uses the subscription's value, ${JSON.stringify(found.subscription)}.`,
+        );
+    }
 }
 
 /**
@@ -290,11 +335,6 @@ function newerVersions(latest: ResolvedRecipe, locked: Lockfile["recipes"][strin
     }
 
     return found;
-}
-
-/** Whether a recipe's repository or subscription prefers a newer in-range version. */
-function prefersNewer(recipe: ResolvedRecipe, subscriptions: Record<string, SubscriptionEntry>, repoPrefers: boolean): boolean {
-    return repoPrefers || subscriptions[recipe.key]?.alwaysPull === true || subscriptions[recipe.namespace]?.alwaysPull === true;
 }
 
 function isNewer(candidate: string, pinned: string): boolean {

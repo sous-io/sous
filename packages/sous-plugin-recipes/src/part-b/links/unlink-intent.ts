@@ -13,7 +13,7 @@ import { blockOutput, dryRunOutput, finish, followUpOutputs, noteOutput, plainRe
 import { effectiveRangeForHolders, findNewerInRange, NEWER_VERSION_CHECK_TIMEOUT_MS, withDeadline } from "../index-cache/freshness.js";
 import { trustedRepos } from "../lock/lock-service.js";
 import { lockedVersions } from "../lock/lockfile-ops.js";
-import { declaredRange, recordedRange } from "../resolver/ranges.js";
+import { declaredRange, intersectRanges, recordedRange } from "../resolver/ranges.js";
 import { plainSubscriptionKey } from "../lock/reachable.js";
 import type { PartBRuntime } from "../runtime.js";
 import { messageOf } from "../support.js";
@@ -246,8 +246,11 @@ async function newerVersions(name: string, ctx: Context): Promise<UnlinkPublishe
         const subscriptions = ctx.config.get<Record<string, SubscriptionEntry>>("subscriptions") ?? {};
         const refs = ctx.services.get("refs.resolver");
         const parse = (written: string) => refs.resolveSync({ input: written, from: "manifest", lookups: false, refusedIsEmpty: true }).refs;
+        const versions = ctx.services.has("recipes.versions") ? ctx.services.get("recipes.versions") : undefined;
+        // The project's own range setting for a recipe: the most specific of the recipe, its namespace and the repository.
+        const projectRange = (recipe: string): string => versions?.range(recipe, { lockfile, repo: name }).value ?? "*";
         const lookup = {
-            subscriptionRange: (recipe: string) => subscriptionRange(recipe, subscriptions),
+            subscriptionRange: (recipe: string) => (subscriptionRange(recipe, subscriptions) === undefined ? undefined : projectRange(recipe)),
             dependencyRange: (holder: string, recipe: string) => {
                 const pinned = lockfile.recipes[holder];
                 const recorded = pinned === undefined ? undefined : index.recipes[holder]?.versions[pinned.version]?.dependencies?.[recipe];
@@ -264,7 +267,7 @@ async function newerVersions(name: string, ctx: Context): Promise<UnlinkPublishe
             // The shared version answers to every holder without a pin of its own; each pin answers to its holder alone.
             for (const locked of lockedVersions(entry)) {
                 const holders = locked.holder === undefined ? entry.requestedBy.filter((holder) => entry.pins?.[holder] === undefined) : [locked.holder];
-                const range = effectiveRangeForHolders(key, holders, lookup);
+                const range = withProjectRange(effectiveRangeForHolders(key, holders, lookup), projectRange(key));
                 const found = range === undefined ? undefined : findNewerInRange({ index, key, lockedVersion: locked.version, range });
 
                 if (found !== undefined) {
@@ -277,6 +280,15 @@ async function newerVersions(name: string, ctx: Context): Promise<UnlinkPublishe
     }
 
     return { checked: true, newer };
+}
+
+/** A holders' range narrowed by the project's own range setting; `undefined` (a holder's range unreadable) stays so. */
+function withProjectRange(range: string | undefined, project: string): string | undefined {
+    if (range === undefined || project === "*") {
+        return range;
+    }
+
+    return range === "*" ? project : intersectRanges(range, project);
 }
 
 /** The range the project's subscription declares for a key: its own entry, else its namespace's. */

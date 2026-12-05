@@ -127,6 +127,12 @@ export interface BuildPrepareResult {
      */
     readonly followsSous?: ReadonlyArray<{ readonly key: string; readonly subscription: string; readonly version: string }>;
     /**
+     * The versions the build moved because always-pull is on for the recipe, each with where that
+     * setting came from (`recipes.versions`), as a noun phrase: `the subscription to the namespace
+     * 'workflow'`, `'omakase/house', which brings it in`. Present when any moved.
+     */
+    readonly pulled?: ReadonlyArray<{ readonly key: string; readonly to: string; readonly holder?: string; readonly setBy: string }>;
+    /**
      * The pinned recipes built here that their repository retired, with the replacements it offers,
      * as the cached indexes say. Absent when there are none.
      */
