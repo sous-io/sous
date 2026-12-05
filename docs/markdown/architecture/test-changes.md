@@ -2438,4 +2438,11 @@ and writes nothing (#332).
 - **New** in `sous-plugin-recipes`: `src/part-b/index-cache/dry-run.spec.ts`; "IndexCacheCore during a dry run"
   (`index-cache.spec.ts`); "RecipeStore while it may not write" and "DryRunAwareStore" (`src/part-a/store.spec.ts`);
   "dry runs" and "browsing" (`test/part-b/intents.test.ts`). In `sous-plugin-build`: "should show what
-  always-pull would move on a dry run, writing nothing" (`test/prepare.test.ts`).
+  always-pull would move on a dry run, writing nothing" (`test/prepare.test.ts`). In `sous-lib-core`:
+  `test/running-intents.test.ts`, for `sous.intents.running()`, which scopes a dry run to the run that asked for it;
+  "dry runs" in `sous-plugin-recipes` gains a dry run and a real run at once, where only the real one writes.
+  In `sous`: `test/integration/dry-runs.test.ts`, every command with a dry run that reads repository data (`build`,
+  `update`, `lock rebuild`, `subscription add`, `remove`, `disable` and `enable`, `repo add`, `remove`, `trust` and
+  `link`, `doctor`, `compile`, `prune`, `migrate`, `vars ask`, `init`), each leaving the sous home and the project
+  unchanged, and showing what it read upstream where its output can. In `sous-plugin-recipes`: "should not read an
+  untrusted repository on a dry run, and say so" (`src/part-a/intents/intents.spec.ts`).

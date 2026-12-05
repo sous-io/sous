@@ -201,6 +201,13 @@ sous.intents.wrap("build", (next) => async (input, ctx) => {
 });
 ```
 
+`sous.intents.running()` lists the intents the calling code runs inside, outermost first, each as
+`{ intent, input }`; `[]` outside any intent. The engine keeps it per chain (in an
+`AsyncLocalStorage`, entered from an intent's `.before` event to its `.after` or `.error` event), so
+code a chain runs (its listeners, the services it calls, a config build it starts) never sees another
+chain running beside it. A nested intent is listed inside its caller; a chain submitted from inside an
+intent starts a list of its own. One run is the same object everywhere, so it can key a `WeakMap`.
+
 7. An intent may declare `toleratesConfigErrors` (`sous upgrade` does). When the config fails to
    build, it still runs, with the partial config the failed build reached and the build's error as a
    warning. Every other intent fails with that error, and the CLI reports it for `--help` too.
@@ -936,6 +943,13 @@ project loads no other plugin:
 None. (The name `sous-plugin-recipes` is an agent decision the user may overrule.)
 
 ## Changes
+
+### 2026-12-05: `sous.intents.running()`
+
+"Intents" gains `sous.intents.running()`, so a plugin can tell which chain its code runs for. The
+index cache's dry-run mode (S6) uses it to cover only the run that asked for a dry run: a real command
+running beside one in a long-running process (an MCP server) still writes the cache and the store.
+The agent's design; not yet reviewed by Luke.
 
 ### 2026-12-05: `RunPlan.dryRun`
 

@@ -80,6 +80,24 @@ export interface IntentRegistry {
     add<const N extends string, S extends SousSchema = SousSchema>(definition: IntentDefinition<N, S>): void;
     /** Wraps an intent's handler. */
     wrap<N extends string>(intent: N, wrapper: IntentWrapper<IntentInputOf<N, unknown>, IntentReturn<N>>): void;
+    /**
+     * The intents the calling code runs inside, outermost first; `[]` outside any intent. Each run
+     * of an intent is one object, the same on every call, from its `.before` listeners to its
+     * `.after` or `.error` listeners, so it can key a `WeakMap`. Code a chain runs (its listeners,
+     * services and a config build it starts) sees that chain only, never another running beside it.
+     *
+     * ```ts
+     * sous.intents.running(); // inside `build` run by `update`: [{ intent: "update", ... }, { intent: "build", ... }]
+     * ```
+     */
+    running(): readonly RunningIntent[];
+}
+
+/** One run of an intent, as {@link IntentRegistry.running} lists it. */
+export interface RunningIntent {
+    readonly intent: string;
+    /** Its checked input, as its `.before` listeners left it. */
+    readonly input: unknown;
 }
 
 /** `sous.services`. */

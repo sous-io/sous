@@ -1366,8 +1366,8 @@ export interface RecipesIndexCache {
     /** Forgets a cached index. */
     forget(repo: string): Promise<void>;
     /**
-     * Whether a dry run is under way in this process: an intent run with `dryRun: true`, or a config
-     * built for a command line that asks for one (`RunPlan.dryRun`). While one is, the cache reads
+     * Whether the calling code runs in a dry run: inside an intent run with `dryRun: true`, or in a config
+     * built for a command line that asks for one (`RunPlan.dryRun`); a run beside it is not. While it is, the cache reads
      * upstream exactly when it otherwise would, keeps what it read in memory instead of on disk (every
      * later read in the run sees it), and recipe downloads go to {@link dryRunDirectory} instead of
      * the store. Nothing on this machine is written.

@@ -152,6 +152,54 @@ describe("dry runs", () => {
     });
 
     /**
+     * A dry run covers only the run that asked for it: a real run going on beside it in the same
+     * process (two chains in an MCP server) writes the cache, the store and the lockfile as usual,
+     * and the dry run still writes nothing of its own.
+     *
+     * lock.rebuild { dryRun: true } and lock.rebuild {} at once // -> only the real one writes
+     */
+    it("should leave a real run beside a dry run writing as usual", async () => {
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": {} }), hosts: [fakeHost([repo], calls)] });
+        const [dry, real] = await Promise.all([
+            engine.handle.submit({ intent: "lock.rebuild", input: { dryRun: true } }, { parallel: true }),
+            engine.handle.submit({ intent: "lock.rebuild", input: {} }, { parallel: true }),
+        ]);
+
+        expect(dry.toPlain().dryRun).toBe(true);
+        expect(real.toPlain().restored.restored).toEqual(["workflow/alpha"]);
+        expect(lockfile().recipes["workflow/alpha"].version).toBe("1.2.0");
+
+        const files = Object.keys(snapshot(home));
+
+        expect(files.some((file) => file.includes("_indexes"))).toBe(true);
+        expect(files.some((file) => file.split(path.sep).join("/").includes("workflow/alpha/1.2.0"))).toBe(true);
+    });
+
+    /**
+     * A dry run run beside a real one writes nothing, even when the real one starts first and ends
+     * last.
+     *
+     * lock.rebuild {} (slow host) and lock.rebuild { dryRun: true } // -> the dry run's downloads are gone
+     */
+    it("should keep a dry run's downloads out of the store while a real run goes on", async () => {
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": {} }), hosts: [fakeHost([repo], calls)] });
+        const real = engine.handle.submit({ intent: "lock.rebuild", input: {} }, { parallel: true });
+        const dry = await engine.handle.submit({ intent: "lock.rebuild", input: { dryRun: true } }, { parallel: true });
+
+        await real;
+
+        expect(dry.toPlain().dryRun).toBe(true);
+
+        const dryFetches = calls.fetches.filter((fetch) => !fetch.destination.startsWith(home));
+
+        for (const fetch of dryFetches) {
+            expect(fs.existsSync(fetch.destination)).toBe(false);
+        }
+
+        expect(engine.config.services.get("recipes.index-cache").inDryRun()).toBe(false);
+    });
+
+    /**
      * After a dry run ends, the same command for real writes the cache and the store as usual.
      *
      * lock.rebuild { dryRun: true }; lock.rebuild {} // -> the second writes the lockfile and the store
