@@ -17,6 +17,8 @@ describe("boolean answers (gh-161, ADR 0038)", () => {
         expect(computeAnswers([flag], ladder({ shared: { SOUS_VAR_JIRA_ENABLED: "No" } })).merged).toEqual({ jiraEnabled: "false" });
         expect(computeAnswers([variable({ name: "jiraEnabled", type: "boolean", example: "true", default: false })], ladder()).merged).toEqual({ jiraEnabled: "false" });
         expect(computeAnswers([variable({ name: "jiraEnabled", type: "boolean", example: "true", default: true })], ladder()).merged).toEqual({ jiraEnabled: "true" });
+        expect(computeAnswers([flag], ladder({ shared: { SOUS_VAR_JIRA_ENABLED: "Enabled" } })).merged).toEqual({ jiraEnabled: "true" });
+        expect(computeAnswers([flag], ladder({ shared: { SOUS_VAR_JIRA_ENABLED: "f" } })).merged).toEqual({ jiraEnabled: "false" });
         expect(booleanNames([flag, variable()])).toEqual(["jiraEnabled"]);
         expect(recipeAnswersSource([flag], { get: () => undefined, has: () => false } as never).booleans?.({} as never)).toEqual(["jiraEnabled"]);
     });
