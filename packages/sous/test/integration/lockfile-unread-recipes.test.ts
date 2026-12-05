@@ -132,11 +132,12 @@ describe("sous doctor with an empty recipe store", () => {
   );
 
   /**
-   * A dry run may fill the machine's recipe store, and says it did (the
-   * user's ruling on #291).
+   * A dry run downloads what it has to read into a temporary directory, never
+   * the machine's recipe store, and says it did (#332, which replaces the
+   * user's ruling on #291 that let it fill the store).
    *
    * SOUS_HOME=<empty> sous doctor --dry-run
-   * // -> "Sous downloaded these recipes into this machine's recipe store to read them: ..."
+   * // -> "Sous downloaded these recipes into a temporary directory, removed when this dry run ends, to read them: ..."
    */
   it(
     "should say which recipes a dry run downloaded",
@@ -146,9 +147,13 @@ describe("sous doctor with an empty recipe store", () => {
       const result = sous(project, home, "doctor", "--dry-run");
 
       expect(result.status, result.output).toBe(0);
-      expect(flat(result.output)).toContain("into this machine's recipe store to read them");
+      expect(flat(result.output)).toContain("into a temporary directory, removed when this dry run ends, to read them");
       expect(flat(result.output)).toMatch(/to read them: lib\/one, support\/base\./);
       expect(lockText(project)).toBe(before);
+
+      // Nothing of either recipe reached the store.
+      const stored = fs.existsSync(home) ? fs.readdirSync(home, { recursive: true }).map(String) : [];
+      expect(stored.some((entry) => entry.split(path.sep).includes("support"))).toBe(false);
     },
     CLI_TIMEOUT
   );

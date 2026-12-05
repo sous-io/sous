@@ -2352,6 +2352,10 @@ and writes nothing (#332).
   (`sous-plugin-doctor/test/doctor.test.ts`): the dry run's note names a temporary directory, removed when the dry
   run ends, instead of this machine's recipe store.
   - **Why:** a dry run downloads into a temporary directory, never the store (#332).
+- **Changed** "should say which recipes a dry run downloaded" (`sous/test/integration/lockfile-unread-recipes.test.ts`):
+  expects the temporary directory in the note, and nothing of the recipes in the sous home.
+  - **Before:** the dry run filled the machine's recipe store and said so (the user's ruling on #291).
+  - **Why:** #332 replaces that ruling: a dry run writes nothing, the store included.
 - **Changed** `sous/test/integration/browse-flags.test.ts`: "should read upstream with --latest and never write to
   the cache" became "should read upstream with --latest and write what it read to the cache"; "should show the
   latest version beside each subscription's pin" and "should show an unreachable repository from the cache,
