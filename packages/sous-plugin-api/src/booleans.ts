@@ -57,3 +57,22 @@ export function indicatesEnabled(
 
     return ENABLED_WORDS.has(word) ? true : DISABLED_WORDS.has(word) ? false : defaultValue;
 }
+
+/**
+ * Whether sous runs in continuous integration (CI): the `CI` environment variable is set, not
+ * empty, and not an "off" spelling. A value `indicatesEnabled` does not recognize (a CI system's
+ * name, say) still means CI. This is the one place sous decides it: no prompts, and a build moves
+ * no pin because of always-pull.
+ *
+ * ```ts
+ * inContinuousIntegration({ CI: "true" });   // -> true
+ * inContinuousIntegration({ CI: "github" }); // -> true
+ * inContinuousIntegration({ CI: "off" });    // -> false
+ * inContinuousIntegration({});               // -> false
+ * ```
+ */
+export function inContinuousIntegration(env: Readonly<Record<string, string | undefined>>): boolean {
+    const ci = env["CI"];
+
+    return ci !== undefined && ci.trim() !== "" && indicatesEnabled(ci, true) === true;
+}
