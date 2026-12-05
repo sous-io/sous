@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous-plugin-doctor",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "sous doctor: runs every check a plugin adds, reports what it found, and offers to fix what it can.",
   "type": "module",
   "license": "Apache-2.0",
