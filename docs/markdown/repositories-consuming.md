@@ -28,7 +28,8 @@ link` on a path instead takes the name that checkout's own manifest suggests, so
 the same repository twice), and
 `--provider github|gitlab|local` names the [provider](repositories-providers.md#how-a-url-is-matched)
 for a host the URL does not give away. `--dry-run` prints what would change without trusting or
-fetching anything, and `-y` accepts trust without being asked; its other spellings are under
+writing anything; it reads the repository's index only when the project already trusts it, and
+otherwise says it did not, and `-y` accepts trust without being asked; its other spellings are under
 [Flags that answer questions](commands.md#flags-that-answer-questions). The entry lands in the
 committed `.sous/conf.d/500-repos.jsonc`, so colleagues inherit the repository and the trust
 decision with it; sous edits that file by key, so your comments and key order survive.
@@ -44,7 +45,8 @@ reads the working tree and honors a version's tag.
 
 ## Find a recipe
 
-These commands read the cached indexes and the lockfile; all work offline and download nothing:
+These commands read each trusted repository's index the way a build does, and the lockfile; none
+of them downloads a recipe:
 
 ```bash
 sous search qa                 # names and descriptions everywhere; --limit defaults to 25
@@ -53,20 +55,24 @@ sous namespace show workflow   # one namespace and the recipes in it
 sous recipe list               # every recipe, latest version, pinned version, subscribed
 ```
 
-The cache can be behind what a repository has published since. Every one of these commands, plus
-`sous recipe show`, `sous repo list` and `sous subscription list`, takes two flags that combine:
+Each of them, plus `sous recipe show`, `sous repo list` and `sous subscription list`, answers from
+the cached index while it is younger than the freshness window (`store.freshnessSeconds`, five
+minutes by default); an older one, or one never read, is read from upstream and written to the
+cache first. A recipe someone released a few minutes ago therefore shows up with no flag. A
+repository that cannot be reached is shown from the cache and named as not checked. Two flags
+change this, and they combine:
 
-- `--latest` (also `--remote`) reads each index from upstream instead. Nothing it fetches is
-  written to the cache; only a command that resolves versions changes what the cache holds. A
-  repository that cannot be reached is shown from the cache and named as not checked.
+- `--latest` (also `--remote`) reads each index from upstream now, however recently it was read,
+  and writes it to the cache, so a later command without the flag never shows less.
 - `--installed` narrows the listing to what this project has installed, at the version the
-  lockfile pins. A recipe from a linked repository is marked `linked`, because builds read it from
+  lockfile pins. On its own it never goes upstream, so it works offline. A recipe from a linked
+  repository is marked `linked`, because builds read it from
   the checkout instead of that version.
 
 `sous recipe list --installed --latest` is the out-of-date view: every installed recipe, with
 upstream's newest version beside the installed one.
 
-Read `sous recipe show` before subscribing. It works offline, from the index alone: every published
+Read `sous recipe show` before subscribing. It reads the index alone: every published
 version, what the version depends on (the manifest entry that brings each dependency in, whether it
 is a co-subscription whose files land here or a build dependency, and the range of versions it
 may take), every recipe a subscription would install, and every question that would ask. Only the
@@ -132,7 +138,7 @@ both name the range recorded (`any version`, or `^1.2.0`).
 A few flags change how it runs: `--yes` answers yes to the subscribe confirmation and the trust
 question (but not to [recommendations](#recommended-recipes)), `--accept-recommendations` and
 `--decline-recommendations` answer every recommendation, `--answer <name>=<value>` answers a recipe's question ahead of time, `--dry-run` prints what
-would be installed without writing or downloading anything, and `--non-interactive` fails instead of
+would be installed without writing anything (see [Dry runs](#dry-runs)), and `--non-interactive` fails instead of
 asking, naming the flag that would have answered. `sous subscription add --help` lists every flag.
 
 A recipe may require sous plugins from npm, each with a version range. When a required plugin is
@@ -337,9 +343,9 @@ stored value nothing reads. Names are camelCase, as the recipe declares them; th
 `namespace/recipe.name` key works too when two recipes publish the same name, and everything after
 the first `=` is the answer. `--answers-file answers.yaml` reads a YAML or JSON file of them.
 
-?> A dry run downloads nothing. A recipe your machine does not hold yet is described from the
-questions its repository's index records; one released before sous recorded questions there cannot
-be, so the run still succeeds and names it.
+?> A dry run reads a recipe's questions from its repository's index. For one released before sous
+recorded questions there, it downloads the recipe into a temporary directory to read them, and
+removes the directory when it ends; when that download fails, the run still succeeds and names it.
 
 ## See what you have
 
@@ -353,8 +359,9 @@ $ sous subscription list
 
 A namespace subscription names every recipe it holds, each with the version the lockfile pins. A
 subscription that has never been built has nothing pinned yet, and its cell reads `pinned on first
-build` instead. The `Latest version` column beside it is read from the cache, or from upstream with
-`--latest`.
+build` instead. The `Latest version` column beside it is read as every browsing command reads an
+index: from the cache while it is fresh, from upstream once it is not, and from upstream always
+with `--latest`.
 
 `sous repo list` shows each trusted repository with its provider, origin, whether it is linked, its
 recipe count and its URL; `--verbose` adds a `Namespaces:` line under each row. `sous lock show`
@@ -418,9 +425,10 @@ What it will and will not do:
   `sous build` move it the same way, and say so: the subscribe plan names the move before it asks,
   and the build says the pin moved because `core` follows the installed sous.
 
-It rebuilds the project afterwards. `--dry-run` fetches the indexes and prints the plan, and
-downloads no recipe and writes nothing, so the dependencies and questions of a version this machine
-does not hold yet are named rather than listed. `--no-build` skips the rebuild.
+It rebuilds the project afterwards. `--dry-run` reads the indexes upstream as the real update does
+and prints the plan, writing nothing; a version whose dependencies or questions its index does not
+record is downloaded into a temporary directory to read them, as described under
+[Dry runs](#dry-runs). `--no-build` skips the rebuild.
 
 ## Remove a subscription
 
@@ -578,7 +586,10 @@ depends on one decides for itself when to stop.
 
 A build holds the versions the lockfile pins and does not talk to the network on every run. Sous
 asks a repository for a newer index only when it has never asked, when the freshness window has
-lapsed (`store.freshnessSeconds`, five minutes by default), or when a command forces it; a failed
+lapsed (`store.freshnessSeconds`, five minutes by default), or when a command forces it (`--latest`,
+and `sous update`, which always reads upstream). The browsing commands (`sous search`, `recipe list`
+and the others under [Find a recipe](#find-a-recipe)) follow the same window, and so does every
+`--dry-run`; a failed
 check never breaks a build, because the cached index is used instead. When a recipe or a version
 is missing from the cached index, sous asks upstream once more before reporting it, so a recipe
 released moments ago is found straight away. Always-pull changes what
@@ -609,6 +620,21 @@ lockfile's pins. `sous repo gc` collects it back to its size cap, evicting least
 entries first, and protects everything this project's lockfile pins whatever that does to the
 total. The cap is `store.maxBytes`, one gigabyte by default; `--max-bytes 268435456` (256
 megabytes) overrides it for one run, and `--dry-run` reports what would go.
+
+## Dry runs
+
+Every command that takes `--dry-run` shows what the real run would do, and writes nothing on your
+machine: not the index cache, the lockfile, the config, the store or any file it would build. It
+reads upstream exactly when the real run would, and uses what it read for the rest of the run, so
+`sous build --dry-run` shows the pins always-pull would move and the newer versions published, and
+`sous update --dry-run` shows the plan against what repositories publish now.
+
+- A recipe the dry run has to read, because its repository's index does not record its
+  dependencies or questions, is downloaded into a temporary directory that is removed when the
+  command ends, even when it fails. The store is not touched.
+- A repository the project does not trust yet is never read; the output names it and says it was
+  not read.
+- What the dry run read upstream is not cached, so the real run reads it again.
 
 ## Run sous in CI, or from an agent
 

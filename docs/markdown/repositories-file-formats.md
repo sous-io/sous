@@ -503,7 +503,7 @@ has no recipe key to record it under. All of them are written even when empty (`
 `sous subscription add --dry-run` list everything a subscription installs and every question it asks, and
 the resolver walks a recipe whose files are not on the machine from its index entry just as it would walk
 its manifest. A version recorded before a release wrote these fields keeps its entry as it is; its questions
-are known only once its files are fetched, and the dry run names it as such.
+are known only once its files are fetched, so a dry run downloads it into a temporary directory to read them.
 
 **A published version's entry is frozen.** Its dependencies are recorded once, when the version is first
 published, and every later release carries the entry forward exactly as published, like its hash; releasing

@@ -33,9 +33,13 @@ finds by walking up from the working directory.
   command takes it.
 - `--non-interactive` never asks anything. A run that would have asked fails instead, naming the question and
   the flag that would have answered it.
-- `--dry-run` prints what the command would do, and writes and downloads nothing. It asks nothing either,
-  except `sous vars ask --dry-run`, which asks its questions in a terminal to show what each answer would
-  write.
+- `--dry-run` prints what the command would do, and writes nothing: no cache, lockfile, config, store or
+  output file. It reads upstream exactly when the real run would, so it shows what the real run would find.
+  What it has to download to read (a recipe's dependencies or questions, when its repository's index does
+  not record them) goes to a temporary directory that is removed when the command ends, even when it fails.
+  A repository the project does not trust yet is never read, and the output says which one was not read. A
+  dry run asks nothing either, except `sous vars ask --dry-run`, which asks its questions in a terminal to
+  show what each answer would write.
 
 Sous asks a question only when it can. Piping output, redirecting it to a file and running in CI therefore do
 what `--non-interactive` does; see [When sous cannot ask](repositories-consuming.md#when-sous-cannot-ask).
@@ -70,13 +74,16 @@ the Node build.
 ## Flags that browse
 
 The commands that show published versions (`recipe list` and `show`, `namespace list` and `show`, `repo list`,
-`search` and `subscription list`) read only the cached repository indexes by default, so they work offline and
-fast. Two flags change that, and they combine:
+`search` and `subscription list`) read each repository's index the way a build does: the cached copy while it
+is younger than the freshness window (`store.freshnessSeconds`, five minutes by default), and otherwise a fresh
+read from upstream, written to the cache before they answer. A recipe released a few minutes ago therefore
+shows up without any flag. A repository that cannot be reached is shown from the cache and named as not
+checked. Two flags change that, and they combine:
 
-- `--latest` (also `--remote`) reads each repository's index from upstream instead of the cache, without
-  writing it to the cache. A repository that cannot be reached is shown from the cache and named as not
-  checked.
-- `--installed` shows only what this project has installed, at the version its lockfile pins.
+- `--latest` (also `--remote`) reads each repository's index from upstream now, however recently it was read,
+  and writes it to the cache.
+- `--installed` shows only what this project has installed, at the version its lockfile pins. On its own it
+  never goes upstream, so it works offline.
 
 `sous recipe list --installed --latest` shows each installed recipe beside upstream's newest version: the
 out-of-date view.
@@ -375,7 +382,8 @@ choice made on each run.
 | `--ignore-failed-assertions` | A failed assertion at level error; the file is then written |
 | `--keep-going` | Both |
 
-`--dry-run` runs the `check` handlers (they only report), works out every edit and checks every assertion, and
+`--dry-run` checks upstream as a real build does, so it lists the pins always-pull would move and the newer
+versions published; it runs the `check` handlers (they only report), works out every edit and checks every assertion, and
 writes nothing; it runs no `beforeBuild` or `afterBuild` handler, since those act. Watch mode runs every step on
 each rebuild, with the flags it was started with. `sous prune` runs none of the handlers and no edits. The other
 commands that build (`init`, `launch`, `subscription add` and the like) run the same steps without these flags,
@@ -513,8 +521,8 @@ problem it finds, asking before each fix. Its checks, in order:
    error is a problem; one at level warn is a warning. No fix.
 8. The files sous wrote are present and unchanged (fix: build).
 
-Plugins add checks of their own. `--dry-run` reports and changes nothing in the project (it may download
-recipes into this machine's recipe store, and says so); `--yes` applies every fix without asking and takes the
+Plugins add checks of their own. `--dry-run` reports and changes nothing (a recipe it has to download to
+read goes to a temporary directory removed when it ends, and it says so); `--yes` applies every fix without asking and takes the
 default answer to each migration's question; `--answer <name>=<value>` answers one question, a migration's or a
 recipe variable's; `--only <check>` runs one check. It ends with exit code 1 when a problem remains. Migrations
 waiting for an answer nobody could give (no terminal, no `--yes`, no `--answer`) are listed by name, each with
@@ -767,7 +775,7 @@ sous sub ls
 
 ## namespace and recipe
 
-Browse what the trusted repositories publish, offline, and the project's own recipes, which are listed
+Browse what the trusted repositories publish (read as [Flags that browse](#flags-that-browse) says), and the project's own recipes, which are listed
 under the reserved repository name `project` (see [Your project's own recipes](project-recipes.md)). For
 those, `Latest` reads `working copy` and `Subscribed` reads `yes, its own`; a "Namespace from" column (in
 `recipe show`, a field) says where each namespace was worked out from, and `recipe list` adds a note
@@ -793,7 +801,7 @@ Inspects and repairs the project's lockfile, `.sous/sous.lock.json`.
 - `lock rebuild` recomputes the lockfile from scratch from the subscriptions, the project's own recipes and the
   cached indexes: the repair for a lockfile damaged by a hand edit or a bad merge. A recipe whose index does not record what it depends on
   is downloaded to read its manifest; when one cannot be, nothing is written and the command fails, naming it.
-  `--dry-run` downloads nothing.
+  `--dry-run` reads and downloads the same, into a temporary directory, and writes nothing.
 
 ```bash
 sous lock rebuild --dry-run

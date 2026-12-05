@@ -2329,3 +2329,44 @@ block in each hook (ADR 0047).
 - **Changed** the e2e scenarios `e2e/scenarios/01-basics.mjs` ("init --hooks sets up .githooks, the script and the
   prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
   after-install script and `core.hooksPath` is `.githooks`).
+
+### Browsing refreshes a stale index, and every dry run reads upstream and writes nothing (sous-plugin-recipes, sous-plugin-build, sous-plugin-doctor, sous; #327, #332)
+
+Browsing commands read an index the way a build does and `--latest` caches what it reads (#327); every
+`--dry-run` reads upstream when the real run would, downloads what it must read into a temporary directory,
+and writes nothing (#332).
+
+- **Changed** "should read the indexes upstream once when a ref is missing from the cached copies"
+  (`sous-plugin-recipes/src/part-a/intents/intents.spec.ts`): the stand-in cache counts `get(repo, { latest: true })`
+  instead of `fetchUpstream`.
+  - **Why:** browsing no longer reads through `fetchUpstream` to leave the cache alone; `--latest` reads through
+    the cache and writes it.
+- **Changed** "should open with the command variables, then a titled table, and give machines an object"
+  (`sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`): `Reading` is `BROWSING_DEFAULT_READING` ("the cached
+  indexes, each read again upstream once older than the freshness window") instead of "the cached indexes".
+  - **Why:** the default read now refreshes an index older than the window.
+- **Changed** "should write nothing on a dry run" (`sous-plugin-build/test/build.test.ts`): the upstream check
+  runs once (`indexCalls` 1, was 0).
+  - **Why:** a dry run checks upstream as the real build does.
+- **Changed** "should say what it downloaded, and report a pin whose holders changed"
+  (`sous-plugin-doctor/test/doctor.test.ts`): the dry run's note names a temporary directory, removed when the dry
+  run ends, instead of this machine's recipe store.
+  - **Why:** a dry run downloads into a temporary directory, never the store (#332).
+- **Changed** `sous/test/integration/browse-flags.test.ts`: "should read upstream with --latest and never write to
+  the cache" became "should read upstream with --latest and write what it read to the cache"; "should show the
+  latest version beside each subscription's pin" and "should show an unreachable repository from the cache,
+  marked not checked" expect the cached latest version 1.1.0 (was 1.0.0), which the earlier `--latest` cached.
+  - **Why:** `--latest` writes the cache (#327).
+- **Changed** "should say which recipes a dry run could not describe" (`sous/test/integration/repositories.test.ts`)
+  -> "should describe a recipe a dry run had to download, leaving the store as it was".
+  - **Before:** the dry run downloaded nothing and named the recipe it could not describe.
+  - **Why:** a dry run downloads what it has to read into a temporary directory, never the store (#332).
+- **Changed** "should print the plan and write nothing on a dry run"
+  (`sous/test/integration/subscription-update.test.ts`): expects the dependency the new version brings ("Adding
+  support/base version 1.0.0") instead of the note that its dependencies were not shown, and that the sous home
+  is unchanged.
+  - **Why:** as above.
+- **New** in `sous-plugin-recipes`: `src/part-b/index-cache/dry-run.spec.ts`; "IndexCacheCore during a dry run"
+  (`index-cache.spec.ts`); "RecipeStore while it may not write" and "DryRunAwareStore" (`src/part-a/store.spec.ts`);
+  "dry runs" and "browsing" (`test/part-b/intents.test.ts`). In `sous-plugin-build`: "should show what
+  always-pull would move on a dry run, writing nothing" (`test/prepare.test.ts`).
