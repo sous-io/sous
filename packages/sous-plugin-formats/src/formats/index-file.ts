@@ -135,6 +135,30 @@ export const indexRecommendationSchema = forwardCompatibleObject({
   reason: z.string().optional(),
 });
 
+/**
+ * One item a published version installs into a subscriber: a skill, a memory, a prompt, a config
+ * file, or an item of a kind a plugin adds. A release records one per item, so a consumer can say
+ * what an update adds, changes and removes without fetching either version (ADR 0052).
+ *
+ * The kind is kept as a plain string, so a kind a later sous or a plugin adds never breaks this
+ * reader.
+ */
+export const indexContentItemSchema = forwardCompatibleObject({
+  /** The manifest's `kind` for the group it came from: `skills`, `memories`, `prompts`, `config`, or a plugin's. */
+  kind: z.string().min(1, "must not be empty"),
+  /**
+   * The item's name: a skill's folder (or a lone file's name without its extensions), a memory's or
+   * a prompt's path under its pattern's folder without its extensions, any other file's path under
+   * its pattern's folder with `.tpl.` removed.
+   */
+  name: z.string().min(1, "must not be empty"),
+  /**
+   * A hash over the item's files (each one's path inside the item and its git object id), so two
+   * versions' items can be told apart without their files: equal hashes mean the same files.
+   */
+  hash: contentHashSchema,
+});
+
 /** One published version of one recipe. */
 export const indexVersionSchema = forwardCompatibleObject({
   /** Content hash of the recipe folder at this version, verified after every fetch. */
@@ -200,6 +224,13 @@ export const indexVersionSchema = forwardCompatibleObject({
    * predates recommendations.
    */
   recommends: z.array(indexRecommendationSchema).optional(),
+  /**
+   * What this version installs into a subscriber, one entry per item, ordered by kind then name;
+   * see `indexContentItemSchema`. An empty list means it installs nothing; an absent field means
+   * the release that recorded the version predates contents (sous 1.6.0), so an update to or from
+   * it cannot say which items changed.
+   */
+  contents: z.array(indexContentItemSchema).optional(),
 });
 
 /** One recipe, with every version the repo publishes of it. */
@@ -392,6 +423,9 @@ export type IndexVersion = z.infer<typeof indexVersionSchema>;
 
 /** One resolved dependency of one published version. */
 export type IndexDependency = z.infer<typeof indexDependencySchema>;
+
+/** One item a published version installs. */
+export type IndexContentItem = z.infer<typeof indexContentItemSchema>;
 
 /** One recommendation of one published version. */
 export type IndexRecommendation = z.infer<typeof indexRecommendationSchema>;

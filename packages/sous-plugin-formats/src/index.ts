@@ -146,12 +146,13 @@ export {
     VARIABLE_NAME_PATTERN,
     ENV_VAR_NAME_PATTERN,
 } from "./formats/common.js";
-export type { DependencyRefChecker } from "./formats/recipe-manifest.js";
+export type { DependencyRefChecker, PossibleContentGroup } from "./formats/recipe-manifest.js";
 export {
     branchValues,
     CONTENT_KINDS,
     isManifestExpression,
     parseRecipeContentGroup,
+    possibleContentGroups,
     possibleContentKinds,
     recommendationsOf,
 } from "./formats/recipe-manifest.js";
