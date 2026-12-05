@@ -25,8 +25,8 @@ export async function askFollowUp(ctx: Context, flags: RecipeChangeFlags & Answe
         return { intent: "vars.ask", skipped: "nothing new to ask" };
     }
 
-    // `within`, not `recipe`: naming a recipe would ask its optional questions too, while a
-    // subscription asks only what the new recipes require and nobody answered, as before 1.0.
+    // `within`, not `recipe`: naming a recipe would ask every one of its questions, while `within`
+    // asks as subscribing does (`VarsAskInput.within` says what that is).
     const result = await ctx.run("vars.ask", {
         ...(recipes.length === 0 ? {} : { within: [...recipes] }),
         ...(flags.answer === undefined ? {} : { answer: flags.answer }),
