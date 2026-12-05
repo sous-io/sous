@@ -207,7 +207,7 @@ export default {
     });
 
     await t.step("init --hooks sets up .githooks, the worktree script and the prepare script", () => {
-      const dir = t.project({ name: "hooked-proj", packageJson: { scripts: { prepare: "echo before" } } });
+      const dir = t.project({ dir: "hooked-proj", name: "hooked-proj", packageJson: { scripts: { prepare: "echo before" } } });
       expectExit(t.sous(["init", "--hooks", "--no-pull-hooks", "--no-build"], { cwd: dir }));
       const pkg = JSON.parse(t.read("package.json", dir));
       assert.equal(pkg.scripts.prepare, "echo before && node scripts/init-new-worktree.mjs after-install");
