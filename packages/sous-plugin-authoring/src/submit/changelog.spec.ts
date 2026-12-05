@@ -17,9 +17,7 @@ import {
   BREAKING_VARIABLE_WARNING,
   buildChangelog,
   changelogIsEmpty,
-  compareVariables,
   composeProposalBody,
-  isTightened,
   readManifestsAt as readAt,
   renderChangelog,
   changelogOutputs,
@@ -30,6 +28,8 @@ import {
 } from "./changelog.js";
 
 const tools = testTools();
+/** The comparison `recipes.published` owns, which `repo submit` hands the changelog. */
+const compareVariables = (before: readonly VariableDefinition[], after: readonly VariableDefinition[]) => tools.published.compareVariables(before, after);
 const parseRecipeManifest = (value: unknown, label: string) => recipeManifestParser.parse(value, label);
 const parseRepoManifest = (value: unknown, label: string) => repoManifestParser.parse(value, label);
 const validateRepo = (dir: string) => validate(tools, dir);
@@ -75,11 +75,6 @@ function snapshot(namespaces: string[], recipes: RecipeManifest[]): ManifestSnap
   };
 }
 
-/** A parsed variable definition. */
-function parsedVariable(name: string, extra: Record<string, unknown> = {}): VariableDefinition {
-  return recipe("core/x", "1.0.0", { variables: [variable(name, extra)] }).variables![0]!;
-}
-
 describe("buildChangelog()", () => {
   /**
    * Every kind of change the manifests can show is listed: recipes added and
@@ -110,7 +105,7 @@ describe("buildChangelog()", () => {
       baseBranch: "main",
       base,
       head,
-      changedPaths: ["recipes/core/kept/skills/one.md"],
+      compareVariables, changedPaths: ["recipes/core/kept/skills/one.md"],
     });
 
     expect(changelog.recipesAdded).toEqual([
@@ -138,7 +133,7 @@ describe("buildChangelog()", () => {
       baseBranch: "main",
       base: undefined,
       head: snapshot(["core"], [recipe("core/x", "1.0.0")]),
-      changedPaths: [],
+      compareVariables, changedPaths: [],
     });
 
     expect(changelog.compared).toBe(false);
@@ -156,7 +151,7 @@ describe("buildChangelog()", () => {
       baseBranch: "main",
       base: snapshot(["core"], [recipe("core/new", "1.0.0"), recipe("core/old", "0.3.0")]),
       head: { ...head, repo: { ...head.repo, retired: { "core/old": { replacements: ["core/new", "github://acme/recipes/tools/old"] } } } },
-      changedPaths: [],
+      compareVariables, changedPaths: [],
     });
 
     expect(changelog.recipesRemoved).toEqual([{ key: "core/old", version: "0.3.0", replacements: ["core/new", "github://acme/recipes/tools/old"] }]);
@@ -166,82 +161,31 @@ describe("buildChangelog()", () => {
   });
 });
 
-describe("compareVariables()", () => {
+describe("buildChangelog() variables", () => {
   /**
-   * A removed variable is always flagged as breaking; a changed one is flagged
-   * only when it accepts less than before.
+   * Each variable change the comparison reports is listed under the recipe it belongs to; the
+   * comparison itself is `recipes.published`'s, tested in sous-plugin-recipes.
+   *
+   * buildChangelog({ base: x with [gone, reworded], head: x with [reworded (new prompt)] }).variables;
+   * // -> [{ recipe: "core/x", name: "reworded", change: "changed", ... }, { recipe: "core/x", name: "gone", change: "removed", ... }]
    */
-  it("should flag removals and tightening, and nothing else", async () => {
-    const changes = compareVariables(
-      "core/x",
-      [
-        parsedVariable("gone") as VariableDefinition,
-        parsedVariable("reworded"),
-        parsedVariable("narrowed", { validate: { maxLength: 20 } }),
-      ],
-      [
-        parsedVariable("reworded", { prompt: "Say it differently?" }),
-        parsedVariable("narrowed", { validate: { maxLength: 10 } }),
-      ]
-    );
+  it("should list each variable change under its recipe", async () => {
+    const snapshot = (variables: Record<string, unknown>[]): ManifestSnapshot => ({
+      repo: parseRepoManifest({ formatVersion: 1, name: "test", recipes: ["recipes/core/x"] }, "sous.repo.yaml"),
+      recipes: new Map([["core/x", { path: "recipes/core/x", manifest: recipe("core/x", "1.0.0", { variables }) as PublishableRecipeManifest }]]),
+    });
+    const changelog = buildChangelog({
+      baseBranch: "main",
+      base: snapshot([variable("gone"), variable("reworded")]),
+      head: snapshot([variable("reworded", { prompt: "Say it differently?" })]),
+      compareVariables,
+      changedPaths: [],
+    });
 
-    expect(changes).toEqual([
+    expect(changelog.variables).toEqual([
       { recipe: "core/x", name: "reworded", change: "changed", fields: ["prompt"], breaking: false },
-      { recipe: "core/x", name: "narrowed", change: "changed", fields: ["validate"], breaking: true },
       { recipe: "core/x", name: "gone", change: "removed", breaking: true },
     ]);
-  });
-});
-
-describe("isTightened()", () => {
-  /**
-   * Each way a rule can reject something it used to accept counts as
-   * tightening; loosening does not.
-   *
-   * isTightened(before({ min: 1 }), after({ min: 5 }));  // -> true
-   */
-  it("should recognize every way a definition can accept less", async () => {
-    const pairs: Array<[Record<string, unknown>, Record<string, unknown>, boolean]> = [
-      [{}, { validate: { pattern: "^a" } }, true],
-      [{ validate: { minLength: 1 } }, { validate: { minLength: 3 } }, true],
-      [{ validate: { maxLength: 9 } }, { validate: { maxLength: 3 } }, true],
-      [{ validate: { min: 1 } }, { validate: { min: 5 } }, true],
-      [{ validate: { max: 9 } }, { validate: { max: 5 } }, true],
-      [{ required: false }, { required: true }, true],
-      [{ type: "string" }, { type: "url", example: "https://example.com" }, true],
-      [
-        { type: "enum", example: "a", validate: { enum: ["a", "b"] } },
-        { type: "enum", example: "a", validate: { enum: ["a"] } },
-        true,
-      ],
-      [{ validate: { maxLength: 3 } }, { validate: { maxLength: 9 } }, false],
-      [{ required: true }, { required: false }, false],
-      [{}, { prompt: "Reworded?" }, false],
-    ];
-
-    for (const [before, after, expected] of pairs) {
-      expect(isTightened(parsedVariable("v", before), parsedVariable("v", after))).toBe(expected);
-    }
-  });
-
-  /**
-   * Taking `allowEmpty: true` away rejects the empty answer it used to accept, so
-   * it tightens; giving it does not.
-   *
-   * isTightened(before({ allowEmpty: true }), after({}));  // -> true
-   * isTightened(before({}), after({ allowEmpty: true }));  // -> false
-   */
-  it("should count taking allowEmpty away as tightening, and giving it as not", () => {
-    const pairs: Array<[Record<string, unknown>, Record<string, unknown>, boolean]> = [
-      [{ required: false, allowEmpty: true }, { required: false }, true],
-      [{ required: false, allowEmpty: true }, { required: false, allowEmpty: false }, true],
-      [{ required: false }, { required: false, allowEmpty: true }, false],
-      [{ required: false, allowEmpty: true }, { required: false, allowEmpty: true }, false],
-    ];
-
-    for (const [before, after, expected] of pairs) {
-      expect(isTightened(parsedVariable("v", before), parsedVariable("v", after))).toBe(expected);
-    }
   });
 });
 
@@ -254,7 +198,7 @@ describe("changelogOutputs()", () => {
     const reporter = new BufferedReporter();
     const base = snapshot(["core"], [recipe("core/x", "1.0.0", { variables: [variable("gone")] })]);
     const head = snapshot(["core"], [recipe("core/x", "2.0.0")]);
-    const changelog = buildChangelog({ baseBranch: "main", base, head, changedPaths: [] });
+    const changelog = buildChangelog({ baseBranch: "main", base, head, compareVariables, changedPaths: [] });
     const outputs = changelogOutputs(changelog);
 
     reportChangelogWarnings(reporter, changelog);
@@ -275,7 +219,7 @@ describe("renderChangelog()", () => {
     const head = snapshot(["core"], [recipe("core/x", "2.0.0")]);
 
     const text = renderChangelog(
-      buildChangelog({ baseBranch: "main", base, head, changedPaths: [] })
+      buildChangelog({ baseBranch: "main", base, head, compareVariables, changedPaths: [] })
     );
 
     expect(text).toContain("## What merging this changes");
@@ -294,7 +238,7 @@ describe("renderChangelog()", () => {
     const same = snapshot(["core"], [recipe("core/x", "1.0.0")]);
 
     const text = renderChangelog(
-      buildChangelog({ baseBranch: "main", base: same, head: same, changedPaths: [] })
+      buildChangelog({ baseBranch: "main", base: same, head: same, compareVariables, changedPaths: [] })
     );
 
     expect(text).toContain("Merging changes no recipe, namespace, version or variable.");
@@ -316,7 +260,7 @@ describe("renderChangelog()", () => {
         baseBranch: "main",
         base: same,
         head: same,
-        changedPaths: ["recipes/core/x/skills/one.md"],
+        compareVariables, changedPaths: ["recipes/core/x/skills/one.md"],
       })
     );
 
@@ -334,7 +278,7 @@ describe("composeProposalBody()", () => {
    */
   it("should put the description before the changelog", async () => {
     const same = snapshot(["core"], [recipe("core/x", "1.0.0")]);
-    const changelog = buildChangelog({ baseBranch: "main", base: same, head: same, changedPaths: [] });
+    const changelog = buildChangelog({ baseBranch: "main", base: same, head: same, compareVariables, changedPaths: [] });
 
     expect(composeProposalBody("  Why this matters.  ", changelog)).toMatch(
       /^Why this matters\.\n\n## What merging this changes/

@@ -195,6 +195,33 @@ describe("messages about preparing", () => {
     });
 
     /**
+     * Under a moved pin, and under a newer version, the build shows what the update changes, as
+     * labels and values under the line naming it (ADR 0052).
+     *
+     * reportPrepared({ locked: { updated: [a/c 1.0.0 -> 1.1.0] }, newer: [a/b 1.0.0 -> 1.2.0], changes: [...] });
+     * // -> "- a/c moved from version 1.0.0 to version 1.1.0." then "  Added: the skill resume-task"
+     * //    newer entry a/b with facts [{ label: "Removed", value: "the memory task-file-rules" }]
+     */
+    it("should show what each moved pin and each newer version changes", () => {
+        const reporter = new BufferedReporter();
+        const change = (key: string, from: string, to: string, summary: Array<{ label: string; value: string }>) => ({ key, repo: "r", from, to, summary });
+
+        reportPrepared(
+            prepared({
+                locked: { ...NO_CHANGE, unchanged: false, added: [{ key: "a/d", to: "1.0.0" }], updated: [{ key: "a/c", from: "1.0.0", to: "1.1.0" }] },
+                newer: [{ key: "a/b", from: "1.0.0", to: "1.2.0" }],
+                changes: [change("a/c", "1.0.0", "1.1.0", [{ label: "Added", value: "the skill resume-task" }]), change("a/b", "1.0.0", "1.2.0", [{ label: "Removed", value: "the memory task-file-rules" }])],
+            }),
+            reporter,
+        );
+
+        expect(messageText(reporter.styled(ReportEntryStyle.List)[0]!.message)).toContain("- a/c moved from version 1.0.0 to version 1.1.0.\n  Added: the skill resume-task");
+        expect(reporter.styled(ReportEntryStyle.VariableList)[0]!.message).toMatchObject({
+            entries: [{ label: "a/b", value: "1.2.0", facts: [{ label: "Removed", value: "the memory task-file-rules" }] }],
+        });
+    });
+
+    /**
      * A pin of the built-in `core` subscription moved to the installed sous version says why (#229).
      *
      * reportPrepared({ locked: { updated: [core/sous-skills 1.0.13 -> 1.0.16] }, followsSous: [{ key: "core/sous-skills", subscription: "core", version: "1.0.16" }] })

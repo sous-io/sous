@@ -12,6 +12,7 @@ import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
 import type { TreeReader } from "../../types.js";
+import { gitObjectId } from "./contents.js";
 
 /** A path relative to the root, with forward slashes and no `./` or trailing slash. */
 export function normalizeTreePath(relativePath: string): string {
@@ -57,7 +58,7 @@ export function workingTreeReader(root: string): TreeReader {
         }
     };
 
-    return {
+    const reader: TreeReader = {
         root: resolvedRoot,
         label: resolvedRoot,
         nameOf: (relativePath) => absolute(relativePath),
@@ -121,7 +122,19 @@ export function workingTreeReader(root: string): TreeReader {
                 .filter((entry) => entry.name !== ".git" && (entry.isDirectory() || (entry.isSymbolicLink() && stat(`${normalizeTreePath(relativeDir)}/${entry.name}`)?.isDirectory() === true)))
                 .map((entry) => entry.name);
         },
+        async objectIds(relativeDir) {
+            const start = normalizeTreePath(relativeDir);
+            const ids = new Map<string, string>();
+
+            for (const file of reader.listFiles(start)) {
+                ids.set(start === "" ? file : file.slice(start.length + 1), gitObjectId(await fs.promises.readFile(absolute(file))));
+            }
+
+            return ids;
+        },
     };
+
+    return reader;
 }
 
 // --- A commit in the git object store -----------------------------------------------------------
@@ -266,6 +279,18 @@ export function listedTreeReader(options: ListedTreeOptions): TreeReader {
             return [...directories]
                 .filter((dir) => dir !== "" && (parent === "" ? !dir.includes("/") : dir.startsWith(`${parent}/`) && !dir.slice(parent.length + 1).includes("/")))
                 .map((dir) => dir.slice(dir.lastIndexOf("/") + 1));
+        },
+        async objectIds(relativeDir) {
+            const start = normalizeTreePath(relativeDir);
+            const ids = new Map<string, string>();
+
+            for (const [file, object] of files) {
+                if (start === "" || file.startsWith(`${start}/`)) {
+                    ids.set(start === "" ? file : file.slice(start.length + 1), object);
+                }
+            }
+
+            return ids;
         },
     };
 }

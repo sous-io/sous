@@ -30,6 +30,7 @@ import {
     followUpOutputs,
     listOutput,
     lockDiffLines,
+    lockDiffList,
     lockfileOutput,
     noteOutput,
     plainResult,
@@ -344,9 +345,12 @@ export function updatePlanOutputs(plan: RecipeUpdatePlan): IntentOutput[] {
     if (isEmptyUpdate(plan)) {
         outputs.push(sentence(emptyUpdateHeadline(plan)));
     } else {
+        const moves = plan.diff.unchanged ? { items: ["No pin moves until the repositories below are trusted and read."], facts: [] } : lockDiffList(plan.diff, plan.changes);
+
         outputs.push(
-            listOutput(plan.diff.unchanged ? ["No pin moves until the repositories below are trusted and read."] : lockDiffLines(plan.diff), {
+            listOutput(moves.items, {
                 listTitle: `Updating ${describeUpdateScope(plan.scope)} changes the lockfile:`,
+                facts: moves.facts,
             }),
         );
     }

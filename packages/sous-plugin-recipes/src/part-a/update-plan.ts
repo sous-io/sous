@@ -294,10 +294,13 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
     );
     const changed = settled.filter((recipe) => before.recipes[recipe.key]?.version !== recipe.version || (recipe.pins ?? []).some((pin) => before.recipes[recipe.key]?.pins?.[pin.holder]?.version !== pin.version));
     const links = ctx.services.has("recipes.links") ? ctx.services.get("recipes.links") : undefined;
+    const diff = lockService.diff(before, after);
+    const changes = ctx.services.get("recipes.changes").ofDiff(diff, before, indexes);
 
     return {
         scope,
-        diff: lockService.diff(before, after),
+        diff,
+        ...(changes.length === 0 ? {} : { changes }),
         lockfile: after,
         missingRepos: [...result.missingRepos].sort((left, right) => compareBytewise(left.name, right.name)),
         newVariables: await newVariables(ctx, changed, before, indexes),

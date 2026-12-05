@@ -17,6 +17,7 @@ import {
     type Prompter,
     type ProjectInfo,
     type Sous,
+    type VariableEntry,
 } from "@sous-io/sous-plugin-api";
 import type {
     CompilationTarget,
@@ -44,6 +45,7 @@ import type {
     RetiredRecipe,
     SkippedRecipe,
     StillBuiltRecipe,
+    VersionChangeRequest,
 } from "@sous-io/sous-plugin-recipes/types";
 import { createBuildPlugin, type BuildPluginOptions } from "../src/index.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -78,6 +80,8 @@ export interface World {
     restoreReport: RestoreReport;
     /** What `recipes.lock` says its repositories retired. */
     retired: RetiredRecipe[];
+    /** The summary `recipes.changes` gives each update, keyed `<key> <from> <to>`; none when left out. */
+    changeSummaries: Record<string, VariableEntry[]>;
     /** The hash of each repository's cached index, which `withIndexHashes` fills in. */
     indexHashes: Record<string, string>;
     indexes: { indexes: CachedIndex[]; failed: IndexReadFailure[] };
@@ -120,6 +124,7 @@ export function newWorld(root: string): World {
         restoreCalls: [],
         restoreReport: { restored: [], alreadyPresent: [], failed: [] },
         retired: [],
+        changeSummaries: {},
         indexHashes: {},
         indexes: { indexes: [], failed: [] },
         indexCalls: 0,
@@ -293,6 +298,10 @@ export function standIns(world: World): PluginDefinition[] {
             return { resolved, missingRepos: [], unreadable: [...world.unreadable], cycles: [] };
         };
 
+        sous.services.add("recipes.changes", () => ({
+            between: (request: VersionChangeRequest) => ({ key: request.key, repo: "r", from: request.from, to: request.to, summary: world.changeSummaries[`${request.key} ${request.from} ${request.to}`] ?? [] }),
+            ofDiff: () => [],
+        }));
         sous.services.add("recipes.lock", () => ({
             path: () => "/lock",
             read: () => world.lockfile,

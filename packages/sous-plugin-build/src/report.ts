@@ -4,7 +4,7 @@
  */
 
 import type { Memory } from "@sous-io/sous-plugin-memories/types";
-import { LogLevel, type Reporter } from "@sous-io/sous-plugin-api";
+import { LogLevel, type Reporter, type VariableEntry } from "@sous-io/sous-plugin-api";
 import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
 import type { LockDiff, ResolvedLink, RestoreReport, RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
 import type { CompiledOutput } from "@sous-io/sous-plugin-compiler/types";
@@ -138,8 +138,15 @@ function whyMoved(change: { readonly key: string; readonly to?: string; readonly
     return follows === undefined ? "" : `, because the subscription to '${follows.subscription}' follows the installed sous, version ${follows.version}`;
 }
 
-/** Reports pins that were added or moved, or says nothing. */
-function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"]): void {
+/** The summary of what an update changes (ADR 0052), shown under the line naming it; `undefined` when there is none. */
+function summaryOf(changes: BuildPrepareResult["changes"], change: { readonly key: string; readonly from?: string; readonly to?: string }): VariableEntry[] | undefined {
+    const found = changes?.find((entry) => entry.key === change.key && entry.from === change.from && entry.to === change.to);
+
+    return found === undefined ? undefined : [...found.summary];
+}
+
+/** Reports pins that were added or moved, each move with what it changes, or says nothing. */
+function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"], changes?: BuildPrepareResult["changes"]): void {
     if (diff.unchanged || (diff.added.length === 0 && diff.updated.length === 0)) {
         return;
     }
@@ -152,6 +159,7 @@ function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPre
         {
             title: "Locking subscribed recipes",
             footer: "The lockfile has been updated. Commit it, so everyone building this project gets exactly these versions.",
+            facts: [...diff.added.map(() => undefined), ...diff.updated.map((change) => summaryOf(changes, change))],
         },
         LogLevel.Notice,
     );
@@ -182,17 +190,22 @@ function reportRestoreFailures(report: RestoreReport, reporter: Reporter): void 
  * The newer versions published within range, as a fact: each recipe with the newer version, and
  * the pinned one beside it. Nothing moved, and the closing sentence says so.
  */
-function reportNewer(newer: BuildPrepareResult["newer"], reporter: Reporter): void {
+function reportNewer(newer: BuildPrepareResult["newer"], reporter: Reporter, changes?: BuildPrepareResult["changes"]): void {
     if (newer.length === 0) {
         return;
     }
 
     reporter.variables(
-        newer.map((entry) => ({
-            label: entry.key,
-            value: entry.to,
-            detail: `this project pins ${entry.from}${alone(entry)}${entry.staleIndex === true ? "; seen in the copy of the index sous already had, which may be out of date" : ""}`,
-        })),
+        newer.map((entry) => {
+            const facts = summaryOf(changes, entry);
+
+            return {
+                label: entry.key,
+                value: entry.to,
+                detail: `this project pins ${entry.from}${alone(entry)}${entry.staleIndex === true ? "; seen in the copy of the index sous already had, which may be out of date" : ""}`,
+                ...(facts === undefined ? {} : { facts }),
+            };
+        }),
         "Newer versions published",
         LogLevel.Notice,
     );
@@ -327,10 +340,10 @@ export function reportUnanswerable(unanswerable: readonly DefinedVariable[], rep
 
 /** Reports what preparing did, as a build shows it. */
 export function reportPrepared(result: BuildPrepareResult, reporter: Reporter): void {
-    reportLocked(result.locked, reporter, result.followsSous);
+    reportLocked(result.locked, reporter, result.followsSous, result.changes);
     reportRestored(result.restored, reporter);
     reportRestoreFailures(result.restored, reporter);
-    reportNewer(result.newer, reporter);
+    reportNewer(result.newer, reporter, result.changes);
     reportUnanswered(result.unanswered, reporter);
     reportEmptyAnswers(result.emptyAnswers ?? [], reporter);
     reportUnanswerable(result.unanswerable, reporter);

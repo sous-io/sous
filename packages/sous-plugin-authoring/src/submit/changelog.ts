@@ -9,6 +9,7 @@
 
 import path from "node:path";
 import type { RecipeManifest, RepoManifest, VariableDefinition } from "@sous-io/sous-plugin-formats/types";
+import type { VariableDefinitionChange } from "@sous-io/sous-plugin-recipes/types";
 import { IntentOutput, ItemList, ReportEntryStyle, TextBlock, type Reporter } from "@sous-io/sous-plugin-api";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
@@ -125,8 +126,10 @@ export function buildChangelog(input: {
     base: ManifestSnapshot | undefined;
     head: ManifestSnapshot;
     changedPaths: readonly string[];
+    /** The variable comparison, `recipes.published`'s `compareVariables`. */
+    compareVariables: VariableComparer;
 }): Changelog {
-    const { baseBranch, base, head, changedPaths } = input;
+    const { baseBranch, base, head, changedPaths, compareVariables } = input;
     const changelog: Changelog = {
         baseBranch,
         compared: base !== undefined,
@@ -166,7 +169,7 @@ export function buildChangelog(input: {
             changelog.unraised.push({ key, version: to });
         }
 
-        changelog.variables.push(...compareVariables(key, before.manifest.variables ?? [], entry.manifest.variables ?? []));
+        changelog.variables.push(...compareVariables(before.manifest.variables ?? [], entry.manifest.variables ?? []).map((change) => ({ recipe: key, ...change })));
     }
 
     for (const [key, entry] of sortedEntries(base.recipes)) {
@@ -323,79 +326,8 @@ export function commitMessage(title: string, description: string, changelog: Cha
     return `${title}\n\n${description}\n\n${renderChangelog(changelog)}\n`;
 }
 
-/** Compares one recipe's variable definitions before and after a change. */
-export function compareVariables(recipe: string, before: readonly VariableDefinition[], after: readonly VariableDefinition[]): VariableChange[] {
-    const changes: VariableChange[] = [];
-    const beforeByName = new Map(before.map((definition) => [definition.name, definition]));
-    const afterNames = new Set(after.map((definition) => definition.name));
-
-    for (const definition of after) {
-        const previous = beforeByName.get(definition.name);
-
-        if (previous === undefined) {
-            changes.push({ recipe, name: definition.name, change: "added", breaking: false });
-            continue;
-        }
-
-        const fields = changedFields(previous, definition);
-
-        if (fields.length > 0) {
-            changes.push({ recipe, name: definition.name, change: "changed", fields, breaking: isTightened(previous, definition) });
-        }
-    }
-
-    for (const definition of before) {
-        if (!afterNames.has(definition.name)) {
-            changes.push({ recipe, name: definition.name, change: "removed", breaking: true });
-        }
-    }
-
-    return changes;
-}
-
-/**
- * Whether a changed definition accepts less than it did: a different type, a newly required answer,
- * an empty answer no longer allowed, or a rule that rejects something the old one accepted. A
- * changed pattern counts.
- */
-export function isTightened(before: VariableDefinition, after: VariableDefinition): boolean {
-    if (before.type !== after.type || (!before.required && after.required) || (before.allowEmpty === true && after.allowEmpty !== true)) {
-        return true;
-    }
-
-    const was = before.validate ?? {};
-    const now = after.validate ?? {};
-
-    if (now.pattern !== undefined && now.pattern !== was.pattern) {
-        return true;
-    }
-
-    if (raised(was.minLength, now.minLength) || lowered(was.maxLength, now.maxLength) || raised(was.min, now.min) || lowered(was.max, now.max)) {
-        return true;
-    }
-
-    if (now.enum !== undefined) {
-        return was.enum === undefined || was.enum.some((option) => !now.enum!.includes(option));
-    }
-
-    return false;
-}
-
-function raised(was: number | undefined, now: number | undefined): boolean {
-    return now !== undefined && (was === undefined || now > was);
-}
-
-function lowered(was: number | undefined, now: number | undefined): boolean {
-    return now !== undefined && (was === undefined || now < was);
-}
-
-function changedFields(before: VariableDefinition, after: VariableDefinition): string[] {
-    const was = before as unknown as Record<string, unknown>;
-    const now = after as unknown as Record<string, unknown>;
-    const keys = new Set([...Object.keys(was), ...Object.keys(now)]);
-
-    return [...keys].sort().filter((key) => JSON.stringify(was[key]) !== JSON.stringify(now[key]));
-}
+/** Compares two lists of variable definitions; `recipes.published` owns the comparison. */
+export type VariableComparer = (before: readonly VariableDefinition[], after: readonly VariableDefinition[]) => VariableDefinitionChange[];
 
 function describeVariableChange(entry: VariableChange): string {
     const subject = `\`${entry.recipe}\`: the variable \`${entry.name}\``;

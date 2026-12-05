@@ -60,7 +60,7 @@ import { answersInPlay, checkProvidedAnswers, holdAnswers } from "../provided-an
 import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
-import { isAsked, lockDiffLines, type RanFollowUp } from "../outputs.js";
+import { isAsked, lockDiffList, type RanFollowUp } from "../outputs.js";
 import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
 import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
@@ -818,7 +818,9 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
     if (isEmptyUpdate(plan)) {
         reporter.notice(emptyUpdateHeadline(plan));
     } else {
-        reporter.list(plan.diff.unchanged ? ["No pin moves until the repositories below are trusted and read."] : lockDiffLines(plan.diff), { title: `Updating ${scope} changes the lockfile:` }, LogLevel.Notice);
+        const moves = plan.diff.unchanged ? { items: ["No pin moves until the repositories below are trusted and read."], facts: [] } : lockDiffList(plan.diff, plan.changes);
+
+        reporter.list(moves.items, { title: `Updating ${scope} changes the lockfile:`, facts: moves.facts }, LogLevel.Notice);
     }
 
     if (plan.missingRepos.length > 0) {
