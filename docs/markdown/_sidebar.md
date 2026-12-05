@@ -1,4 +1,5 @@
 - [Overview](/)
+- [For agents](for-agents.md)
 - [Design principles](design-principles.md)
 - [Skill categories](skill-categories.md)
 - [Command reference](commands.md)
