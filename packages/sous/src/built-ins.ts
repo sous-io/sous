@@ -27,6 +27,7 @@ import { mcpPlugin } from "@sous-io/sous-plugin-mcp";
 import { npmPlugin } from "@sous-io/sous-plugin-npm";
 import { pnpmPlugin } from "@sous-io/sous-plugin-pnpm";
 import { yarnPlugin } from "@sous-io/sous-plugin-yarn";
+import { bunPlugin } from "@sous-io/sous-plugin-bun";
 import { githubPlugin } from "@sous-io/sous-plugin-github";
 import { gitlabPlugin } from "@sous-io/sous-plugin-gitlab";
 import { localPlugin } from "@sous-io/sous-plugin-local";
@@ -95,6 +96,7 @@ export const BUILT_IN_PLUGINS: readonly PluginDefinition[] = [
     npmPlugin,
     pnpmPlugin,
     yarnPlugin,
+    bunPlugin,
     githubPlugin,
     gitlabPlugin,
     localPlugin,

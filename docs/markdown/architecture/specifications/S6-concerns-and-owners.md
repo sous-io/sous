@@ -171,7 +171,7 @@ Four packages are not plugins. Every other package is a built-in plugin, private
 | `sous-plugin-inspect` (agent decision, which the user may overrule) | showing the engine's state: `config show`, `config get`, `plugins show`, timings |
 | `sous-plugin-cli` | the CLI front end: commands generated from intents, terminal output and prompts, error messages and exit codes |
 | `sous-plugin-mcp` | the `sous mcp` front end: tools generated from intents, MCP logging and elicitation |
-| `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn` | a `package-manager` entity each |
+| `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn`, `sous-plugin-bun` | a `package-manager` entity each |
 | `sous-plugin-github`, `sous-plugin-gitlab`, `sous-plugin-local` | a `repository-host` entity each |
 | `sous-plugin-claude-code` | everything sous knows about Claude Code: its `harness`, `skill-target` and `memory-target` entities |
 | `sous-plugin-codex` | everything sous knows about Codex: its `harness`, `skill-target` and `memory-target` entities, added only while a project turns Codex on (S16) |
@@ -190,7 +190,7 @@ types only. What orders them is `dependsOn`, which sous checks at load (S1, the 
 has no cycles: a plugin depends only on plugins on lower rows (agent suggestion):
 
 ```text
-top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-plugin-gitlab  sous-plugin-local   sous-plugin-npm  sous-plugin-pnpm  sous-plugin-yarn
+top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-plugin-gitlab  sous-plugin-local   sous-plugin-npm  sous-plugin-pnpm  sous-plugin-yarn  sous-plugin-bun
            │
          sous-plugin-cli   sous-plugin-mcp   sous-plugin-inspect          (depend on nothing: they use intents by name)
            │
@@ -239,7 +239,7 @@ top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-
 | `sous-plugin-init` | `sous-plugin-build`, `sous-plugin-config-files`, `sous-plugin-formats`, `sous-plugin-host`, `sous-plugin-update` |
 | `sous-plugin-update` | `sous-plugin-host` |
 | `sous-plugin-cli`, `sous-plugin-mcp`, `sous-plugin-inspect` | nothing |
-| `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn` | `sous-plugin-update` |
+| `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn`, `sous-plugin-bun` | `sous-plugin-update` |
 | `sous-plugin-github`, `sous-plugin-gitlab`, `sous-plugin-local` | `sous-plugin-recipes` |
 | `sous-plugin-claude-code` | `sous-plugin-skills`, `sous-plugin-memories`, `sous-plugin-harnesses` |
 | `sous-plugin-codex` | `sous-plugin-skills`, `sous-plugin-memories`, `sous-plugin-harnesses`, `sous-plugin-host` |
@@ -1044,7 +1044,7 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 | `src/lib/repos/managed-layer.ts` | a `conf.d` concern | `sous-plugin-confd`, `confd.managed` |
 | `src/lib/repos/providers/index-cache.ts` | the index cache, filed with the providers | `sous-plugin-recipes`, `recipes.index-cache` |
 | `src/lib/repos/providers/{github,gitlab,local}.ts` | host-specific code | `sous-plugin-github`, `sous-plugin-gitlab`, `sous-plugin-local` |
-| `src/lib/self-update/managers.ts` | package-manager-specific code | `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn` |
+| `src/lib/self-update/managers.ts` | package-manager-specific code | `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn`, `sous-plugin-bun` |
 | The GitHub Actions workflow in `src/lib/repos/scaffold/templates.ts` | host-specific | `sous-plugin-github` |
 | The `.claude/skills` default in `src/lib/repos/recipe-targets.ts` | tool-specific | `sous-plugin-claude-code`, as a `skill-target` entity |
 | The `CLAUDE.md` and `AGENTS.md` pointer files in `src/utils/sous-directory.ts` | tool-specific | `pointer-file` entities, from memory targets |
