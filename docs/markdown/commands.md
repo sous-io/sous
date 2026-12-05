@@ -81,6 +81,30 @@ fast. Two flags change that, and they combine:
 `sous recipe list --installed --latest` shows each installed recipe beside upstream's newest version: the
 out-of-date view.
 
+## Yes-or-no values
+
+Everywhere sous reads a yes-or-no value from text, it accepts the same spellings, in any case and with spaces
+around them ignored:
+
+| Means yes | Means no |
+|---|---|
+| `true`, `t` | `false`, `f` |
+| `yes`, `y` | `no`, `n` |
+| `on` | `off` |
+| `1` | `0` |
+| `enable`, `enabled` | `disable`, `disabled` |
+
+That covers:
+
+- a yes-or-no flag given a value: `--dry-run=yes` is `--dry-run`, and `--yes=off` is the same as leaving `--yes`
+  out. A value that is none of the spellings is an error naming the flag and the spellings.
+- the answer to a `[Y/n]` question, and to a recipe variable of type `boolean`;
+- `--answer <name>=<value>` for a yes-or-no question of [`sous migrate`](#sous-migrate);
+- the environment variables `CI`, `SOUS_DEBUG`, `SOUS_NO_DELEGATE` and `FORCE_COLOR`, when set and not empty. A
+  value that is none of the spellings means yes, so `CI=github` is a CI run and `CI=off` is not. `FORCE_COLOR`
+  also takes the color levels `2` and `3`, which mean yes; when it is unset, `NO_COLOR` set to anything turns
+  color off, and otherwise a terminal gets color and a pipe or a file does not.
+
 ## Spellings
 
 Every topic answers to both spellings of its name (`repo` and `repos`, `subscription` and `subscriptions`, and
@@ -535,7 +559,8 @@ sous doctor --yes
 
 Runs the migrations a newer version of sous brought that this project has not run yet. Each migration's
 questions are asked before any of them runs; `--answer <name>=<value>` answers one ahead of time, `--yes` takes
-each question's default, and `--dry-run` lists what would run, with which answers, and changes nothing. Without
+each question's default, and `--dry-run` lists what would run, with which answers, and changes nothing. A
+yes-or-no question takes any [yes-or-no spelling](#yes-or-no-values) through `--answer`. Without
 a terminal, a question nothing answers leaves every migration waiting: the command lists each question and the
 `--answer` for it, and does not fail. `--skip-failed-migrations` stops without failing at a migration that fails
 or cannot be answered: the migrations before it are recorded as run, and it and every one after it stay waiting,
@@ -841,5 +866,8 @@ Two environment variables change how any command runs:
   install of sous.
 - `SOUS_NO_DELEGATE=1` runs the copy of sous you invoked, even inside a project that installs its own; see
   [Installing](README.md#installing).
+
+Either one set to `0`, `false`, `no`, `off` or another "no" spelling is off; see
+[Yes-or-no values](#yes-or-no-values).
 
 For what a repository error is telling you, see [Repositories troubleshooting](repositories-troubleshooting.md).

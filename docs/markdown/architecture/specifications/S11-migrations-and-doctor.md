@@ -77,7 +77,8 @@ Law L4 applies: every question a migration asks can be answered without a prompt
 >   -- The ruling **Luke Chavers** chose (2026-11-18)
 
 - A migration declares its questions: `{ id, message, choices?, default?, answered?(ctx, earlier) }`. A question
-  with no choices is yes-or-no. A question without a `default` is one `--yes` cannot answer.
+  with no choices is yes-or-no: `--answer` and its `default` take any spelling `indicatesEnabled` reads, and the
+  migration always receives `yes` or `no`. A question without a `default` is one `--yes` cannot answer.
 - Every answer is worked out before anything runs, in this order: the answer the config already gives
   (`answered`), `--answer <id>=<value>`, the person's answer when there is a terminal, the default under `--yes`.
 - When a question has no answer, NO migration runs, not only the one that asked: running the ones around it would

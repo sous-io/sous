@@ -89,6 +89,7 @@ const { rendered } = await ctx.run("diagrams.render", { only: "intro" });
 - `src/intents.ts`, `src/events.ts`, `src/services.ts`, `src/entities.ts`: what each registry takes.
 - `src/registry.ts`: the interfaces plugins add types to.
 - `src/errors.ts`, `src/reporter.ts`, `src/prompter.ts`: the error classes, and how a plugin reports and asks.
+- `src/booleans.ts`: `indicatesEnabled(value, defaultValue)`, which reads a yes-or-no value from text (`yes`, `off`, `1`, `disabled`, ...) and returns `defaultValue` for anything else, and `BOOLEAN_SPELLINGS`, the list for messages. Every plugin reads booleans from text with it.
 - Real examples: any `packages/sous-plugin-*` directory, for instance `packages/sous-plugin-inspect`.
 
 ## Testing

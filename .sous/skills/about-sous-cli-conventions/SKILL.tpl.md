@@ -71,8 +71,9 @@ How refs are read and matched is written down in "Ref forms" in
 
 ## Prompts
 
-- **Never prompt when the terminal is not ours**: `--non-interactive`, a truthy `CI`, or no TTY
-  (`canPrompt` and `whyCannotPrompt` in `packages/sous-plugin-cli/src/terminal-prompter.ts`). Fail
+- **Never prompt when the terminal is not ours**: `--non-interactive`, a `CI` that is set and not a
+  "no" spelling, or no TTY (`canPrompt` and `whyCannotPrompt` in
+  `packages/sous-plugin-cli/src/terminal-prompter.ts`). Fail
   instead, naming both the question that could not be asked and the flag that would have answered
   it, and print the command's help under the error. All of it goes to stderr, so piped stdout
   stays clean.
@@ -87,6 +88,12 @@ How refs are read and matched is written down in "Ref forms" in
   after a text question, numbers a list's choices and takes the number (`Pick a number (1):`), and
   shows `[Y/n]` or `[y/N]` after a yes-or-no question; an answer that does not fit is refused with
   the reason and the question asked again. There are no arrow-key pickers and no key legends.
+- **Every yes-or-no value read from text goes through `indicatesEnabled`**
+  (`packages/sous-plugin-api/src/booleans.ts`): flags given a value, prompt answers, variable
+  answers, migration answers, environment variables and template options. Never write a word list
+  of your own. Where a person typed the value, an unrecognized word is an error listing
+  `BOOLEAN_SPELLINGS`; an environment variable checks "unset or empty" first. Machine output (`gh`,
+  `git`) and JavaScript truthiness in config expressions are not yes-or-no text and stay as they are.
 
 ## Results and Output
 
