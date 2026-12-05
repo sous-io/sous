@@ -90,10 +90,18 @@ describe("TerminalPrompter", () => {
         expect(await prompter("\n").prompter.askChoice({ message: "Which?", choices, defaultIndex: 0 })).toBe("claude");
     });
 
-    /** confirm takes yes or no, the default for an empty answer, and asks again otherwise. */
-    it("should confirm with yes, no or the default", async () => {
+    /**
+     * confirm takes every spelling `indicatesEnabled` reads, the default for an empty answer, and
+     * asks again otherwise.
+     *
+     * "Enable" -> true; "off" -> false; "maybe" -> "Answer yes or no." and the question again
+     */
+    it("should confirm with any spelling of yes or no, or the default", async () => {
         expect(await prompter("y\n").prompter.confirm({ message: "Go?" })).toBe(true);
         expect(await prompter("no\n").prompter.confirm({ message: "Go?" })).toBe(false);
+        expect(await prompter("Enable\n").prompter.confirm({ message: "Go?" })).toBe(true);
+        expect(await prompter("off\n").prompter.confirm({ message: "Go?", default: true })).toBe(false);
+        expect(await prompter("1\n").prompter.confirm({ message: "Go?" })).toBe(true);
         expect(await prompter("\n").prompter.confirm({ message: "Go?", default: true })).toBe(true);
 
         const { prompter: p, written } = prompter("maybe\nyes\n");
@@ -121,8 +129,12 @@ describe("canPrompt()", () => {
     const tty = { stdin: { isTTY: true }, stdout: { isTTY: true } };
 
     /**
-     * A prompt is possible only with a terminal on both ends, no CI variable and no
-     * --non-interactive.
+     * A prompt is possible only with a terminal on both ends, a `CI` that is unset, empty or an
+     * "off" spelling, and no --non-interactive. A `CI` value that is not a boolean word still
+     * means a CI run.
+     *
+     * canPrompt(tty, { CI: "off" })     // -> true
+     * canPrompt(tty, { CI: "github" })  // -> false
      */
     it("should allow prompts only in an interactive terminal", () => {
         expect(canPrompt(tty, {})).toBe(true);
@@ -132,6 +144,12 @@ describe("canPrompt()", () => {
         expect(canPrompt(tty, { CI: "false" })).toBe(true);
         expect(canPrompt(tty, { CI: "0" })).toBe(true);
         expect(canPrompt(tty, { CI: "" })).toBe(true);
+        expect(canPrompt(tty, { CI: "no" })).toBe(true);
+        expect(canPrompt(tty, { CI: "OFF" })).toBe(true);
+        expect(canPrompt(tty, { CI: "disabled" })).toBe(true);
+        expect(canPrompt(tty, { CI: "1" })).toBe(false);
+        expect(canPrompt(tty, { CI: "yes" })).toBe(false);
+        expect(canPrompt(tty, { CI: "github" })).toBe(false);
         expect(canPrompt(tty, {}, { "non-interactive": true })).toBe(false);
     });
 });

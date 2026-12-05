@@ -12,12 +12,13 @@
  * Other plugins import this file type-only.
  */
 
-import type { Prompter, Reporter, ServiceContext } from "@sous-io/sous-plugin-api";
+import type { Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
 import type {
     ContentHash,
     ContentKind,
     DependencyKind,
     InlineContent,
+    IndexContentItem,
     IndexDependency,
     IndexFile,
     IndexRecommendation,
@@ -47,11 +48,24 @@ export interface RepoEntry {
     enabled?: boolean;
     /** The `repository-host` entity id; inferred from the URL when left out. */
     provider?: string;
-    /** Install a newer in-range version whenever one exists. */
+    /** Install the newest in-range version of every recipe from this repository, unless a more specific setting says otherwise. */
     alwaysPull?: boolean;
+    /** The version range of every recipe from this repository, unless a more specific setting gives one. */
+    range?: string;
     addedAt?: string;
     /** `user`, or the ref of the recipe whose dependency pulled it in. */
     addedBy?: string;
+}
+
+/**
+ * Version settings for a namespace or recipe the project does not subscribe to directly, keyed
+ * under `versions` by `namespace` or `namespace/recipe`. A subscription entry for the same key wins.
+ */
+export interface VersionsEntry {
+    alwaysPull?: boolean;
+    /** `*` allows any version. */
+    range?: string;
+    prerelease?: boolean;
 }
 
 /** One subscription, keyed under `subscriptions` by `namespace` or `namespace/recipe`. */
@@ -912,6 +926,77 @@ export interface ResolveResult {
     readonly downloadFailures?: ReadonlyArray<{ readonly key: string; readonly reason: string }>;
 }
 
+// ---------------------------------------------------------------------------------------------
+// recipes.versions
+// ---------------------------------------------------------------------------------------------
+
+/** A version setting a subscription, `versions` or repository entry may hold. */
+export type VersionSettingField = "alwaysPull" | "range" | "prerelease";
+
+/**
+ * Where the value of a version setting in effect came from:
+ *
+ * - `recipe`, `namespace`: the entry for the recipe's own key or its namespace, a subscription
+ *   entry (`entry: "subscription"`) or a `versions` entry (`entry: "versions"`);
+ * - `holder`: a recipe that brings it in (`key`) and always pulls, because of `via`;
+ * - `repository`: its repository's entry under `repos`;
+ * - `default`: no setting applies.
+ */
+export type VersionSettingSource =
+    | { readonly level: "recipe" | "namespace"; readonly key: string; readonly entry: "subscription" | "versions" }
+    | { readonly level: "holder"; readonly key: string; readonly via: VersionSettingSource }
+    | { readonly level: "repository"; readonly key: string }
+    | { readonly level: "default" };
+
+/** A version setting in effect, and where it came from. */
+export interface EffectiveVersionSetting<T> {
+    readonly value: T;
+    readonly source: VersionSettingSource;
+}
+
+/** A key whose subscription entry and `versions` entry set one field differently; the subscription entry wins. */
+export interface VersionSettingDisagreement {
+    readonly key: string;
+    readonly field: VersionSettingField;
+    readonly subscription: unknown;
+    readonly versions: unknown;
+}
+
+/** What a question about one recipe may also need. */
+export interface VersionSettingOptions {
+    /** The lockfile whose holder lists say what brings each recipe in. Default: the project's lockfile. */
+    readonly lockfile?: Pick<Lockfile, "recipes">;
+    /** The recipe's repository, when the lockfile does not pin it. */
+    readonly repo?: string;
+}
+
+/**
+ * `recipes.versions`: the version settings in effect for any recipe key, and where each came from.
+ * The build, the resolver, `sous get` and the list commands all ask it, so they never disagree.
+ *
+ * ```ts
+ * const versions = ctx.services.get("recipes.versions");
+ *
+ * versions.shouldAlwaysPull("workflow/task-files");          // true when the namespace 'workflow' always pulls
+ * versions.alwaysPull("workflow/task-files").source;         // { level: "namespace", key: "workflow", entry: "subscription" }
+ * versions.range("workflow/task-files", { repo: "the-pantry" }).value; // "^1.2.0"
+ * ```
+ */
+export interface RecipesVersions {
+    /** The always-pull setting in effect, by the order of ADR 0049, decision 9. */
+    alwaysPull(key: string, options?: VersionSettingOptions): EffectiveVersionSetting<boolean>;
+    /** Whether a build may move the recipe to the newest version in range: `alwaysPull(key).value`. */
+    shouldAlwaysPull(key: string, options?: VersionSettingOptions): boolean;
+    /** The project's range in effect (`*` by default); the ranges of the recipes that bring it in apply on top. */
+    range(key: string, options?: VersionSettingOptions): EffectiveVersionSetting<string>;
+    /** Whether prerelease versions take part. */
+    prerelease(key: string): EffectiveVersionSetting<boolean>;
+    /** Every key whose subscription entry and `versions` entry disagree. */
+    disagreements(): VersionSettingDisagreement[];
+    /** Where a setting came from, as a noun phrase: `the subscription to the namespace 'workflow'`. */
+    describeSource(source: VersionSettingSource): string;
+}
+
 /** Resolving subscriptions to versions, and keeping only what is reachable. */
 export interface RecipesResolver {
     /** Resolves requests and everything they depend on. */
@@ -1280,6 +1365,20 @@ export interface RecipesIndexCache {
     firstStaleNotice(repo: string): boolean;
     /** Forgets a cached index. */
     forget(repo: string): Promise<void>;
+    /**
+     * Whether the calling code runs in a dry run: inside an intent run with `dryRun: true`, or in a config
+     * built for a command line that asks for one (`RunPlan.dryRun`); a run beside it is not. While it is, the cache reads
+     * upstream exactly when it otherwise would, keeps what it read in memory instead of on disk (every
+     * later read in the run sees it), and recipe downloads go to {@link dryRunDirectory} instead of
+     * the store. Nothing on this machine is written.
+     */
+    inDryRun(): boolean;
+    /**
+     * The temporary directory the dry run under way downloads recipes to, made on first use and
+     * removed when the dry run ends (at the latest when the process exits, even after a failure);
+     * `undefined` outside a dry run.
+     */
+    dryRunDirectory(): string | undefined;
 }
 
 // =============================================================================================
@@ -1398,6 +1497,12 @@ export interface TreeReader {
      * working tree's `.git` is left out. A reader without it is listed through `listFiles`.
      */
     childDirectories?(relativeDir: string): string[];
+    /**
+     * The git object id of every file below a directory, keyed by its path relative to that
+     * directory: the ids a commit's listing holds, or, in a working tree, each file hashed the way
+     * git hashes it. A reader without it cannot say what a version contains.
+     */
+    objectIds?(relativeDir: string): Promise<Map<string, string>>;
 }
 
 /** What `readSnapshot` may be told. */
@@ -1488,7 +1593,7 @@ export interface DeclaredDependencies {
 }
 
 /** What a published version records beyond its hash, tag and date. */
-export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables">;
+export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables" | "contents">;
 
 /** One recommendation as a release records it, and whether its range is the default for a sibling. */
 export interface SettledRecommendation {
@@ -1572,6 +1677,117 @@ export interface RecipesPublished {
      * reports to `reporter` when one is given.
      */
     readIndex(location: RefLocation, reporter?: Reporter): Promise<IndexFile>;
+    /**
+     * What a recipe installs, item by item, as the index records it under `contents` (ADR 0052),
+     * from the files of its folder in a tree. `undefined` when the reader cannot list object ids.
+     */
+    contentsOf(reader: TreeReader, recipe: PublishedRecipe): Promise<IndexContentItem[] | undefined>;
+    /** The variable definitions added, removed and changed between two versions, in the order `after` lists them, then the removed ones. */
+    compareVariables(before: readonly VariableDefinition[], after: readonly VariableDefinition[]): VariableDefinitionChange[];
+}
+
+// =============================================================================================
+// recipes.changes: what an update changes
+// =============================================================================================
+
+/** One variable definition added, removed or changed between two versions of a recipe. */
+export interface VariableDefinitionChange {
+    readonly name: string;
+    readonly change: "added" | "removed" | "changed";
+    /** The fields that changed, sorted; set for `changed` only. */
+    readonly fields?: string[];
+    /** A removal, or a definition that accepts less than before: usually a major change. */
+    readonly breaking: boolean;
+}
+
+/** One item a recipe installs, as a summary names it. */
+export interface ContentItemName {
+    /** `skills`, `memories`, `prompts`, `config`, or a kind a plugin adds. */
+    readonly kind: string;
+    readonly name: string;
+}
+
+/** One dependency or recommendation added, removed or changed between two versions of a recipe. */
+export interface DependencyChange {
+    /** `namespace/recipe`, or a bare namespace for a recommended namespace. */
+    readonly key: string;
+    /**
+     * `depends` (a build dependency), `subscribes` (a co-subscription) or `recommends`; for a
+     * `changed` dependency, what it is in the newer version. `undefined` when the index records
+     * neither (a version recorded before sous recorded how each dependency was declared).
+     */
+    readonly list?: "depends" | "subscribes" | "recommends";
+    readonly change: "added" | "removed" | "changed";
+    /** For `changed`: how it was before, when that differs: its list, its range. */
+    readonly was?: { readonly list?: "depends" | "subscribes"; readonly range?: string };
+    /** For `changed`, the range it may take now, when that changed. */
+    readonly range?: string;
+}
+
+/** What one recipe's update from one version to another changes, from its repository's index. */
+export interface VersionChanges {
+    readonly key: string;
+    /** The repository's short name in this project. */
+    readonly repo: string;
+    readonly from: string;
+    readonly to: string;
+    /** The versions the index does not list, or every version when sous has no copy of the index; nothing else is known then. */
+    readonly unknownVersions?: readonly string[];
+    /** The items added, updated and removed; absent when either version records no contents (`contentsNotRecorded`). */
+    readonly contents?: {
+        readonly added: readonly ContentItemName[];
+        readonly updated: readonly ContentItemName[];
+        readonly removed: readonly ContentItemName[];
+    };
+    /** The versions whose index entry records no contents (released before sous 1.6.0). */
+    readonly contentsNotRecorded?: readonly string[];
+    /** The variable definitions that changed; absent when either version records none. */
+    readonly variables?: readonly VariableDefinitionChange[];
+    /** The dependencies and recommendations that changed; absent when either version records none. */
+    readonly dependencies?: readonly DependencyChange[];
+    /** Set when its repository retired it (ADR 0042), with the replacements it offers. */
+    readonly retired?: RetiredRecipe;
+    /**
+     * The summary as labels and values, ready for a report to show under the line naming the
+     * update. Every report shows this one summary.
+     *
+     * ```text
+     * Added:      the skill resume-task
+     * Updated:    the skills start-task and update-task-file
+     * Removed:    the memory task-file-rules
+     * Variables:  asks one new question, taskFileTemplate
+     * ```
+     */
+    readonly summary: readonly VariableEntry[];
+}
+
+/** One update to summarize. */
+export interface VersionChangeRequest {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    readonly from: string;
+    readonly to: string;
+    /** The repository's short name; default: the one the lockfile records for the key. */
+    readonly repo?: string;
+    /** The repository's index; default: the cached copy. */
+    readonly index?: IndexFile;
+    /** The lockfile the retired check reads; default: the one on disk. */
+    readonly lockfile?: Lockfile;
+}
+
+/**
+ * What an update changes, as every report of one shows it: the update plan, a pin moved because a
+ * recipe prefers newer versions, and the newer versions a build reports (ADR 0052). Reads only the
+ * indexes (the cached copies unless given); nothing is read upstream and no recipe is fetched.
+ */
+export interface RecipesChanges {
+    /** What one recipe's update changes. */
+    between(request: VersionChangeRequest): VersionChanges;
+    /**
+     * What each moved pin of a lockfile diff changes (`updated`, holder pins included), in the diff's
+     * order. `before` is the lockfile the diff starts from, which says each recipe's repository.
+     */
+    ofDiff(diff: LockDiff, before: Lockfile, indexes?: ReadonlyMap<string, IndexFile>): VersionChanges[];
 }
 
 // =============================================================================================
@@ -1672,9 +1888,12 @@ export interface RepoTrustResult {
     readonly dryRun: boolean;
 }
 
-/** Inputs of every browsing intent. */
+/**
+ * Inputs of every browsing intent. With neither flag, a cached index older than
+ * `store.freshnessSeconds`, or one never fetched, is read upstream and cached first, as a build does.
+ */
 export interface BrowsingFlags {
-    /** Checks upstream for newer indexes first (`--latest`, `--remote`). */
+    /** Reads every index upstream now, whatever its age, and caches it (`--latest`, `--remote`). */
     latest?: boolean;
     /** Only what is installed, never going upstream. */
     installed?: boolean;
@@ -1692,6 +1911,8 @@ export interface RepoListing {
     readonly provider: string;
     readonly enabled: boolean;
     readonly alwaysPull: boolean;
+    /** The range its entry sets for every recipe from it; absent for any version. */
+    readonly range?: string;
     readonly addedBy?: string;
     readonly addedAt?: string;
     readonly namespaces?: string[];
@@ -2003,6 +2224,10 @@ export interface SubscriptionListing {
      * `--latest`; `version` is missing when no index sous has read publishes it.
      */
     readonly latest?: ReadonlyArray<{ readonly key: string; readonly version?: string }>;
+    /** The always-pull setting in effect (`recipes.versions`), in words, and where it comes from. */
+    readonly alwaysPullInEffect?: { readonly value: string; readonly from: string };
+    /** The range in effect, in words, and where it comes from. */
+    readonly rangeInEffect?: { readonly value: string; readonly from: string };
 }
 
 /** What `subscription.list` returns. */
@@ -2028,6 +2253,8 @@ export interface RecipeUpdateInput {
 export interface RecipeUpdatePlan {
     readonly scope: RecipeUpdateScope;
     readonly diff: LockDiff;
+    /** What each moved pin of `diff` changes, from the indexes (ADR 0052), in the diff's order. */
+    readonly changes?: readonly VersionChanges[];
     /** The lockfile the update would write. */
     readonly lockfile: Lockfile;
     readonly missingRepos: MissingRepo[];
@@ -2054,6 +2281,12 @@ export interface SubscriptionUpdateInput extends RecipeChangeFlags, AnswerFlags,
     ref?: string;
     yes?: boolean;
     acceptFirst?: boolean;
+    /**
+     * Set by `sous build --update`, which builds itself once the update returns: the update runs no
+     * build of its own, and its result records the build as left to that command, not as skipped by
+     * `--no-build`.
+     */
+    buildFollows?: boolean;
 }
 
 /** The result of `update`. */
@@ -2247,8 +2480,12 @@ declare module "@sous-io/sous-plugin-api" {
         "recipes.declarations": RecipesDeclarations;
         /** The facts a repository publishes. */
         "recipes.published": RecipesPublished;
+        /** What an update changes. */
+        "recipes.changes": RecipesChanges;
         /** Expanding recipe paths and inferring namespaces. */
         "recipes.finder": RecipesFinder;
+        /** The version settings in effect for a recipe, and where each came from. */
+        "recipes.versions": RecipesVersions;
     }
 
     interface SousIntents {

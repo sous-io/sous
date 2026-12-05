@@ -4,7 +4,7 @@
  */
 
 import type { Memory } from "@sous-io/sous-plugin-memories/types";
-import { LogLevel, type Reporter } from "@sous-io/sous-plugin-api";
+import { LogLevel, type Reporter, type VariableEntry } from "@sous-io/sous-plugin-api";
 import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
 import type { LockDiff, ResolvedLink, RestoreReport, RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
 import type { CompiledOutput } from "@sous-io/sous-plugin-compiler/types";
@@ -128,18 +128,44 @@ function alone(change: { readonly holder?: string }): string {
 }
 
 /**
- * Why a pin moved, when it moved because a subscription sous provides itself follows the installed
- * sous: `, because the subscription to 'core' follows the installed sous, version 1.0.16`. Empty
- * otherwise.
+ * Why a pin moved: because a subscription sous provides itself follows the installed sous
+ * (`, because the subscription to 'core' follows the installed sous, version 1.0.16`), or because
+ * always-pull is on for it, naming the setting that turned it on (`, because the subscription to
+ * the namespace 'workflow' is set to always pull`). Empty otherwise.
  */
-function whyMoved(change: { readonly key: string; readonly to?: string; readonly holder?: string }, followsSous: BuildPrepareResult["followsSous"]): string {
+export function whyMoved(
+    change: { readonly key: string; readonly to?: string; readonly holder?: string },
+    followsSous: BuildPrepareResult["followsSous"],
+    pulled?: BuildPrepareResult["pulled"],
+): string {
     const follows = change.holder === undefined ? followsSous?.find((entry) => entry.key === change.key && entry.version === change.to) : undefined;
 
-    return follows === undefined ? "" : `, because the subscription to '${follows.subscription}' follows the installed sous, version ${follows.version}`;
+    if (follows !== undefined) {
+        return `, because the subscription to '${follows.subscription}' follows the installed sous, version ${follows.version}`;
+    }
+
+    const pull = pulled?.find((entry) => entry.key === change.key && entry.to === change.to && entry.holder === change.holder);
+
+    // A phrase holding a ", which ..." clause closes it with a comma before the verb.
+    return pull === undefined ? "" : `, because ${pull.setBy}${pull.setBy.includes(", which ") ? "," : ""} is set to always pull`;
 }
 
-/** Reports pins that were added or moved, or says nothing. */
-function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPrepareResult["followsSous"]): void {
+/** The summary of what an update changes (ADR 0052), shown under the line naming it; `undefined` when there is none. */
+function summaryOf(changes: BuildPrepareResult["changes"], change: { readonly key: string; readonly from?: string; readonly to?: string }): VariableEntry[] | undefined {
+    const found = changes?.find((entry) => entry.key === change.key && entry.from === change.from && entry.to === change.to);
+
+    return found === undefined ? undefined : [...found.summary];
+}
+
+/** Reports pins that were added or moved, each move with why it moved and what it changes, or says nothing. */
+function reportLocked(
+    diff: LockDiff,
+    reporter: Reporter,
+    followsSous?: BuildPrepareResult["followsSous"],
+    pulled?: BuildPrepareResult["pulled"],
+    changes?: BuildPrepareResult["changes"],
+    dryRun = false,
+): void {
     if (diff.unchanged || (diff.added.length === 0 && diff.updated.length === 0)) {
         return;
     }
@@ -147,11 +173,14 @@ function reportLocked(diff: LockDiff, reporter: Reporter, followsSous?: BuildPre
     reporter.list(
         [
             ...diff.added.map((change) => `pinned: ${change.key} at version ${change.to ?? "?"}${alone(change)}.`),
-            ...diff.updated.map((change) => `${change.key} moved from version ${change.from ?? "?"} to version ${change.to ?? "?"}${alone(change)}${whyMoved(change, followsSous)}.`),
+            ...diff.updated.map((change) => `${change.key} moved from version ${change.from ?? "?"} to version ${change.to ?? "?"}${alone(change)}${whyMoved(change, followsSous, pulled)}.`),
         ],
         {
             title: "Locking subscribed recipes",
-            footer: "The lockfile has been updated. Commit it, so everyone building this project gets exactly these versions.",
+            footer: dryRun
+                ? "This is a dry run, so the lockfile was not written: a real build would pin these versions, and this one compiles the versions pinned now."
+                : "The lockfile has been updated. Commit it, so everyone building this project gets exactly these versions.",
+            facts: [...diff.added.map(() => undefined), ...diff.updated.map((change) => summaryOf(changes, change))],
         },
         LogLevel.Notice,
     );
@@ -182,17 +211,22 @@ function reportRestoreFailures(report: RestoreReport, reporter: Reporter): void 
  * The newer versions published within range, as a fact: each recipe with the newer version, and
  * the pinned one beside it. Nothing moved, and the closing sentence says so.
  */
-function reportNewer(newer: BuildPrepareResult["newer"], reporter: Reporter): void {
+function reportNewer(newer: BuildPrepareResult["newer"], reporter: Reporter, changes?: BuildPrepareResult["changes"]): void {
     if (newer.length === 0) {
         return;
     }
 
     reporter.variables(
-        newer.map((entry) => ({
-            label: entry.key,
-            value: entry.to,
-            detail: `this project pins ${entry.from}${alone(entry)}${entry.staleIndex === true ? "; seen in the copy of the index sous already had, which may be out of date" : ""}`,
-        })),
+        newer.map((entry) => {
+            const facts = summaryOf(changes, entry);
+
+            return {
+                label: entry.key,
+                value: entry.to,
+                detail: `this project pins ${entry.from}${alone(entry)}${entry.staleIndex === true ? "; seen in the copy of the index sous already had, which may be out of date" : ""}`,
+                ...(facts === undefined ? {} : { facts }),
+            };
+        }),
         "Newer versions published",
         LogLevel.Notice,
     );
@@ -200,6 +234,35 @@ function reportNewer(newer: BuildPrepareResult["newer"], reporter: Reporter): vo
         newer.length === 1
             ? "This version is within the range declared for the recipe. No pin was changed, so this build uses the pinned version."
             : "Each version is within the range declared for its recipe. No pin was changed, so this build uses the pinned versions.",
+    );
+}
+
+/**
+ * The versions always-pull would have moved in a build that runs in continuous integration, which
+ * moved nothing: each recipe with the version it stays at and the setting that asks for always-pull,
+ * then a note saying why nothing moved.
+ */
+function reportHeldInCI(held: BuildPrepareResult["heldInCI"], reporter: Reporter, changes?: BuildPrepareResult["changes"]): void {
+    if (held === undefined || held.length === 0) {
+        return;
+    }
+
+    reporter.variables(
+        held.map((entry) => {
+            const facts = summaryOf(changes, entry);
+
+            return {
+                label: entry.key,
+                value: entry.to,
+                detail: `this project pins ${entry.from}${alone(entry)}; ${entry.setBy}${entry.setBy.includes(", which ") ? "," : ""} is set to always pull${entry.staleIndex === true ? "; seen in the copy of the index sous already had, which may be out of date" : ""}`,
+                ...(facts === undefined ? {} : { facts }),
+            };
+        }),
+        "Not moved, because this build runs in continuous integration",
+        LogLevel.Notice,
+    );
+    reporter.note(
+        "The 'CI' environment variable is set, so this build uses exactly the versions the lockfile pins and always-pull moves nothing. In CI, only 'sous update' or 'sous build --update' moves pins.",
     );
 }
 
@@ -326,11 +389,12 @@ export function reportUnanswerable(unanswerable: readonly DefinedVariable[], rep
 }
 
 /** Reports what preparing did, as a build shows it. */
-export function reportPrepared(result: BuildPrepareResult, reporter: Reporter): void {
-    reportLocked(result.locked, reporter, result.followsSous);
+export function reportPrepared(result: BuildPrepareResult, reporter: Reporter, dryRun = false): void {
+    reportLocked(result.locked, reporter, result.followsSous, result.pulled, result.changes, dryRun);
     reportRestored(result.restored, reporter);
     reportRestoreFailures(result.restored, reporter);
-    reportNewer(result.newer, reporter);
+    reportNewer(result.newer, reporter, result.changes);
+    reportHeldInCI(result.heldInCI, reporter, result.changes);
     reportUnanswered(result.unanswered, reporter);
     reportEmptyAnswers(result.emptyAnswers ?? [], reporter);
     reportUnanswerable(result.unanswerable, reporter);

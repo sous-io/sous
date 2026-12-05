@@ -216,6 +216,30 @@ describe("parseIndexFile()", () => {
   });
 
   /**
+   * A version's `contents` (ADR 0052) lists each item it installs with a content
+   * hash; a kind sous does not know and a field a later sous adds are kept, and
+   * an index without the field still reads.
+   *
+   * parseIndexFile(indexWith({ contents: [{ kind: "skills", name: "resume-task", hash }] }));  // -> contents kept
+   * parseIndexFile(indexWith({ contents: [{ kind: "skills", name: "x", hash: "abc" }] }));   // -> throws, naming 'contents'
+   */
+  it("should read a version's contents, keep an unknown kind, and refuse an item without a content hash", () => {
+    const withContents = (contents: unknown) => {
+      const index = validIndex() as Record<string, any>;
+      index.recipes["workflow/task-files"].versions["1.0.0"].contents = contents;
+      return index;
+    };
+    const items = [
+      { kind: "skills", name: "resume-task", hash: HASH },
+      { kind: "notebooks", name: "intro", hash: HASH, later: "kept" },
+    ];
+
+    expect(parseIndexFile(withContents(items), SOURCE).recipes["workflow/task-files"]!.versions["1.0.0"]!.contents).toEqual(items);
+    expect(parseIndexFile(validIndex(), SOURCE).recipes["workflow/task-files"]!.versions["1.0.0"]!.contents).toBeUndefined();
+    expect(expectRejectMessage(withContents([{ kind: "skills", name: "resume-task", hash: "abc" }]))).toContain("contents");
+  });
+
+  /**
    * A recorded definition carries `allowEmpty` as its manifest wrote it, and the
    * index refuses a value that is not a boolean, as the manifest does.
    *

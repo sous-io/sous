@@ -2329,3 +2329,120 @@ block in each hook (ADR 0047).
 - **Changed** the e2e scenarios `e2e/scenarios/01-basics.mjs` ("init --hooks sets up .githooks, the script and the
   prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
   after-install script and `core.hooksPath` is `.githooks`).
+
+### Version settings, and always-pull carries down (sous-plugin-recipes, sous-plugin-build, sous-plugin-settings, sous; #330, #136, #107)
+
+- **Changed** `sous-plugin-build/test/helpers.ts`: the stand-in recipes plugin adds the `versions` config key and
+  registers the real `recipes.versions` service over the stand-in config and lockfile.
+  - **Why:** the build now asks `recipes.versions` whether a recipe always pulls, instead of reading the
+    repository and subscription entries itself, so without the service nothing would move.
+- **Changed** `sous-plugin-recipes/src/part-a/config-keys.spec.ts`: the `problems` helper accepts the `versions`
+  key. **New** "should accept version settings, and name what is wrong with them".
+- **New** `sous-plugin-recipes/src/part-a/version-settings.spec.ts` (the order in which each setting decides,
+  carry-down, a `false` stopping it, disagreements), resolver tests for the project's range and prerelease
+  settings in `src/part-b/resolver/resolve.spec.ts`, `src/part-a/settings/*.spec.ts`, two build tests in
+  `sous-plugin-build/test/prepare.test.ts` (carry-down with the reason, a disagreement warning and a relock),
+  `whyMoved()` in `sous-plugin-build/src/report.spec.ts`, `sous-plugin-settings/src/settings.spec.ts`, and
+  `sous/test/integration/version-settings.test.ts` (set, get and unset end to end).
+  The settings read a boolean with the shared `indicatesEnabled` from `sous-plugin-api` (ADR 0051), whose own tests
+  cover it, so `sous-plugin-recipes` has no `indicates-enabled.spec.ts` of its own.
+
+### One function reads every yes-or-no value from text (sous-plugin-api and its callers; #331)
+
+`indicatesEnabled` in `sous-plugin-api` replaces `canonicalBoolean` and every word list of its own (ADR 0051).
+
+- **Changed** "should coerce the usual words for a boolean" in `sous-plugin-recipe-answers/src/validate.spec.ts`:
+  it also checks `Enabled` and `disable`, and the error for `maybe` now lists every spelling instead of saying
+  "must be 'true' or 'false'".
+  - **Why:** a boolean answer takes every spelling `indicatesEnabled` reads, and its error names them.
+- **Changed** "should report a flag given a value it cannot take" in `sous-plugin-cli/src/parse.spec.ts`: it
+  uses `--version=x` instead of `--debug=yes`.
+  - **Why:** a boolean flag given a value now reads it, so `--debug=yes` is valid. **New** "should read every
+    spelling of a boolean given to a boolean flag" and "should report a boolean flag given a value that is not
+    a boolean".
+- **Changed** "should confirm with yes, no or the default" in `sous-plugin-cli/src/terminal-prompter.spec.ts`,
+  now "should confirm with any spelling of yes or no, or the default", and "should allow prompts only in an
+  interactive terminal" (the same file) gains `CI` values `no`, `OFF`, `disabled`, `1`, `yes` and `github`.
+  - **Why:** the `[Y/n]` question and `CI` are read with `indicatesEnabled`.
+- **Changed** "should treat empty, 0, false, no and off as off and anything else as on" in
+  `sous/src/hand-off.spec.ts`, now "should treat unset, empty and every off spelling as off and anything else
+  as on", with `f`, `n`, `disable` and `Disabled` added.
+  - **Why:** `isEnvFlagOn` reads with `indicatesEnabled`.
+- **Changed** "should give a boolean answer as true or false, and name it a boolean" in
+  `sous-plugin-recipe-answers/src/answers.spec.ts` and `convertValue()` in `sous-plugin-cli/src/flags.spec.ts`:
+  more spellings, and the error for a value that is not one.
+- **New** `sous-plugin-api/src/booleans.spec.ts`, `sous-plugin-cli/src/front-end.spec.ts` (`SOUS_DEBUG`), "should
+  read FORCE_COLOR's color levels and every boolean spelling" (`sous-plugin-cli/src/terminal/layout.spec.ts`),
+  "should default a boolean question to the stored answer in any spelling"
+  (`sous-plugin-recipe-answers/src/ask.spec.ts`), "should read any spelling of a boolean for a yes-or-no question"
+  (`sous-plugin-migrations/test/migrations.test.ts`), "confirms with any spelling of a boolean the client sends as
+  text" (`sous-plugin-mcp/src/prompter.spec.ts`) and "should read any spelling of a boolean for relative"
+  (`sous-plugin-compiler/src/liquid/listFiles.spec.ts`).
+
+### Every report of an update says what it changes (sous-plugin-formats, sous-plugin-api, sous-plugin-cli, sous-plugin-recipes, sous-plugin-authoring, sous-plugin-build; gh-108, ADR 0052)
+
+- **Moved** "compareVariables()" ("should flag removals and tightening, and nothing else") and "isTightened()" (both tests) from `sous-plugin-authoring/src/submit/changelog.spec.ts` to `sous-plugin-recipes/src/part-b/published/changes.spec.ts`.
+  - **Before:** `compareVariables(recipe, before, after)` lived in the submit changelog and returned each change with its recipe.
+  - **Now:** `compareVariables(before, after)` belongs to `recipes.published` and returns the changes without a recipe; the moved test also checks an added variable. The changelog spec gains "should list each variable change under its recipe" in their place, and every `buildChangelog` call there passes the comparer.
+  - **Why:** the update summary compares variables too, and one comparison serves both (L1, L2).
+- **Changed** "should publish a tagged version, with its hash, tag and release date" (`sous-plugin-authoring/src/release/index-builder.spec.ts`).
+  - **Before:** the first build of an index reported no problems.
+  - **Now:** it reports one warning, that only sous 1.6.0 or later reads the `contents` the published data now records.
+  - **Why:** the first release that records contents in a repository says which sous reads them (ADR 0052).
+- **Changed** "should equal the index a release writes for the same repository" (`sous-plugin-authoring/test/tags-index.test.ts`): `core/base` gains a `contents` group, and the test checks that the index built from tags records its contents, with a new hash for a changed item.
+  - **Why:** both forms record `contents`, and must agree.
+- **Changed** `sous-plugin-build/test/helpers.ts` (a stand-in `recipes.changes` and `world.changeSummaries`) and `sous-plugin-recipes/src/part-a/intents/intents.spec.ts` (the real `recipes.changes` over the test's services).
+  - **Why:** `build.prepare` and `recipe.plan-update` ask `recipes.changes` what each update changes.
+- **New**: "should record each version's contents, and warn once which sous reads them" (`index-builder.spec.ts`); `contents.spec.ts` and `changes.spec.ts` in `sous-plugin-recipes/src/part-b/published/`; "should summarize what each moved pin changes under its line" (`intents.spec.ts`); "should carry what each newer version and each moved pin changes" (`sous-plugin-build/test/prepare.test.ts`); "should show what each moved pin and each newer version changes" (`sous-plugin-build/src/report.spec.ts`); "should read a version's contents, ..." (`sous-plugin-formats/src/formats/index-file.spec.ts`); "should carry the facts under list items and entries" (`sous-plugin-api/src/outputs.spec.ts`); "should line up an entry's facts as their own block under it" (`sous-plugin-cli/src/terminal/layout.spec.ts`) and "should draw each list item's facts under it" (`sous-plugin-cli/src/terminal-reporter.spec.ts`).
+
+### Browsing refreshes a stale index, and every dry run reads upstream and writes nothing (sous-plugin-recipes, sous-plugin-build, sous-plugin-doctor, sous; #327, #332)
+
+Browsing commands read an index the way a build does and `--latest` caches what it reads (#327); every
+`--dry-run` reads upstream when the real run would, downloads what it must read into a temporary directory,
+and writes nothing (#332).
+
+- **Changed** "should read the indexes upstream once when a ref is missing from the cached copies"
+  (`sous-plugin-recipes/src/part-a/intents/intents.spec.ts`): the stand-in cache counts `get(repo, { latest: true })`
+  instead of `fetchUpstream`.
+  - **Why:** browsing no longer reads through `fetchUpstream` to leave the cache alone; `--latest` reads through
+    the cache and writes it.
+- **Changed** "should open with the command variables, then a titled table, and give machines an object"
+  (`sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`): `Reading` is `BROWSING_DEFAULT_READING` ("the cached
+  indexes, each read again upstream once older than the freshness window") instead of "the cached indexes".
+  - **Why:** the default read now refreshes an index older than the window.
+- **Changed** "should write nothing on a dry run" (`sous-plugin-build/test/build.test.ts`): the upstream check
+  runs once (`indexCalls` 1, was 0).
+  - **Why:** a dry run checks upstream as the real build does.
+- **Changed** "should say what it downloaded, and report a pin whose holders changed"
+  (`sous-plugin-doctor/test/doctor.test.ts`): the dry run's note names a temporary directory, removed when the dry
+  run ends, instead of this machine's recipe store.
+  - **Why:** a dry run downloads into a temporary directory, never the store (#332).
+- **Changed** "should say which recipes a dry run downloaded" (`sous/test/integration/lockfile-unread-recipes.test.ts`):
+  expects the temporary directory in the note, and nothing of the recipes in the sous home.
+  - **Before:** the dry run filled the machine's recipe store and said so (the user's ruling on #291).
+  - **Why:** #332 replaces that ruling: a dry run writes nothing, the store included.
+- **Changed** `sous/test/integration/browse-flags.test.ts`: "should read upstream with --latest and never write to
+  the cache" became "should read upstream with --latest and write what it read to the cache"; "should show the
+  latest version beside each subscription's pin" and "should show an unreachable repository from the cache,
+  marked not checked" expect the cached latest version 1.1.0 (was 1.0.0), which the earlier `--latest` cached.
+  - **Why:** `--latest` writes the cache (#327).
+- **Changed** "should say which recipes a dry run could not describe" (`sous/test/integration/repositories.test.ts`)
+  -> "should describe a recipe a dry run had to download, leaving the store as it was".
+  - **Before:** the dry run downloaded nothing and named the recipe it could not describe.
+  - **Why:** a dry run downloads what it has to read into a temporary directory, never the store (#332).
+- **Changed** "should print the plan and write nothing on a dry run"
+  (`sous/test/integration/subscription-update.test.ts`): expects the dependency the new version brings ("Adding
+  support/base version 1.0.0") instead of the note that its dependencies were not shown, and that the sous home
+  is unchanged.
+  - **Why:** as above.
+- **New** in `sous-plugin-recipes`: `src/part-b/index-cache/dry-run.spec.ts`; "IndexCacheCore during a dry run"
+  (`index-cache.spec.ts`); "RecipeStore while it may not write" and "DryRunAwareStore" (`src/part-a/store.spec.ts`);
+  "dry runs" and "browsing" (`test/part-b/intents.test.ts`). In `sous-plugin-build`: "should show what
+  always-pull would move on a dry run, writing nothing" (`test/prepare.test.ts`). In `sous-lib-core`:
+  `test/running-intents.test.ts`, for `sous.intents.running()`, which scopes a dry run to the run that asked for it;
+  "dry runs" in `sous-plugin-recipes` gains a dry run and a real run at once, where only the real one writes.
+  In `sous`: `test/integration/dry-runs.test.ts`, every command with a dry run that reads repository data (`build`,
+  `update`, `lock rebuild`, `subscription add`, `remove`, `disable` and `enable`, `repo add`, `remove`, `trust` and
+  `link`, `doctor`, `compile`, `prune`, `migrate`, `vars ask`, `init`), each leaving the sous home and the project
+  unchanged, and showing what it read upstream where its output can. In `sous-plugin-recipes`: "should not read an
+  untrusted repository on a dry run, and say so" (`src/part-a/intents/intents.spec.ts`).

@@ -38,7 +38,7 @@ import type {
 } from "../../types.js";
 import { reachableKeys, stillBuilt } from "../active.js";
 import { findInCatalog, latestVersion } from "../catalog.js";
-import { identityOf, loadCatalog, pickMatch, readingsOf, readUpstream, type CatalogContext } from "../catalog-context.js";
+import { browseIndex, identityOf, loadCatalog, pickMatch, readingsOf, type CatalogContext } from "../catalog-context.js";
 import { isBuiltInEntry, USER_ADDED_BY } from "../defaults.js";
 import { askFollowUp, buildFollowUp } from "../followups.js";
 import { applyResolution, builtInMoves, keysHeldBySubscription, PROJECT_HOLDER, type BuiltInMove, type LockRepoInput } from "../lock-holds.js";
@@ -60,13 +60,14 @@ import { answersInPlay, checkProvidedAnswers, holdAnswers } from "../provided-an
 import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
-import { isAsked, lockDiffLines, type RanFollowUp } from "../outputs.js";
+import { isAsked, lockDiffList, type RanFollowUp } from "../outputs.js";
 import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
 import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
 import { publishedOrRetired } from "../../part-b/support.js";
 import { subscriptionListOutputs } from "./catalog-outputs.js";
+import { settingInEffect } from "../settings/version-setting-entities.js";
 import {
     acceptFirst,
     acceptRecommendations,
@@ -82,6 +83,7 @@ import {
     yesFlag,
     yesFlagNoTrust,
     yesNotRecommendations,
+    updateAnswerFlags,
 } from "./schema.js";
 import { builtInMoveNote, recipeUpdateOutputs, subscriptionAddOutputs, subscriptionRemoveOutputs, subscriptionToggleOutputs, subscriptionUpdateOutputs } from "./subscription-outputs.js";
 
@@ -229,6 +231,8 @@ async function resolveWrittenRef(input: SubscriptionAddInput, ctx: Context, pend
 
         // A dry run reads nothing from a repository the project does not trust.
         if (input.dryRun === true) {
+            ctx.reporter.dryRun(`A dry run reads nothing from a repository this project does not trust yet, so '${name}' (${location.url}) was not read.`);
+
             return { ref: chosen, ctx };
         }
 
@@ -393,10 +397,11 @@ async function resolveClosure(
 
     for (let round = 0; ; round++) {
         // The index does not always say what a version depends on; then its manifest is read from
-        // the store, so the resolver downloads a recipe not here yet. A dry run downloads nothing.
+        // the store, so the resolver downloads a recipe not here yet. A dry run downloads it too,
+        // into its temporary directory (`recipes.index-cache` `dryRunDirectory`).
         const result = await ctx.services.get("recipes.resolver").resolve([newSubscriptionRequest(input, ref, builtInRange)], {
             ...(input.prerelease === true ? { prerelease: true } : {}),
-            ...(input.dryRun === true ? {} : { download: true }),
+            download: true,
         });
         const missing: MissingRepo[] = result.missingRepos;
 
@@ -480,9 +485,9 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
     // An answer given while accepting recommendations may be meant for a recommended recipe, which
     // is subscribed afterwards: those this subscription cannot use are left for it.
     const tolerant = input.recommendedBy !== undefined || input.acceptRecommendations === true;
-    const answers = tolerant ? (await answersInPlay(current, closure.resolved, input, input.dryRun !== true)).flags : input;
+    const answers = tolerant ? (await answersInPlay(current, closure.resolved, input, true)).flags : input;
 
-    await checkProvidedAnswers(current, closure.resolved, answers, input.dryRun !== true);
+    await checkProvidedAnswers(current, closure.resolved, answers, true);
 
     const held = input.dryRun === true ? undefined : await holdAnswers(current, closure.resolved, answers);
 
@@ -755,7 +760,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
     const indexOf = async (repo: string) => {
         if (!fresh.has(repo)) {
             try {
-                fresh.set(repo, input.latest === true ? await readUpstream(ctx, repo) : cache.cached(repo));
+                fresh.set(repo, await browseIndex(ctx, repo, input));
             } catch {
                 fresh.set(repo, safeCached(cache, repo));
             }
@@ -795,6 +800,14 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
             latest.push({ key: pin.key, ...(best === undefined ? {} : { version: best }) });
         }
 
+        // The settings in effect, from the most specific level that sets each.
+        const target = { kind: key.includes("/") ? ("recipe" as const) : ("namespace" as const), key, ...(pinned[0] === undefined ? {} : { repo: lock.recipes[pinned[0].key]!.repo }) };
+        const inEffect = (field: "alwaysPull" | "range") => {
+            const shown = settingInEffect(ctx, target, field);
+
+            return { value: shown.value, from: shown.from };
+        };
+
         listings.push({
             key,
             range: entry.range,
@@ -803,6 +816,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
             pinned,
             latest,
             ...(input.latest === true ? { newer } : {}),
+            ...(ctx.services.has("recipes.versions") ? { alwaysPullInEffect: inEffect("alwaysPull"), rangeInEffect: inEffect("range") } : {}),
         });
     }
 
@@ -818,7 +832,9 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
     if (isEmptyUpdate(plan)) {
         reporter.notice(emptyUpdateHeadline(plan));
     } else {
-        reporter.list(plan.diff.unchanged ? ["No pin moves until the repositories below are trusted and read."] : lockDiffLines(plan.diff), { title: `Updating ${scope} changes the lockfile:` }, LogLevel.Notice);
+        const moves = plan.diff.unchanged ? { items: ["No pin moves until the repositories below are trusted and read."], facts: [] } : lockDiffList(plan.diff, plan.changes);
+
+        reporter.list(moves.items, { title: `Updating ${scope} changes the lockfile:`, facts: moves.facts }, LogLevel.Notice);
     }
 
     if (plan.missingRepos.length > 0) {
@@ -844,7 +860,7 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
 
         if (plan.unreadable.length > 0) {
             questions.push(
-                `Not on this machine yet, and their repository's index does not record their questions, so they cannot be listed: ${plan.unreadable.join(", ")}. A dry run downloads nothing; run this command again without '--dry-run' to install them and be asked.`,
+                `Their repository's index does not record their questions, and sous could not download them to read them, so they cannot be listed: ${plan.unreadable.join(", ")}.`,
             );
         }
 
@@ -854,7 +870,7 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
     const notes: string[] = [];
 
     if (plan.unreadable.length > 0) {
-        notes.push(`A dry run downloads no recipe, so the dependencies of the versions not on this machine yet, and not described by their index, are not shown: ${plan.unreadable.join(", ")}.`);
+        notes.push(`Their repository's index does not record what these versions depend on, and sous could not download them to read it, so their dependencies are not shown: ${plan.unreadable.join(", ")}.`);
     }
 
     for (const entry of plan.unreachable) {
@@ -906,8 +922,9 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
     const base = { trusted: [] as string[], dryRun: input.dryRun === true };
 
     // The index does not always say what a new version depends on: plan again, downloading those
-    // versions, so their dependencies are in the plan. A dry run downloads nothing.
-    if (input.dryRun !== true && plan.unreadable.length > 0) {
+    // versions, so their dependencies are in the plan. A dry run downloads them too, into its
+    // temporary directory (`recipes.index-cache` `dryRunDirectory`).
+    if (plan.unreadable.length > 0) {
         plan = await planUpdate(planInput, ctx, { download: true });
     }
 
@@ -921,12 +938,13 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
             plan,
             applied: false,
             nothingToUpdate: isEmptyUpdate(plan),
-            followUps: isEmptyUpdate(plan) ? [] : [{ intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }],
+            followUps: isEmptyUpdate(plan) ? [{ intent: "build", skipped: "--dry-run" }] : [{ intent: "vars.ask", skipped: "--dry-run" }, { intent: "build", skipped: "--dry-run" }],
             recommendations: dryRunRecommendations,
         };
     }
 
-    // With nothing to update, a recommendation left pending earlier is still offered.
+    // With nothing to update, a recommendation left pending earlier is still offered, and the
+    // project is built all the same: `sous update` always builds unless `--no-build` (ADR 0053).
     if (isEmptyUpdate(plan)) {
         const recommendations = await offerAfterUpdate(ctx, input, plan.lockfile);
 
@@ -935,7 +953,7 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
             plan,
             applied: false,
             nothingToUpdate: true,
-            followUps: recommendations.accepted.length === 0 ? [] : [await buildFollowUp(ctx, input)],
+            followUps: [await buildFollowUp(ctx, input)],
             recommendations,
         };
     }
@@ -1079,17 +1097,15 @@ export function registerSubscriptionIntents(sous: Sous): void {
         needsRecipeFiles: true,
         requiresProject: true,
         summary: "Move this project's pinned recipe versions to the newest their ranges allow",
+        description:
+            "Reads every trusted repository's index upstream, whatever its age, moves the pins, then builds the project, even when no pin moved, unless --no-build is given.",
         input: inputSchema<SubscriptionUpdateInput>(
             {
                 ref: { type: "string", description: "Only this repository, namespace or recipe" },
-                yes: yesNotRecommendations,
-                acceptRecommendations,
-                declineRecommendations,
-                acceptFirst,
+                ...updateAnswerFlags,
                 dryRun,
                 noBuild,
-                answer,
-                answersFile,
+                buildFollows: { type: "boolean", description: "Leave the build to the 'sous build --update' that runs this update" },
             },
         ),
         changesConfig: true,
@@ -1099,8 +1115,8 @@ export function registerSubscriptionIntents(sous: Sous): void {
                 ["recipe", "update"],
             ],
             positional: ["ref"],
-            flags: { yes: yesFlag },
-            examples: ["sous update", "sous update --dry-run", "sous update workflow", "sous update workflow/task-files --yes", "sous update --yes --decline-recommendations"],
+            flags: { yes: yesFlag, buildFollows: { hidden: true } },
+            examples: ["sous update", "sous update --dry-run", "sous update --no-build", "sous update workflow", "sous update workflow/task-files --yes", "sous update --yes --decline-recommendations"],
         },
         agent: {
             usage:

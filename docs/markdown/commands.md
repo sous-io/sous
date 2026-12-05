@@ -33,9 +33,13 @@ finds by walking up from the working directory.
   command takes it.
 - `--non-interactive` never asks anything. A run that would have asked fails instead, naming the question and
   the flag that would have answered it.
-- `--dry-run` prints what the command would do, and writes and downloads nothing. It asks nothing either,
-  except `sous vars ask --dry-run`, which asks its questions in a terminal to show what each answer would
-  write.
+- `--dry-run` prints what the command would do, and writes nothing: no cache, lockfile, config, store or
+  output file. It reads upstream exactly when the real run would, so it shows what the real run would find.
+  What it has to download to read (a recipe's dependencies or questions, when its repository's index does
+  not record them) goes to a temporary directory that is removed when the command ends, even when it fails.
+  A repository the project does not trust yet is never read, and the output says which one was not read. A
+  dry run asks nothing either, except `sous vars ask --dry-run`, which asks its questions in a terminal to
+  show what each answer would write.
 
 Sous asks a question only when it can. Piping output, redirecting it to a file and running in CI therefore do
 what `--non-interactive` does; see [When sous cannot ask](repositories-consuming.md#when-sous-cannot-ask).
@@ -70,16 +74,43 @@ the Node build.
 ## Flags that browse
 
 The commands that show published versions (`recipe list` and `show`, `namespace list` and `show`, `repo list`,
-`search` and `subscription list`) read only the cached repository indexes by default, so they work offline and
-fast. Two flags change that, and they combine:
+`search` and `subscription list`) read each repository's index the way a build does: the cached copy while it
+is younger than the freshness window (`store.freshnessSeconds`, five minutes by default), and otherwise a fresh
+read from upstream, written to the cache before they answer. A recipe released a few minutes ago therefore
+shows up without any flag. A repository that cannot be reached is shown from the cache and named as not
+checked. Two flags change that, and they combine:
 
-- `--latest` (also `--remote`) reads each repository's index from upstream instead of the cache, without
-  writing it to the cache. A repository that cannot be reached is shown from the cache and named as not
-  checked.
-- `--installed` shows only what this project has installed, at the version its lockfile pins.
+- `--latest` (also `--remote`) reads each repository's index from upstream now, however recently it was read,
+  and writes it to the cache.
+- `--installed` shows only what this project has installed, at the version its lockfile pins. On its own it
+  never goes upstream, so it works offline.
 
 `sous recipe list --installed --latest` shows each installed recipe beside upstream's newest version: the
 out-of-date view.
+
+## Yes-or-no values
+
+Everywhere sous reads a yes-or-no value from text, it accepts the same spellings, in any case and with spaces
+around them ignored:
+
+| Means yes | Means no |
+|---|---|
+| `true`, `t` | `false`, `f` |
+| `yes`, `y` | `no`, `n` |
+| `on` | `off` |
+| `1` | `0` |
+| `enable`, `enabled` | `disable`, `disabled` |
+
+That covers:
+
+- a yes-or-no flag given a value: `--dry-run=yes` is `--dry-run`, and `--yes=off` is the same as leaving `--yes`
+  out. A value that is none of the spellings is an error naming the flag and the spellings.
+- the answer to a `[Y/n]` question, and to a recipe variable of type `boolean`;
+- `--answer <name>=<value>` for a yes-or-no question of [`sous migrate`](#sous-migrate);
+- the environment variables `CI`, `SOUS_DEBUG`, `SOUS_NO_DELEGATE` and `FORCE_COLOR`, when set and not empty. A
+  value that is none of the spellings means yes, so `CI=github` is a CI run and `CI=off` is not. `FORCE_COLOR`
+  also takes the color levels `2` and `3`, which mean yes; when it is unset, `NO_COLOR` set to anything turns
+  color off, and otherwise a terminal gets color and a pipe or a file does not.
 
 ## Spellings
 
@@ -375,16 +406,36 @@ choice made on each run.
 | `--ignore-failed-assertions` | A failed assertion at level error; the file is then written |
 | `--keep-going` | Both |
 
-`--dry-run` runs the `check` handlers (they only report), works out every edit and checks every assertion, and
+`--dry-run` checks upstream as a real build does, so it lists the pins always-pull would move and the newer
+versions published; it runs the `check` handlers (they only report), works out every edit and checks every assertion, and
 writes nothing; it runs no `beforeBuild` or `afterBuild` handler, since those act. Watch mode runs every step on
 each rebuild, with the flags it was started with. `sous prune` runs none of the handlers and no edits. The other
 commands that build (`init`, `launch`, `subscription add` and the like) run the same steps without these flags,
 so a failed check stops them too; run `sous build --ignore-failed-checks` first when that is what you want.
 
+Two flags decide how current the recipes are before the build:
+
+- `--latest` reads every trusted repository's index from upstream first, however recently it was read, and
+  caches it, so the newer versions the build lists and the pins always-pull moves are current. Without it, a
+  build reads upstream only once the cached index is older than `store.freshnessSeconds` (five minutes).
+- `--update` runs `sous update` first, then builds: the same update, with the same questions, so it takes
+  `--yes`, `--answer`, `--answers-file`, `--accept-recommendations`, `--decline-recommendations` and
+  `--accept-first`. It implies `--latest`. Those flags without `--update` are an error.
+
+`--dry-run` applies to both: the update prints its plan, the build shows what it would write, and nothing is
+written.
+
+In continuous integration (the `CI` environment variable set, as described under
+[Yes-or-no values](#yes-or-no-values)), always-pull moves nothing: the build uses exactly the pins the
+committed lockfile holds, and lists the versions always-pull would have moved, under "Not moved, because this
+build runs in continuous integration". Only `sous update` and `sous build --update` move pins in CI.
+
 ```bash
 sous build
 sous build --watch
 sous build --keep-going
+sous build --latest
+sous build --update --rebuild --yes
 ```
 
 ### `sous compile`, `sous prune`, `sous clear`
@@ -461,7 +512,11 @@ sous search task
 ### `sous update [REF]`
 
 Moves the lockfile's pins to the newest versions their ranges allow, then rebuilds: every subscription, or only
-the repository, namespace or recipe `REF` names. `--dry-run` prints the plan and changes nothing. It asks before
+the repository, namespace or recipe `REF` names. It reads every trusted repository's index from upstream first,
+however recently it was read. It builds every time, also when no pin moved, unless `--no-build` is given, so
+`sous update` and `sous build --update` do the same thing. Under each pin it moves, the plan says what the update changes:
+the skills, memories and other files it adds, updates and removes, and its question and dependency changes, read
+from the repository's index. `--dry-run` prints the plan and changes nothing. It asks before
 it changes anything and before trusting a repository a newer version needs; `--yes` answers yes, and
 `--answer <name>=<value>` or `--answers-file <path>` answer a new version's questions ahead of time. Every
 recommendation the project has not answered yet is offered, whether a newer version brings it or an earlier run left
@@ -473,6 +528,32 @@ time, and `--yes` does not.
 ```bash
 sous update --dry-run
 sous update workflow/task-files --yes
+sous update --no-build
+```
+
+### `sous set SETTING REFS...`, `sous unset SETTING [REFS...]`, `sous get WORDS...`
+
+Change, clear and show a setting of a repository, a namespace or a recipe. The settings sous provides are
+`always-pull`, `range` (also `max-version` and `version`), `prerelease` and `enabled`; a plugin may add more.
+See [Version settings](repositories-consuming.md#version-settings) for what each does and which one decides.
+
+- `set` takes the setting, the refs, then the value; several refs may come before the value, `--all` changes
+  every subscription, and `range` also takes `<ref>@<range>`. A boolean accepts `true`/`false`, `yes`/`no`,
+  `on`/`off`, `1`/`0`, `enable`/`disable` and their other common spellings; the words `default`, `inherit`,
+  `null` and `unset` clear a setting. It writes the subscription or repository entry when one exists, and the
+  `versions` entry otherwise, then resolves the lockfile again and builds. `--dry-run` shows what would change
+  and writes nothing, `--no-build` skips the build, and `--yes` answers the question a range no published
+  version satisfies asks.
+- `unset` clears a setting on the refs named, or on every subscription with `--all`.
+- `get` shows the value in effect and where it comes from: `sous get <setting> <ref...>` for the refs named,
+  `sous get <ref>` every setting of one ref, and `sous get <setting>` one setting for every recipe the lockfile
+  pins.
+
+```bash
+sous set always-pull workflow on
+sous set range communication/agent-conduct@^1.2.0
+sous unset range communication/agent-conduct
+sous get always-pull workflow/task-files
 ```
 
 ### `sous upgrade`
@@ -513,8 +594,8 @@ problem it finds, asking before each fix. Its checks, in order:
    error is a problem; one at level warn is a warning. No fix.
 8. The files sous wrote are present and unchanged (fix: build).
 
-Plugins add checks of their own. `--dry-run` reports and changes nothing in the project (it may download
-recipes into this machine's recipe store, and says so); `--yes` applies every fix without asking and takes the
+Plugins add checks of their own. `--dry-run` reports and changes nothing (a recipe it has to download to
+read goes to a temporary directory removed when it ends, and it says so); `--yes` applies every fix without asking and takes the
 default answer to each migration's question; `--answer <name>=<value>` answers one question, a migration's or a
 recipe variable's; `--only <check>` runs one check. It ends with exit code 1 when a problem remains. Migrations
 waiting for an answer nobody could give (no terminal, no `--yes`, no `--answer`) are listed by name, each with
@@ -535,7 +616,8 @@ sous doctor --yes
 
 Runs the migrations a newer version of sous brought that this project has not run yet. Each migration's
 questions are asked before any of them runs; `--answer <name>=<value>` answers one ahead of time, `--yes` takes
-each question's default, and `--dry-run` lists what would run, with which answers, and changes nothing. Without
+each question's default, and `--dry-run` lists what would run, with which answers, and changes nothing. A
+yes-or-no question takes any [yes-or-no spelling](#yes-or-no-values) through `--answer`. Without
 a terminal, a question nothing answers leaves every migration waiting: the command lists each question and the
 `--answer` for it, and does not fail. `--skip-failed-migrations` stops without failing at a migration that fails
 or cannot be answered: the migrations before it are recorded as run, and it and every one after it stay waiting,
@@ -627,7 +709,8 @@ Manages the recipe repositories the project trusts; see [Repositories](repositor
   path on this machine; `--name` sets the short name refs use, and `--provider` names the host when the URL does
   not give it away (see the [provider reference](repositories-providers.md)).
 - `repo remove` stops trusting a repository and removes everything it brought in, after listing what goes.
-- `repo list` lists the trusted repositories; `--verbose` adds the namespaces each publishes.
+- `repo list` lists the trusted repositories, with each one's always-pull setting and range; `--verbose` adds
+  the namespaces each publishes.
 
 ```bash
 sous repo add https://github.com/sous-io/the-pantry --name recipes
@@ -752,12 +835,15 @@ Manages which recipes the project subscribes to. `REF` is `namespace` or `namesp
   `--accept-recommendations` or `--decline-recommendations` answers every one ahead of time (see
   [Recommended recipes](repositories-consuming.md#recommended-recipes)). A declined one is recorded under
   `declinedRecommendations`, and adding it later with `subscription add` removes it from there.
+  `--always-pull` makes builds install the newest version in range of the recipe and of everything it brings
+  in; `sous set always-pull` changes it later.
 - `subscription remove` (or `sous unsubscribe`) removes a subscription and everything only it brought in. The
   built-in `core` subscription is switched off instead, keeping its pin.
 - `subscription update [REF]` is [`sous update`](#sous-update-ref).
 - `subscription disable REF` and `subscription enable REF` switch a subscription off or back on in
   `conf.d/510-subscriptions.jsonc`, leaving the rest of that file as it is.
-- `subscription list` lists the subscriptions, switched-off ones included, with their pins and latest versions.
+- `subscription list` lists the subscriptions, switched-off ones included, with the range and always-pull setting
+  in effect, their pins and latest versions.
 
 ```bash
 sous subscribe workflow/task-files@^1.2.0 --answer apiUrl=https://api.example.com
@@ -767,7 +853,7 @@ sous sub ls
 
 ## namespace and recipe
 
-Browse what the trusted repositories publish, offline, and the project's own recipes, which are listed
+Browse what the trusted repositories publish (read as [Flags that browse](#flags-that-browse) says), and the project's own recipes, which are listed
 under the reserved repository name `project` (see [Your project's own recipes](project-recipes.md)). For
 those, `Latest` reads `working copy` and `Subscribed` reads `yes, its own`; a "Namespace from" column (in
 `recipe show`, a field) says where each namespace was worked out from, and `recipe list` adds a note
@@ -793,7 +879,7 @@ Inspects and repairs the project's lockfile, `.sous/sous.lock.json`.
 - `lock rebuild` recomputes the lockfile from scratch from the subscriptions, the project's own recipes and the
   cached indexes: the repair for a lockfile damaged by a hand edit or a bad merge. A recipe whose index does not record what it depends on
   is downloaded to read its manifest; when one cannot be, nothing is written and the command fails, naming it.
-  `--dry-run` downloads nothing.
+  `--dry-run` reads and downloads the same, into a temporary directory, and writes nothing.
 
 ```bash
 sous lock rebuild --dry-run
@@ -841,5 +927,8 @@ Two environment variables change how any command runs:
   install of sous.
 - `SOUS_NO_DELEGATE=1` runs the copy of sous you invoked, even inside a project that installs its own; see
   [Installing](README.md#installing).
+
+Either one set to `0`, `false`, `no`, `off` or another "no" spelling is off; see
+[Yes-or-no values](#yes-or-no-values).
 
 For what a repository error is telling you, see [Repositories troubleshooting](repositories-troubleshooting.md).

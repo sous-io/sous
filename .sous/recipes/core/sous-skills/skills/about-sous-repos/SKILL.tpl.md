@@ -95,8 +95,11 @@ once a git tag shaped `namespace/recipe@version` exists for it (for example
 tag (an annotated tag whose message carries the same hash as a `Sous-Hash: sha256-...` line), the range each of its dependencies may take (the declared range, or `^<version at release>`
 for a sibling named with no range; each with the manifest entry that brought it in and whether it
 is a co-subscription or a build dependency), its `recommends` list (settled the same way, each
-`reason` included) and the variable definitions it publishes, which is how a project lists what a recipe installs and asks before
-fetching it; for the length of one release commit it also records the version each manifest
+`reason` included), the variable definitions it publishes and, from sous 1.6.0, its `contents` (each
+skill, memory, prompt or config file it installs, with a hash per item), which is how a project lists what a
+recipe installs and asks, and says what an update adds, changes and removes, before fetching it; a version
+published before 1.6.0 has no `contents` and never gains them, so an update to or from it says the contents
+summary is not available. For the length of one release commit it also records the version each manifest
 declares, whose tag that release cuts next. A published version never changes: new files need a
 new version, and a release refuses to publish different content under a version already tagged. A
 lost index is rebuilt from the tags.

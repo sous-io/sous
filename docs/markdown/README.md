@@ -38,7 +38,8 @@ When the two versions differ, one line on standard error names the version hande
 standard output is untouched, so a piped command prints exactly what it always did. Add
 `--verbose` to any command, or set `SOUS_DEBUG`, and every hand-off is announced, with where
 both installs are and how to keep the invoked one running. Set
-`SOUS_NO_DELEGATE` to anything but `0`, `false`, `no` or `off` to run the copy you invoked
+`SOUS_NO_DELEGATE` to anything but `0`, `false`, `no`, `off` or another
+[spelling of no](commands.md#yes-or-no-values) to run the copy you invoked
 instead, for debugging a broken project install or for deliberately using the global one:
 
 ```term

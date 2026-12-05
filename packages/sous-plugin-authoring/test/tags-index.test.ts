@@ -219,7 +219,7 @@ describe("an index built from tags", () => {
         writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core:\n    description: The core.\n  tools: {}\nrecipes:\n  - recipes/core/user\n  - recipes/core/base\n  - recipes/tools/x\n");
         writeFile(repo, "recipes/core/user/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: user\nversion: 1.0.0\ndescription: Uses base.\ndepends:\n  - core/base@^2\n");
         writeFile(repo, "recipes/core/user/skills/user.md", "user\n");
-        writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\nvariables:\n  - name: baseLevel\n    prompt: How deep should the base go?\n    description: How deep the base goes.\n    type: string\n    example: low\n");
+        writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\nvariables:\n  - name: baseLevel\n    prompt: How deep should the base go?\n    description: How deep the base goes.\n    type: string\n    example: low\ncontents:\n  - kind: skills\n    include:\n      - skills/*.md\n");
         writeFile(repo, "recipes/core/base/skills/base.md", "base\n");
         writeFile(repo, "recipes/tools/x/sous.recipe.yaml", "formatVersion: 1\nnamespace: tools\nname: x\nversion: 0.1.0\nsubscribes:\n  - core\nrecommends:\n  - ref: core/user\n    reason: Pairs well with x.\n");
         writeFile(repo, "recipes/tools/x/skills/x.md", "x\n");
@@ -268,6 +268,9 @@ describe("an index built from tags", () => {
         expect(fromRelease.recipes["core/user"]!.versions["1.0.0"]!.dependencies).toEqual({ "core/base": { range: "^2", declared: "core/base@^2", kind: "depends" } });
         expect(fromRelease.retired?.["tools/x"]?.versions["0.1.0"]?.recommends).toHaveLength(1);
         expect(facts(fromTags)).toEqual(facts(fromRelease));
+        // Each version records what it installs, the same from tags as from a release (ADR 0052).
+        expect(fromTags.recipes["core/base"]!.versions["2.1.0"]!.contents?.map((item) => item.name)).toEqual(["base"]);
+        expect(fromTags.recipes["core/base"]!.versions["2.1.0"]!.contents![0]!.hash).not.toBe(fromTags.recipes["core/base"]!.versions["2.0.0"]!.contents![0]!.hash);
     });
 
     /** A small repository: two recipes, one depending on the other, each tagged once with its hash. */

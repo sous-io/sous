@@ -23,6 +23,7 @@ import { updatePlugin } from "@sous-io/sous-plugin-update";
 import { doctorPlugin } from "@sous-io/sous-plugin-doctor";
 import { migrationsPlugin } from "@sous-io/sous-plugin-migrations";
 import { inspectPlugin } from "@sous-io/sous-plugin-inspect";
+import { settingsPlugin } from "@sous-io/sous-plugin-settings";
 import { mcpPlugin } from "@sous-io/sous-plugin-mcp";
 import { npmPlugin } from "@sous-io/sous-plugin-npm";
 import { pnpmPlugin } from "@sous-io/sous-plugin-pnpm";
@@ -79,6 +80,7 @@ export const BUILT_IN_PLUGINS: readonly PluginDefinition[] = [
     configFilesPlugin,
     confdPlugin,
     compilerPlugin,
+    settingsPlugin,
     recipesPlugin,
     recipeAnswersPlugin,
     skillsPlugin,

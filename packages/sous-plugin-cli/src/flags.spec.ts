@@ -101,6 +101,11 @@ describe("convertValue()", () => {
         expect(convertValue("{", "json", "--o")).toEqual({ error: '--o takes JSON, and "{" is not valid JSON.' });
         expect(convertValue("true", "boolean", "--b")).toEqual({ value: true });
         expect(convertValue("no", "boolean", "--b")).toEqual({ value: false });
+        expect(convertValue("Yes", "boolean", "--b")).toEqual({ value: true });
+        expect(convertValue("disabled", "boolean", "--b")).toEqual({ value: false });
+        expect(convertValue("maybe", "boolean", "--b")).toEqual({
+            error: '--b takes true or false, written as one of true/false, t/f, yes/no, y/n, on/off, 1/0, enable/disable, enabled/disabled; "maybe" is not one of them.',
+        });
         expect(convertValue("text", "string", "--s")).toEqual({ value: "text" });
     });
 });

@@ -94,8 +94,8 @@ describe("validateAnswer()", () => {
     });
 
     /**
-     * validateAnswer should read the words people actually type for a boolean and
-     * coerce them to true or false.
+     * validateAnswer should read every spelling `indicatesEnabled` accepts for a boolean,
+     * coerce it to true or false, and list the spellings when the answer is none of them.
      *
      * validateAnswer(booleanDefinition, "yes");
      * // -> { ok: true, value: true }
@@ -104,9 +104,13 @@ describe("validateAnswer()", () => {
         const flag = definition({ type: "boolean" });
         expect(validateAnswer(flag, "yes")).toEqual({ ok: true, value: true });
         expect(validateAnswer(flag, "OFF")).toEqual({ ok: true, value: false });
+        expect(validateAnswer(flag, "Enabled")).toEqual({ ok: true, value: true });
+        expect(validateAnswer(flag, "disable")).toEqual({ ok: true, value: false });
 
         const nonsense = validateAnswer(flag, "maybe");
-        expect(nonsense.ok === false && nonsense.message).toBe("apiUrl must be 'true' or 'false'.");
+        expect(nonsense.ok === false && nonsense.message).toBe(
+            "apiUrl must be true or false, written as one of true/false, t/f, yes/no, y/n, on/off, 1/0, enable/disable, enabled/disabled.",
+        );
     });
 
     /**

@@ -9,7 +9,7 @@
 
 import type { CompileResult, CompilerPruneResult, WrittenFile } from "@sous-io/sous-plugin-compiler/types";
 import type { DefinedVariable, EmptyAnswer } from "@sous-io/sous-plugin-recipe-answers/types";
-import type { LockDiff, RestoreReport, RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
+import type { LockDiff, RestoreReport, RetiredRecipe, SkippedRecipe, SubscriptionUpdateResult, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
 import type { EditorApplyResult } from "@sous-io/sous-plugin-editor/types";
 import type { HandlerRunResult } from "@sous-io/sous-plugin-handlers/types";
 
@@ -90,6 +90,11 @@ export interface BuildPrepareInput {
     dryRun?: boolean;
     /** Never goes upstream. */
     offline?: boolean;
+    /**
+     * Reads every trusted repository's index upstream first, whatever its age, and writes it to the
+     * cache (`sous build --latest`); a dry run keeps what it read in memory.
+     */
+    latest?: boolean;
 }
 
 /** The result of `build.prepare`; reported by events, shown by the front end. */
@@ -127,10 +132,36 @@ export interface BuildPrepareResult {
      */
     readonly followsSous?: ReadonlyArray<{ readonly key: string; readonly subscription: string; readonly version: string }>;
     /**
+     * The versions the build moved because always-pull is on for the recipe, each with where that
+     * setting came from (`recipes.versions`), as a noun phrase: `the subscription to the namespace
+     * 'workflow'`, `'omakase/house', which brings it in`. Present when any moved.
+     */
+    readonly pulled?: ReadonlyArray<{ readonly key: string; readonly to: string; readonly holder?: string; readonly setBy: string }>;
+    /**
+     * The versions always-pull would have moved, which the build did not move because it runs in
+     * continuous integration (`CI` is set; `inContinuousIntegration`): a CI build uses exactly the
+     * pins the lockfile holds. Each with where the always-pull setting came from, as in `pulled`.
+     * Present when there are any.
+     */
+    readonly heldInCI?: ReadonlyArray<{
+        readonly key: string;
+        readonly from: string;
+        readonly to: string;
+        readonly holder?: string;
+        readonly setBy: string;
+        readonly staleIndex?: true;
+    }>;
+    /**
      * The pinned recipes built here that their repository retired, with the replacements it offers,
      * as the cached indexes say. Absent when there are none.
      */
     readonly retired?: readonly RetiredRecipe[];
+    /**
+     * What each moved pin of `locked`, each version in `newer` and each version in `heldInCI`
+     * changes (ADR 0052), one entry per recipe and pair of versions. Absent when nothing moved and
+     * nothing newer was found.
+     */
+    readonly changes?: readonly VersionChanges[];
 }
 
 /** The warning for required variables nothing answered. */
@@ -168,11 +199,35 @@ export interface BuildInput {
     ignoreFailedChecks?: boolean;
     /** Both of the above. */
     keepGoing?: boolean;
+    /**
+     * Reads every trusted repository's index upstream before building, whatever its age, and
+     * writes it to the cache, so the newer-version report and always-pull use what it read.
+     */
+    latest?: boolean;
+    /**
+     * Runs the `update` intent first (as `sous update` does, without its own build), then builds.
+     * Implies `latest`: the update reads every index upstream.
+     */
+    update?: boolean;
+    /** With `update`: answers yes to every confirmation the update asks, leaving recommendations pending. */
+    yes?: boolean;
+    /** With `update`: answers a recipe question ahead of time, as `<name>=<value>`. */
+    answer?: string[];
+    /** With `update`: a file of answers to recipe questions. */
+    answersFile?: string;
+    /** With `update`: subscribes to every recommendation offered, without asking. */
+    acceptRecommendations?: boolean;
+    /** With `update`: declines every recommendation offered, without asking. */
+    declineRecommendations?: boolean;
+    /** With `update`: when a ref matches several things, takes the first one listed. */
+    acceptFirst?: boolean;
 }
 
 /** The result of `build`. */
 export interface BuildResult {
     readonly ok: boolean;
+    /** What the update did, with `update`. */
+    readonly update?: SubscriptionUpdateResult;
     readonly prepared: BuildPrepareResult;
     readonly compiled?: CompileResult;
     readonly pruned?: CompilerPruneResult;

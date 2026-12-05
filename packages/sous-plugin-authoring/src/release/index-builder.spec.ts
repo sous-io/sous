@@ -106,7 +106,8 @@ describe("buildIndex()", { timeout: GIT_TIMEOUT }, () => {
     const result = await build();
 
     expect(result.pending).toEqual([]);
-    expect(result.problems).toEqual([]);
+    // The first published data that records contents says which sous reads them (ADR 0052).
+    expect(result.problems.map((problem) => [problem.level, problem.where])).toEqual([["warning", "sous.index.json"]]);
     const entry = result.index.recipes["core/example"]!;
     expect(entry.path).toBe("recipes/core/example");
     expect(entry.description).toBe("An example recipe.");
@@ -115,6 +116,47 @@ describe("buildIndex()", { timeout: GIT_TIMEOUT }, () => {
       prerelease: false,
     });
     expect(entry.versions["1.0.0"]!.releasedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  /**
+   * Each version records what it installs, item by item, with a hash per item: a tagged version
+   * rebuilt from its tag and a new version read from the working tree describe the same files the
+   * same way, so an unchanged item keeps its hash. The warning about which sous reads contents is
+   * given once, the first time the published data records them.
+   *
+   * 1.0.0 tagged with skills/hello; 1.1.0 adds skills/extra
+   * // -> 1.0.0 contents [skills hello]; 1.1.0 contents [skills extra, skills hello (same hash)]
+   */
+  it("should record each version's contents, and warn once which sous reads them", async () => {
+    const manifest = (version: string) =>
+      `formatVersion: 1\nnamespace: core\nname: example\nversion: ${version}\ndescription: An example recipe.\n` +
+      "contents:\n  - kind: skills\n    include:\n      - skills/**/*\n";
+
+    writeFile(repo, "recipes/core/example/sous.recipe.yaml", manifest("1.0.0"));
+    writeFile(repo, "recipes/core/example/skills/hello/SKILL.md", "# Hello\n");
+    commitAll(repo, "1.0.0");
+    git(repo, "tag", "--annotate", "core/example@1.0.0", "--message", "release");
+    const first = await build();
+
+    writeFile(repo, "recipes/core/example/sous.recipe.yaml", manifest("1.1.0"));
+    writeFile(repo, "recipes/core/example/skills/extra/SKILL.md", "# Extra\n");
+    commitAll(repo, "1.1.0");
+
+    const second = await buildIndex({
+      validation: await validateRepo(repo),
+      existing: first.index,
+      sousVersion: GENERATOR,
+      publishing: { "core/example": "1.1.0" },
+    });
+    const versions = second.index.recipes["core/example"]!.versions;
+    const names = (version: string) => versions[version]!.contents!.map((item) => `${item.kind}:${item.name}`);
+    const hashOf = (version: string, name: string) => versions[version]!.contents!.find((item) => item.name === name)!.hash;
+
+    expect(first.problems.filter((problem) => problem.message.includes("only sous 1.6.0"))).toHaveLength(1);
+    expect(names("1.0.0")).toEqual(["skills:hello", "skills:one"]);
+    expect(names("1.1.0")).toEqual(["skills:extra", "skills:hello", "skills:one"]);
+    expect(hashOf("1.1.0", "hello")).toBe(hashOf("1.0.0", "hello"));
+    expect(second.problems.filter((problem) => problem.message.includes("only sous 1.6.0"))).toEqual([]);
   });
 
   /**

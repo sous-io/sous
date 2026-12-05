@@ -58,6 +58,11 @@ function textOf(value: unknown): string {
     }
 }
 
+/** Facts under an entry or an item, as plain text: each `label: value`, indented two spaces. */
+function factLines(facts: readonly VariableEntry[] | undefined): string[] {
+    return (facts ?? []).map((fact) => `  ${fact.label}: ${textOf(fact.value)}`);
+}
+
 /** Labels and values, read as one block: `Repository: /work/recipes`. */
 export class VariableSet extends Payload {
     readonly kind = "variable-set";
@@ -87,7 +92,7 @@ export class VariableSet extends Payload {
     }
 
     toText(): string {
-        const lines = this.entries.map((entry) => `${entry.label}: ${textOf(entry.value)}${entry.detail === undefined ? "" : ` (${entry.detail})`}`);
+        const lines = this.entries.flatMap((entry) => [`${entry.label}: ${textOf(entry.value)}${entry.detail === undefined ? "" : ` (${entry.detail})`}`, ...factLines(entry.facts)]);
 
         return [...(this.title === undefined ? [] : [this.title]), ...lines].join("\n");
     }
@@ -143,12 +148,15 @@ export class ItemList extends Payload {
     readonly items: readonly string[];
     readonly title: string | undefined;
     readonly footer: string | undefined;
+    /** `facts[i]`: labels and values about item `i`, shown indented under it. */
+    readonly facts: readonly (readonly VariableEntry[] | undefined)[] | undefined;
 
-    constructor(items: readonly string[], options: { title?: string; footer?: string } = {}) {
+    constructor(items: readonly string[], options: { title?: string; footer?: string; facts?: readonly (readonly VariableEntry[] | undefined)[] } = {}) {
         super();
         this.items = items;
         this.title = options.title;
         this.footer = options.footer;
+        this.facts = options.facts?.some((facts) => facts !== undefined && facts.length > 0) === true ? options.facts : undefined;
     }
 
     /** The items. */
@@ -156,12 +164,27 @@ export class ItemList extends Payload {
         return [...this.items];
     }
 
+    /** `{ items }`, and `facts` (each item's labels and values as one object, or `null`) when any item has some. */
     toPlain(): PlainObject {
-        return { items: this.toArray() };
+        if (this.facts === undefined) {
+            return { items: this.toArray() };
+        }
+
+        const facts = this.items.map((_item, index) => {
+            const entries = this.facts?.[index];
+
+            return entries === undefined || entries.length === 0 ? null : Object.fromEntries(entries.map((entry) => [entry.label, entry.value]));
+        });
+
+        return { items: this.toArray(), facts };
     }
 
     toText(): string {
-        return [...(this.title === undefined ? [] : [this.title]), ...this.items.map((item) => `- ${item}`), ...(this.footer === undefined ? [] : [this.footer])].join("\n");
+        return [
+            ...(this.title === undefined ? [] : [this.title]),
+            ...this.items.flatMap((item, index) => [`- ${item}`, ...factLines(this.facts?.[index])]),
+            ...(this.footer === undefined ? [] : [this.footer]),
+        ].join("\n");
     }
 }
 

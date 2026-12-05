@@ -289,8 +289,14 @@ function runParseArgs(args: string[], flags: readonly FlagSpec[]): RawParse {
         extraNames.set(flag.name, names);
     }
 
+    const given = booleanValues(args, flags);
+
+    if ("error" in given) {
+        return { values: {}, positionals: [], error: { message: given.error, details: [] } };
+    }
+
     try {
-        const { values, positionals } = parseArgs({ args, options, strict: true, allowPositionals: true, allowNegative: true });
+        const { values, positionals } = parseArgs({ args: given.args, options, strict: true, allowPositionals: true, allowNegative: true });
 
         // With allowNegative, Node reads `--no-build` as `build: false` even when `no-build` is a
         // flag of its own. Give the value back to that flag when no `build` flag exists.
@@ -315,10 +321,66 @@ function runParseArgs(args: string[], flags: readonly FlagSpec[]): RawParse {
             }
         }
 
+        for (const [name, value] of given.values) {
+            values[name] = value;
+        }
+
         return { values: values as Record<string, unknown>, positionals };
     } catch (error) {
         return { values: {}, positionals: [], error: describeParseError(error, flags) };
     }
+}
+
+/**
+ * Takes each boolean flag given a value (`--dry-run=yes`) out of the arguments, since Node's parser
+ * refuses a value for a boolean, and reads the value with `convertValue`. The last one given for a
+ * flag wins; an unreadable value is an error naming the flag and the accepted spellings.
+ *
+ * ```ts
+ * booleanValues(["--dry-run=off", "core"], flags);
+ * // -> { args: ["core"], values: Map { "dry-run" => false } }
+ * ```
+ */
+function booleanValues(args: readonly string[], flags: readonly FlagSpec[]): { args: string[]; values: Map<string, boolean> } | { error: string } {
+    const byName = new Map<string, FlagSpec>();
+
+    for (const flag of flags) {
+        if (flag.kind === "boolean") {
+            for (const name of [flag.name, ...flag.aliases]) {
+                byName.set(`--${name}`, flag);
+            }
+        }
+    }
+
+    const kept: string[] = [];
+    const values = new Map<string, boolean>();
+
+    for (let index = 0; index < args.length; index++) {
+        const token = args[index]!;
+
+        if (token === "--") {
+            kept.push(...args.slice(index));
+            break;
+        }
+
+        const equals = token.indexOf("=");
+        const flag = token.startsWith("--") && equals > 2 ? byName.get(token.slice(0, equals)) : undefined;
+
+        if (flag === undefined) {
+            kept.push(token);
+            continue;
+        }
+
+        const result = convertValue(token.slice(equals + 1), "boolean", token.slice(0, equals));
+
+        if ("error" in result) {
+            return { error: result.error };
+        }
+
+        values.set(flag.name, result.value as boolean);
+    }
+
+    return { args: kept, values };
 }
 
 /** Node's parse error, in the words the CLI used before the refactor: `Nonexistent flag: --nope`. */

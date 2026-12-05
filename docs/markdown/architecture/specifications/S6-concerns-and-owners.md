@@ -157,7 +157,8 @@ Four packages are not plugins. Every other package is a built-in plugin, private
 | `sous-plugin-expressions` | config expressions (S5, config expressions) and the expression languages plugins add |
 | `sous-plugin-config-files` | `sous.config.*` as a contributor, setting one value from the command line, the `.env` files |
 | `sous-plugin-confd` | the `conf.d` files, one contributor per file, and surgical edits to the managed `conf.d/5xx` files |
-| `sous-plugin-recipes` | repositories, trust, subscriptions, the lockfile, the store, the index cache, freshness, links and checkouts, the core recipe, the catalog, downloading during config building, recipe config layers, loading plugins recipes ship |
+| `sous-plugin-recipes` | repositories, trust, subscriptions, the version settings in effect for each recipe (`recipes.versions`) and the `setting` entities for them, the lockfile, the store, the index cache, freshness, links and checkouts, the core recipe, the catalog, downloading during config building, recipe config layers, loading plugins recipes ship |
+| `sous-plugin-settings` | `sous set`, `sous get` and `sous unset`, and the `setting` entity through which plugins offer settings to them |
 | `sous-plugin-recipe-answers` | recipe variable definitions, the answer ladder, asking for answers, answer files, variable mappings |
 | `sous-plugin-compiler` | compiling templates, includes, aliases, compilation settings, the built-in tags and filters, the state file, writing every build output, pruning |
 | `sous-plugin-build` | the `build`, `prune` and `clear` intents, preparing for a build, watch mode, the PID file, the runtime context file |
@@ -192,7 +193,7 @@ has no cycles: a plugin depends only on plugins on lower rows (agent suggestion)
 ```text
 top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-plugin-gitlab  sous-plugin-local   sous-plugin-npm  sous-plugin-pnpm  sous-plugin-yarn  sous-plugin-bun
            │
-         sous-plugin-cli   sous-plugin-mcp   sous-plugin-inspect          (depend on nothing: they use intents by name)
+         sous-plugin-cli   sous-plugin-mcp   sous-plugin-inspect   sous-plugin-settings   (depend on nothing: they use intents and entities by name)
            │
          sous-plugin-authoring                                  (runs init after scaffolding a repository)
            │
@@ -238,7 +239,7 @@ top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-
 | `sous-plugin-authoring` | `sous-plugin-recipes`, `sous-plugin-formats`, `sous-plugin-refs`, `sous-plugin-variables`, `sous-plugin-git`, `sous-plugin-init`, `sous-plugin-config-files` |
 | `sous-plugin-init` | `sous-plugin-build`, `sous-plugin-config-files`, `sous-plugin-formats`, `sous-plugin-host`, `sous-plugin-update` |
 | `sous-plugin-update` | `sous-plugin-host` |
-| `sous-plugin-cli`, `sous-plugin-mcp`, `sous-plugin-inspect` | nothing |
+| `sous-plugin-cli`, `sous-plugin-mcp`, `sous-plugin-inspect`, `sous-plugin-settings` | nothing |
 | `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn`, `sous-plugin-bun` | `sous-plugin-update` |
 | `sous-plugin-github`, `sous-plugin-gitlab`, `sous-plugin-local` | `sous-plugin-recipes` |
 | `sous-plugin-claude-code` | `sous-plugin-skills`, `sous-plugin-memories`, `sous-plugin-harnesses` |
@@ -321,6 +322,8 @@ root is the parent of the directory holding that file, as `sousDir` is defined t
 | Reporting every message, as a level and a style (L3, services never print, prompt or exit) | `BaseReporter`, and the `Reporter` type derived from it |
 | Asking a question (L3, services never print, prompt or exit; L4, every prompt has a flag) | the `Prompter` interface |
 | The error classes every plugin throws | `SousError`, `ConfigError`, `NonInteractiveError` |
+| Reading a yes-or-no value from text (a flag's value, an answer, an environment variable) | `indicatesEnabled`, with `BOOLEAN_SPELLINGS` for messages |
+| Whether sous runs in continuous integration (`CI` set, not empty, not a "no" spelling): no prompts, and no always-pull moves | `inContinuousIntegration` |
 
 ```ts
 // Every reporting method is defined once, in BaseReporter; Reporter is its public members.
@@ -447,12 +450,14 @@ The name is an agent decision, which the user may overrule; the concern is every
 | The kinds of content a manifest may publish; `skills`, `memories`, `prompts`, `config` registered here, others by plugins; an unregistered kind is an error once the config is built | `content-kind` | entity kind |
 | Which files a recipe publishes: a reader of the `recipes.contents` key, each file with the base of the include pattern that matched it; plugins that consume a content kind (skills, memories) ask here and never read a manifest themselves | `recipes.contents` | service, singleton |
 | Resolving subscriptions to versions, and keeping only what is reachable | `recipes.resolver` | service, config |
+| The version settings in effect for any recipe (always-pull, range, prerelease) and where each came from: the recipe's own subscription or `versions` entry, its namespace's, a recipe that brings it in and always pulls (always-pull only), its repository's; read by the build, the resolver, `sous get` and the list commands | `recipes.versions` | service, config |
+| The settings `always-pull`, `range`, `prerelease` and `enabled`, written to `conf.d/500`, `510` or `530` | `setting` entities | entities of `sous-plugin-settings`'s kind |
 | The lockfile | `recipes.lock` | service, config; `lock.rebuild` intent |
 | Downloading what subscribed recipes need, during config building, cached | `recipes.fetch` | contributor |
 | The project's own recipes, read from its working tree on every build as active recipes of the reserved repository `project`; the project's `sous.repo.yaml` and `sous.namespace.yaml` files added to the config as `recipes.repository` and `recipes.namespaces` (law L8) | `recipes.project` | contributor, before `recipes.fetch` |
 | Expanding recipe paths (folders or globs) into recipe folders, and working out a recipe's namespace when its manifest names none, in any tree it is handed (a working tree, or a commit in the git object store); used for the project's own recipes, linked checkouts, and a repository's `recipes` list wherever `recipes.published` reads one | `recipes.finder` | service, singleton |
 | The machine-wide recipe store | `recipes.store` | service, singleton |
-| Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, and making sure a pinned recipe version is in the store | `recipes.index-cache` | service, singleton |
+| Cached repository indexes (each with the file it was read from), reading what a repository publishes (`sous.repo.yaml` first, then the embedded index, the index file, or the index built from the tags, kept in the tag cache), when to look upstream, reading an index upstream without caching it, making sure a pinned recipe version is in the store, and the dry-run mode (for code running inside an intent run with `dryRun: true`, found through `sous.intents.running()`, or in the config built before an intent the command line plans as one: indexes read upstream are kept in memory, downloads go to a temporary directory instead of the store, nothing under the sous home is written; a run beside it writes as usual) | `recipes.index-cache` | service, singleton |
 | The built-in repositories `sous` and `the-pantry` and the `core` subscription (S2, "The built-in entries"), the core recipe that ships in the package, and seeding it | `recipes.core` | contributor |
 | Moving a project off `sous-recipes`, which is no longer built in (S11), and reading a lockfile the move has not rewritten yet as before | `recipes/move-off-sous-recipes` | migration; its table of moved repositories is also read by `recipes.fetch` and `recipes.lock` |
 | Recipe config layers, filtered to the keys a recipe may set | `recipes.config-layers` | contributor |
@@ -465,7 +470,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Index and lockfile lookups for refs | `ref-lookup` entities | entities |
 | Browsing namespaces and recipes | `catalog.list`, `catalog.show` | intents |
 | Planning an update of pinned versions | `recipe.update` | intent |
-| The config keys `repos`, `subscriptions`, `declinedRecommendations`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
+| The config keys `repos`, `subscriptions`, `versions`, `declinedRecommendations`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
 
 Removing a repository reports what it deletes from the compiler's state file (ruled 2026-10-29):
 
@@ -587,7 +592,7 @@ byte, and an executable source gives an executable output, templated or not.
 | --- | --- | --- |
 | The one build path, used by `build`, `compile`, `launch`, `init` and every front end | `build` | intent |
 | Compiling without recipes (`sous compile`) | `compile` | intent |
-| Preparing for a build: seed core, lock new subscriptions, restore, check upstream | `build.prepare` | intent, internal |
+| Preparing for a build: seed core, lock new subscriptions, restore, check upstream (every index first with `--latest`; no always-pull move in CI) | `build.prepare` | intent, internal |
 | Prune and clear | `prune`, `clear` | intents |
 | Watch mode | `build.watch` | intent, background; submits a `build` chain for each change |
 | The watch settings | the `watch` config key | `config-key` entity |
@@ -718,6 +723,19 @@ they share one plugin.
 | Printing the built config, and each contributor's changes (`--layers`, `--raw`) | `config.show`, `config.get` | intents |
 | Every plugin, and what it registered, wrapped or replaced | `plugins.show` | intent |
 | Every timing of the last run | `timings.show` | intent |
+
+### Changing and showing settings: `sous-plugin-settings`
+
+The user ruled that settings are changed with one top-level `sous set <setting> <ref> <value>`.
+Agent decision, which the user may overrule: the commands know no setting by name; each plugin offers
+its settings as `setting` entities, each with what it accepts, how a change is made and where the
+value in effect comes from.
+
+| Concern | Owner | Kind |
+| --- | --- | --- |
+| A setting the commands below can change and show | `setting` | entity kind |
+| Changing a setting on the refs named, or on every target (`--all`); the words `default`, `inherit`, `null` and `unset` clear it | `set`, `unset` | intents |
+| Showing a setting in effect, and where its value comes from: one setting for some refs, every setting for one ref, or one setting for everything the project holds | `get` | intent |
 
 ### Front ends: `sous-plugin-cli`, `sous-plugin-mcp`
 
@@ -1058,6 +1076,47 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-05: Deciding whether sous runs in CI; `build --update` runs the `update` intent
+
+A new row in sous-plugin-api: whether sous runs in continuous integration is decided by
+`inContinuousIntegration`, which the terminal prompter and `build.prepare` both call, instead of the
+prompter reading `CI` itself. `build` gains `--latest` (`build.prepare` reads every index upstream
+first) and `--update`, which runs the `update` intent of `sous-plugin-recipes` by name, with no
+second way of updating, and takes its answering flags from that plugin's exported schema
+(`updateAnswerFlags`). In CI, `build.prepare` moves no pin because of always-pull. Rulings by Luke
+in an agent session (2026-12-05), recorded in ADR 0053:
+
+> "sous build --update would do the same as plain sous update. I'll have it call the update command
+> rather than add a second way of updating. Its --yes, --answer and recommendation flags would then
+> need to work on build --update too, because the update can ask questions. <- agreed"
+
+### 2026-12-05: The index cache owns the dry-run mode
+
+The `recipes.index-cache` row adds the dry-run mode: one place every command's `--dry-run` gets its
+"read upstream when the real run would, write nothing" behavior from. Code is in it while it runs inside an intent
+run whose input has `dryRun: true` (`sous.intents.running()`, S1), so a real command running beside a
+dry run in one process writes as usual; the owning run's `*.after` and `*.error` listeners end it. The
+store reads the mode to send downloads to the dry run's temporary directory. Design agreed by Luke in an agent session (2026-12-05). In the same change, the browsing
+commands read an index the way a build does (refreshing one older than `store.freshnessSeconds`), and
+`--latest` caches what it reads. Ruling by Luke in an agent session (2026-12-05), then "recommendation
+accepted":
+
+> "`sous search` is meant to search upstream repos. 300 seconds is good enough to be "basically
+> current", so its fine, but if users dont see something they added to a repo, they'll be confused,
+> and needing to add `--latest` to the search is unintuitive."
+
+### 2026-12-05: `sous-plugin-settings`, and the version settings in `sous-plugin-recipes`
+
+`sous set`, `sous get` and `sous unset` change and show a repository's, a namespace's or a recipe's
+settings. The user ruled that settings are changed with one top-level `sous set <setting> <ref>
+<value>`, not one command per topic. The commands live in a new plugin, `sous-plugin-settings`, which
+owns the `setting` entity and knows no setting by name (agent decision, which the user may overrule):
+`sous-plugin-recipes` registers `always-pull`, `range`, `prerelease` and `enabled` as `setting`
+entities, and owns `recipes.versions`, which works out each recipe's always-pull, range and
+prerelease in effect and where each came from, for the build, the resolver, `sous get` and the list
+commands alike. `sous-plugin-settings` depends on nothing, as the CLI does, and `sous-plugin-recipes`
+imports only its types. The design is recorded in ADR 0049 (version settings).
 
 ### 2026-12-05: `init.hooks` writes the worktree setup
 

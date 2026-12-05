@@ -17,6 +17,7 @@ import {
     type Prompter,
     type ProjectInfo,
     type Sous,
+    type VariableEntry,
 } from "@sous-io/sous-plugin-api";
 import type {
     CompilationTarget,
@@ -44,7 +45,9 @@ import type {
     RetiredRecipe,
     SkippedRecipe,
     StillBuiltRecipe,
+    VersionChangeRequest,
 } from "@sous-io/sous-plugin-recipes/types";
+import { RecipesVersionsService, versionSettingsInputOf } from "@sous-io/sous-plugin-recipes";
 import { createBuildPlugin, type BuildPluginOptions } from "../src/index.js";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -78,10 +81,14 @@ export interface World {
     restoreReport: RestoreReport;
     /** What `recipes.lock` says its repositories retired. */
     retired: RetiredRecipe[];
+    /** The summary `recipes.changes` gives each update, keyed `<key> <from> <to>`; none when left out. */
+    changeSummaries: Record<string, VariableEntry[]>;
     /** The hash of each repository's cached index, which `withIndexHashes` fills in. */
     indexHashes: Record<string, string>;
     indexes: { indexes: CachedIndex[]; failed: IndexReadFailure[] };
     indexCalls: number;
+    /** The options of each `getAll` call, in order. */
+    indexOptions: Array<{ latest?: boolean }>;
     /** Repositories whose stale fallback was already reported. */
     staleNoticed: Set<string>;
     active: ActiveRecipeEntity[];
@@ -120,9 +127,11 @@ export function newWorld(root: string): World {
         restoreCalls: [],
         restoreReport: { restored: [], alreadyPresent: [], failed: [] },
         retired: [],
+        changeSummaries: {},
         indexHashes: {},
         indexes: { indexes: [], failed: [] },
         indexCalls: 0,
+        indexOptions: [],
         staleNoticed: new Set(),
         active: [],
         skipped: [],
@@ -271,7 +280,7 @@ export function standIns(world: World): PluginDefinition[] {
     });
 
     const recipes = plugin("@sous-io/sous-plugin-recipes", (sous) => {
-        for (const id of ["repos", "subscriptions", "store"]) {
+        for (const id of ["repos", "subscriptions", "versions", "store"]) {
             sous.entities.add("config-key", { id, schema: anything });
         }
 
@@ -293,6 +302,10 @@ export function standIns(world: World): PluginDefinition[] {
             return { resolved, missingRepos: [], unreadable: [...world.unreadable], cycles: [] };
         };
 
+        sous.services.add("recipes.changes", () => ({
+            between: (request: VersionChangeRequest) => ({ key: request.key, repo: "r", from: request.from, to: request.to, summary: world.changeSummaries[`${request.key} ${request.from} ${request.to}`] ?? [] }),
+            ofDiff: () => [],
+        }));
         sous.services.add("recipes.lock", () => ({
             path: () => "/lock",
             read: () => world.lockfile,
@@ -347,6 +360,8 @@ export function standIns(world: World): PluginDefinition[] {
                 return { keep: Object.fromEntries(Object.entries(lockfile.recipes).filter(([key]) => !skipped.has(key)).map(([key, entry]) => [key, entry.version])), keepPins: {} };
             },
         }));
+        // The real service, over the stand-in config and lockfile.
+        sous.services.add("recipes.versions", (config) => new RecipesVersionsService(() => versionSettingsInputOf(config), () => world.lockfile), { lifetime: "config" });
         sous.services.add("recipes.resolver", () => ({
             resolve: async () => resolve(),
             resolveSubscriptions: resolve,
@@ -364,8 +379,9 @@ export function standIns(world: World): PluginDefinition[] {
             variables: () => [],
         }));
         sous.services.add("recipes.index-cache", () => ({
-            getAll: async () => {
+            getAll: async (options?: { latest?: boolean }) => {
                 world.indexCalls += 1;
+                world.indexOptions.push(options ?? {});
 
                 return world.indexes;
             },
@@ -422,7 +438,7 @@ export interface Harness {
 
 /** Starts a harness. */
 export async function harness(
-    options: { world?: (world: World) => void; plugin?: BuildPluginOptions; project?: ProjectInfo; extra?: PluginDefinition[] } = {},
+    options: { world?: (world: World) => void; plugin?: BuildPluginOptions; project?: ProjectInfo; extra?: PluginDefinition[]; env?: Record<string, string> } = {},
 ): Promise<Harness> {
     const project = options.project ?? tempProject();
     const world = newWorld(project.root);
@@ -432,6 +448,7 @@ export async function harness(
     const reporter = new BufferedReporter();
     const engine = createEngine({
         project,
+        ...(options.env === undefined ? {} : { env: options.env }),
         builtIns: [...standIns(world), createBuildPlugin(options.plugin), ...(options.extra ?? [])],
         reporter: new BufferedReporter(),
     });

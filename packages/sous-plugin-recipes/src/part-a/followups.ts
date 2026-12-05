@@ -41,10 +41,20 @@ export async function askFollowUp(ctx: Context, flags: RecipeChangeFlags & Answe
     return { intent: "vars.ask", result: result.toPlain(), outputs: result };
 }
 
-/** Runs `build`, unless `--no-build` or `--dry-run` was given or no plugin provides it. */
-export async function buildFollowUp(ctx: Context, flags: RecipeChangeFlags): Promise<RanFollowUp> {
+/** Why an update ran no build of its own under `sous build --update`, which builds once it returns. */
+export const BUILD_FOLLOWS = "sous build --update builds next";
+
+/**
+ * Runs `build`, unless `--no-build` or `--dry-run` was given, the command that started this one
+ * builds next (`buildFollows`, set by `sous build --update`), or no plugin provides it.
+ */
+export async function buildFollowUp(ctx: Context, flags: RecipeChangeFlags & { buildFollows?: boolean }): Promise<RanFollowUp> {
     if (flags.dryRun === true) {
         return { intent: "build", skipped: "--dry-run" };
+    }
+
+    if (flags.buildFollows === true) {
+        return { intent: "build", skipped: BUILD_FOLLOWS };
     }
 
     if (flags.noBuild === true) {

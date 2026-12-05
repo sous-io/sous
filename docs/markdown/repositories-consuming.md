@@ -28,7 +28,8 @@ link` on a path instead takes the name that checkout's own manifest suggests, so
 the same repository twice), and
 `--provider github|gitlab|local` names the [provider](repositories-providers.md#how-a-url-is-matched)
 for a host the URL does not give away. `--dry-run` prints what would change without trusting or
-fetching anything, and `-y` accepts trust without being asked; its other spellings are under
+writing anything; it reads the repository's index only when the project already trusts it, and
+otherwise says it did not, and `-y` accepts trust without being asked; its other spellings are under
 [Flags that answer questions](commands.md#flags-that-answer-questions). The entry lands in the
 committed `.sous/conf.d/500-repos.jsonc`, so colleagues inherit the repository and the trust
 decision with it; sous edits that file by key, so your comments and key order survive.
@@ -44,7 +45,8 @@ reads the working tree and honors a version's tag.
 
 ## Find a recipe
 
-These commands read the cached indexes and the lockfile; all work offline and download nothing:
+These commands read each trusted repository's index the way a build does, and the lockfile; none
+of them downloads a recipe:
 
 ```bash
 sous search qa                 # names and descriptions everywhere; --limit defaults to 25
@@ -53,20 +55,24 @@ sous namespace show workflow   # one namespace and the recipes in it
 sous recipe list               # every recipe, latest version, pinned version, subscribed
 ```
 
-The cache can be behind what a repository has published since. Every one of these commands, plus
-`sous recipe show`, `sous repo list` and `sous subscription list`, takes two flags that combine:
+Each of them, plus `sous recipe show`, `sous repo list` and `sous subscription list`, answers from
+the cached index while it is younger than the freshness window (`store.freshnessSeconds`, five
+minutes by default); an older one, or one never read, is read from upstream and written to the
+cache first. A recipe someone released a few minutes ago therefore shows up with no flag. A
+repository that cannot be reached is shown from the cache and named as not checked. Two flags
+change this, and they combine:
 
-- `--latest` (also `--remote`) reads each index from upstream instead. Nothing it fetches is
-  written to the cache; only a command that resolves versions changes what the cache holds. A
-  repository that cannot be reached is shown from the cache and named as not checked.
+- `--latest` (also `--remote`) reads each index from upstream now, however recently it was read,
+  and writes it to the cache, so a later command without the flag never shows less.
 - `--installed` narrows the listing to what this project has installed, at the version the
-  lockfile pins. A recipe from a linked repository is marked `linked`, because builds read it from
+  lockfile pins. On its own it never goes upstream, so it works offline. A recipe from a linked
+  repository is marked `linked`, because builds read it from
   the checkout instead of that version.
 
 `sous recipe list --installed --latest` is the out-of-date view: every installed recipe, with
 upstream's newest version beside the installed one.
 
-Read `sous recipe show` before subscribing. It works offline, from the index alone: every published
+Read `sous recipe show` before subscribing. It reads the index alone: every published
 version, what the version depends on (the manifest entry that brings each dependency in, whether it
 is a co-subscription whose files land here or a build dependency, and the range of versions it
 may take), every recipe a subscription would install, and every question that would ask. Only the
@@ -132,7 +138,7 @@ both name the range recorded (`any version`, or `^1.2.0`).
 A few flags change how it runs: `--yes` answers yes to the subscribe confirmation and the trust
 question (but not to [recommendations](#recommended-recipes)), `--accept-recommendations` and
 `--decline-recommendations` answer every recommendation, `--answer <name>=<value>` answers a recipe's question ahead of time, `--dry-run` prints what
-would be installed without writing or downloading anything, and `--non-interactive` fails instead of
+would be installed without writing anything (see [Dry runs](#dry-runs)), and `--non-interactive` fails instead of
 asking, naming the flag that would have answered. `sous subscription add --help` lists every flag.
 
 A recipe may require sous plugins from npm, each with a version range. When a required plugin is
@@ -337,27 +343,30 @@ stored value nothing reads. Names are camelCase, as the recipe declares them; th
 `namespace/recipe.name` key works too when two recipes publish the same name, and everything after
 the first `=` is the answer. `--answers-file answers.yaml` reads a YAML or JSON file of them.
 
-?> A dry run downloads nothing. A recipe your machine does not hold yet is described from the
-questions its repository's index records; one released before sous recorded questions there cannot
-be, so the run still succeeds and names it.
+?> A dry run reads a recipe's questions from its repository's index. For one released before sous
+recorded questions there, it downloads the recipe into a temporary directory to read them, and
+removes the directory when it ends; when that download fails, the run still succeeds and names it.
 
 ## See what you have
 
 ```term
 $ sous subscription list
-  Subscription           Range        Pinned version                               Origin    Enabled
-  ---------------------  -----------  -------------------------------------------  --------  -------
-  core                   0.2.0        core/sous-skills 0.2.0                       built in  yes
-  workflow/qa-variables  any version  workflow/qa-variables 0.1.0                  user      yes
+  Subscription           Range        Always pull    Pinned version               Origin    Enabled
+  ---------------------  -----------  -------------  ---------------------------  --------  -------
+  core                   0.2.0        keeps its pin  core/sous-skills 0.2.0       built in  yes
+  workflow/qa-variables  any version  always pulls   workflow/qa-variables 0.1.0  user      yes
 ```
 
 A namespace subscription names every recipe it holds, each with the version the lockfile pins. A
 subscription that has never been built has nothing pinned yet, and its cell reads `pinned on first
-build` instead. The `Latest version` column beside it is read from the cache, or from upstream with
-`--latest`.
+build` instead. The `Latest version` column beside it is read as every browsing command reads an
+index: from the cache while it is fresh, from upstream once it is not, and from upstream always
+with `--latest`. `Range` and `Always pull` show the settings in effect, wherever they are set
+([Version settings](#version-settings)).
 
-`sous repo list` shows each trusted repository with its provider, origin, whether it is linked, its
-recipe count and its URL; `--verbose` adds a `Namespaces:` line under each row. `sous lock show`
+`sous repo list` shows each trusted repository with its provider, origin, always-pull setting, range,
+whether it is linked, its recipe count and its URL; `--verbose` adds a `Namespaces:` line under each
+row. `sous lock show`
 prints the other half: every version your lockfile pins, where it came from and who holds it. When
 that file has drifted, `sous lock rebuild` recomputes it from your subscriptions and the cached
 indexes. It downloads a recipe only to read what it depends on when its index does not say, and
@@ -375,6 +384,10 @@ $ sous update workflow/qa-variables
 
     • Adding workflow/qa-helper version 1.0.0
     • Updating workflow/qa-variables from version 0.1.0 to version 0.2.0
+          Added:         the skill qa-report
+          Updated:       the skill qa-checklist
+          Variables:     asks one new question, qaReportDir
+          Dependencies:  now subscribes to workflow/qa-helper
 
   Update the lockfile? (y/N)
 ```
@@ -394,6 +407,16 @@ What it will and will not do:
   incompatible versions is instead pinned once per holder.
 - Dependencies move with the closure: a dependency a newer version adds is pinned, and one it
   dropped leaves the lockfile unless something else still holds it.
+- Under every pin it moves, the plan says what the update changes, from the repository's index and
+  with nothing fetched: the skills, memories, prompts and config files it adds, updates and removes;
+  the questions it adds, drops and changes; the dependencies and recommendations it adds, drops and
+  changes; and, first, that the repository retired the recipe, with what it offers instead (see
+  [Retired recipes](#retired-recipes)). It is a summary, never a diff, and never shows a file's
+  contents. A version released before sous 1.6.0 does not record what it installs, so for an update
+  to or from one the plan says `Contents: the contents summary is not available for version ...`,
+  and still lists the question and dependency changes. The same summary appears under a pin a build
+  moves and under each newer version a build reports (see [Control freshness and the
+  store](#control-freshness-and-the-store)).
 - Only the lockfile changes. Your subscriptions stay exactly as they are written.
 - It prints the plan and asks once; `--yes` accepts it, and a run with no terminal and no `--yes`
   fails naming the flag. With nothing to update it says so and asks nothing.
@@ -418,9 +441,120 @@ What it will and will not do:
   `sous build` move it the same way, and say so: the subscribe plan names the move before it asks,
   and the build says the pin moved because `core` follows the installed sous.
 
-It rebuilds the project afterwards. `--dry-run` fetches the indexes and prints the plan, and
-downloads no recipe and writes nothing, so the dependencies and questions of a version this machine
-does not hold yet are named rather than listed. `--no-build` skips the rebuild.
+It rebuilds the project afterwards, also when no pin moved; `--no-build` skips that. `sous build
+--update` is the same update followed by the same build, so it takes the update's flags (`--yes`,
+`--answer`, `--answers-file`, `--accept-recommendations`, `--decline-recommendations`,
+`--accept-first`) beside the build's own, such as `--rebuild`:
+
+```bash
+sous build --update --rebuild --yes
+```
+
+`--dry-run` reads the indexes upstream as the real update does and prints the plan, writing
+nothing; a version whose dependencies or questions its index does not record is downloaded into a
+temporary directory to read them, as described under [Dry runs](#dry-runs). On `sous build
+--update`, `--dry-run` applies to both the update and the build.
+
+## Version settings
+
+Three settings decide which versions the lockfile may pin, and whether a build moves a pin on its
+own:
+
+- `always-pull` (`boolean = false`): `true` makes a build install the newest version inside the
+  range whenever one is published, instead of keeping the pinned one, except in continuous
+  integration, where a build moves no pin; `false` keeps the pin until `sous update` moves it.
+- `range` (`string = "*"`): the versions the recipe may be pinned at, as an npm version range; `*`,
+  or the word `any` when you set it, allows any version. `max-version` and `version` are other
+  names for it.
+- `prerelease` (`boolean = false`): `true` lets prerelease versions take part in range matching.
+
+Each can be set on a repository, a namespace or a recipe (`prerelease` on a namespace or a recipe
+only), with one command:
+
+```term
+$ sous set always-pull workflow on
+$ sous set always-pull workflow/task-files off
+$ sous set range communication/agent-conduct ^1.2.0
+$ sous set range communication/agent-conduct@^1.2.0
+$ sous set max-version the-pantry "<2.0.0"
+$ sous set always-pull workflow lint/rules yes
+```
+
+Several refs may come before the value, and `--all` changes every subscription at once. A boolean
+accepts `true` or `false`, `t` or `f`, `yes` or `no`, `y` or `n`, `on` or `off`, `1` or `0`,
+`enable` or `disable`, and `enabled` or `disabled`, in any case; any other word is an error that
+lists them. The words `default`, `inherit`, `null` and `unset` clear a setting, as does
+`sous unset`, so the next less specific setting applies:
+
+```term
+$ sous set always-pull workflow default
+$ sous unset range communication/agent-conduct
+$ sous unset always-pull --all
+```
+
+A range that is not a valid npm range is an error. A range no published version satisfies is
+written only after a warning naming the newest published version and a `[y/N]` question; `--yes`
+answers it, and a run without a terminal fails naming `--yes`.
+
+After a change, sous resolves the lockfile again, as a build would under the new settings: a pin
+the new range no longer allows moves, and a recipe that always pulls now moves to the newest
+version in range. Then it builds the project. `--dry-run` shows what would change in the config and
+the lockfile, and writes nothing; `--no-build` skips the build.
+
+`enabled` is a setting too: `sous set enabled workflow off` switches a subscription off for everyone
+using the project, as `sous subscription disable` does, and on a repository it writes `enabled` on
+the repository's entry.
+
+### Where a setting is written
+
+`sous set` writes one field, and keeps every other field of the entry:
+
+- for a repository, on its entry under `repos`, in `conf.d/500-repos.jsonc`;
+- for a namespace or recipe the project subscribes to, on its subscription entry, in
+  `conf.d/510-subscriptions.jsonc`;
+- for any other namespace or recipe (one a subscription brings in, for example), on its entry under
+  `versions`, in `conf.d/530-versions.jsonc`.
+
+When a subscription entry and a `versions` entry for the same key set one field differently, the
+subscription entry wins, and every build warns about it. A value set in one of your own files is
+never edited: when you clear a setting that one of your files also sets, sous says so, and that
+value still applies.
+
+### Which setting decides
+
+For always-pull, the most specific setting decides, in this order:
+
+1. the recipe's own entry;
+2. its namespace's entry;
+3. a recipe that brings it in, through `subscribes` or `depends`, directly or further up, and that
+   always pulls itself, from any repository;
+4. its repository's entry.
+
+A `false` at any level stops the levels below it. Take `alwaysPull: true` on `omakase/house`, which
+subscribes to `communication/agent-conduct` and `workflow/task-files`, and `alwaysPull: false` on
+`workflow/task-files`: `communication/agent-conduct` moves whenever a newer version is published,
+and so does everything it brings in; `workflow/task-files`, and what it brings in, keeps its pins.
+Because always-pull carries down, a member of a recipe set can move past the version the set's
+release recorded for it, as soon as the set's declared range allows, without a new release of the
+set.
+
+For a range, the most specific of the recipe's own entry, its namespace's entry and its
+repository's entry is the project's range, and the ranges declared by the recipes that bring it in
+always apply on top of it: a pin satisfies all of them at once.
+
+`sous get` shows the value in effect, and where it comes from:
+
+```term
+$ sous get always-pull workflow/task-files
+▶ The always-pull setting in effect:
+
+    workflow/task-files: always pulls from the subscription to the namespace 'workflow'
+$ sous get workflow/task-files
+$ sous get range
+```
+
+`sous get <setting> <ref...>` shows one setting for the refs named, `sous get <ref>` every setting
+for one ref, and `sous get <setting>` one setting for every recipe the lockfile pins, as a table.
 
 ## Remove a subscription
 
@@ -578,24 +712,61 @@ depends on one decides for itself when to stop.
 
 A build holds the versions the lockfile pins and does not talk to the network on every run. Sous
 asks a repository for a newer index only when it has never asked, when the freshness window has
-lapsed (`store.freshnessSeconds`, five minutes by default), or when a command forces it; a failed
+lapsed (`store.freshnessSeconds`, five minutes by default), or when a command forces it (`--latest`,
+on a build or a browsing command, and `sous update` and `sous build --update`, which always read
+upstream). `sous build --latest` reads every trusted repository's index before the build, so the
+pins always-pull moves and the newer versions it lists are as current as they can be. The browsing commands (`sous search`, `recipe list`
+and the others under [Find a recipe](#find-a-recipe)) follow the same window, and so does every
+`--dry-run`; a failed
 check never breaks a build, because the cached index is used instead. When a recipe or a version
 is missing from the cached index, sous asks upstream once more before reporting it, so a recipe
 released moments ago is found straight away. Always-pull changes what
-happens after that check, not how often it happens: a repository or subscription marked
-`alwaysPull` takes a newer in-range version rather than the locked one; set it with
-`--always-pull`, or on either entry in the config. Without it, `sous update` is how a
-pin moves; see [Moving to newer versions](#moving-to-newer-versions).
+happens after that check, not how often it happens: a recipe for which always-pull is on (on the
+recipe, its namespace, a recipe that brings it in, or its repository; see
+[Version settings](#version-settings)) takes the newest in-range version rather than the locked
+one. The build lists each pin it moves under "Locking subscribed recipes", says which setting moved
+it, and lists what the move changes under it, the same summary the update plan shows:
+
+```term
+$ sous build
+  Locking subscribed recipes
+    • workflow/task-files moved from version 1.2.0 to version 1.3.0, because the subscription to
+      the namespace 'workflow' is set to always pull.
+          Added:      the skill resume-task
+          Updated:    the skills start-task and update-task-file
+          Removed:    the memory task-file-rules
+          Variables:  asks one new question, taskFileTemplate
+```
+
+Set it with `sous set always-pull`, with `--always-pull` on `sous subscription add`, or on an entry
+in the config. Without it, `sous update` is how a pin moves; see
+[Moving to newer versions](#moving-to-newer-versions).
+
+In continuous integration, always-pull moves nothing, so a CI build uses exactly the pins in the
+committed lockfile. A build counts as CI when the `CI` environment variable is set, not empty, and not
+a [spelling of no](commands.md#yes-or-no-values). It lists what always-pull would have moved instead:
+
+```term
+$ CI=true sous build
+▶ Not moved, because this build runs in continuous integration:
+
+    workflow/task-files: 1.3.0 this project pins 1.2.0; the subscription to the namespace 'workflow' is set to always pull
+
+  The 'CI' environment variable is set, so this build uses exactly the versions the lockfile pins
+  and always-pull moves nothing. In CI, only 'sous update' or 'sous build --update' moves pins.
+```
 
 Every other repository the lockfile pins from is checked on the same window, only to tell you what
 is newer. A build lists each recipe with a newer version inside the range declared for it, beside
-the version it pins, and moves nothing:
+the version it pins and with what moving to it would change, and moves nothing:
 
 ```term
 $ sous build
 ▶ Newer versions published:
 
     workflow/qa-variables: 0.2.0 this project pins 0.1.0
+        Contents:   the contents summary is not available for version 0.1.0, because it was released before sous recorded what each version installs
+        Variables:  asks one new question, qaReportDir
 
   This version is within the range declared for the recipe. No pin was changed, so this build
   uses the pinned version.
@@ -610,6 +781,21 @@ entries first, and protects everything this project's lockfile pins whatever tha
 total. The cap is `store.maxBytes`, one gigabyte by default; `--max-bytes 268435456` (256
 megabytes) overrides it for one run, and `--dry-run` reports what would go.
 
+## Dry runs
+
+Every command that takes `--dry-run` shows what the real run would do, and writes nothing on your
+machine: not the index cache, the lockfile, the config, the store or any file it would build. It
+reads upstream exactly when the real run would, and uses what it read for the rest of the run, so
+`sous build --dry-run` shows the pins always-pull would move and the newer versions published, and
+`sous update --dry-run` shows the plan against what repositories publish now.
+
+- A recipe the dry run has to read, because its repository's index does not record its
+  dependencies or questions, is downloaded into a temporary directory that is removed when the
+  command ends, even when it fails. The store is not touched.
+- A repository the project does not trust yet is never read; the output names it and says it was
+  not read.
+- What the dry run read upstream is not cached, so the real run reads it again.
+
 ## Run sous in CI, or from an agent
 
 ### When sous cannot ask
@@ -617,8 +803,8 @@ megabytes) overrides it for one run, and `--dry-run` reports what would go.
 Sous treats a run as non-interactive, and asks nothing at all, when any of these is true:
 
 - `--non-interactive` is passed (every command that works on a project accepts it);
-- the `CI` environment variable is set to anything but an empty value, `0` or `false` (case and
-  surrounding spaces are ignored);
+- the `CI` environment variable is set to anything but an empty value, `0`, `false`, `no`, `off` or
+  another [spelling of no](commands.md#yes-or-no-values) (case and surrounding spaces are ignored);
 - stdin or stdout is not a terminal, which is what piping or scripting looks like.
 
 Such a run fails rather than guessing, naming both the question and the flag that answers it:
@@ -653,6 +839,17 @@ variables. The command's help prints under the error, on stderr, and the error i
 A [recommendation](#recommended-recipes) does not fail such a run. It is an offer, not something the command
 needs, so it stays pending and the output lists it. Pass `--accept-recommendations` or
 `--decline-recommendations` to answer every recommendation instead.
+
+### Pins in CI
+
+A build in CI uses exactly the pins the committed lockfile holds: always-pull moves nothing there,
+and the build lists what it would have moved (see
+[Control freshness and the store](#control-freshness-and-the-store)). A pipeline that should move
+pins runs the update itself, answering its questions ahead of time:
+
+```bash
+sous build --update --yes --decline-recommendations
+```
 
 ## Where to go next
 

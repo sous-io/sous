@@ -442,6 +442,7 @@ export async function submitRepo(
         base: since === undefined ? undefined : await readManifestsAt(tools, git, since),
         head: snapshotOf(validation),
         changedPaths,
+        compareVariables: (before, after) => tools.published.compareVariables(before, after),
     });
     const rendered = renderChangelog(changelog);
 

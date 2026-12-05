@@ -85,6 +85,17 @@ prefer the on-disk copies.
   repository cannot be switched off (`repos.sous.enabled: false` is an error); to stop using
   `core`, write `subscriptions: { core: { enabled: false } }`. An entry holding only
   `enabled: false` needs no `url`.
+- Version settings (`alwaysPull`, `range`, `prerelease`) live on a repository entry, a
+  subscription entry, or, for a namespace or recipe the project does not subscribe to directly,
+  under `versions`. Change and read them with `sous set <setting> <ref...> <value>`,
+  `sous unset <setting> <ref...>` and `sous get`, which say where each value comes from, rather
+  than by editing the config. The most specific setting decides, and always-pull carries down to
+  every recipe an always-pull recipe brings in. In CI (`CI` set and not a "no" spelling) a build
+  moves no pin because of always-pull; only `sous update` or `sous build --update` moves pins there.
+  `sous build --latest` reads every index upstream before building; `sous build --update` runs the
+  update (with its `--yes`, `--answer` and recommendation flags) and then builds, and `sous update`
+  always builds afterwards unless `--no-build`. See "Version settings" in
+  `{{ sousRootPath }}/docs/markdown/repositories-consuming.md`.
 - A target in `compilation.targets` wins over a plugin's or a recipe's target that would write
   the same file. A project that compiles its own memories file replaces the one the Claude Code
   plugin builds (`.claude/rules/SOUS-MEMORIES.md`, from `.sous/MEMORIES.tpl.md`; the config

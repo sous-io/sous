@@ -15,6 +15,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
@@ -69,6 +70,11 @@ export interface StoreDependencies {
     pinned?(): StoreKey[];
     /** Where self-repair notices go (a corrupted entry removed). */
     warn?(message: string): void;
+    /**
+     * Whether a read may write: refresh an entry's marker, or remove a damaged entry. A dry run says
+     * no, so it leaves the store exactly as it was. Default: yes.
+     */
+    writable?(): boolean;
 }
 
 /** `<identity>:namespace/name@version`, as messages name an entry. */
@@ -296,6 +302,10 @@ export class RecipeStore implements RecipesStore {
             const actual = await this.deps.hashDirectory(dir);
 
             if (!this.deps.hashesEqual(actual, entry.hash)) {
+                if (this.deps.writable?.() === false) {
+                    return undefined;
+                }
+
                 await this.remove(key);
                 this.deps.warn?.(`The cached copy of ${formatStoreKey(key)} did not match its recorded content hash, so it was removed and will be fetched again.`);
 
@@ -313,6 +323,10 @@ export class RecipeStore implements RecipesStore {
         }
 
         const touched: StoreEntry = { ...entry, statFingerprint: fingerprint, lastAccessAt: stale ? now.toISOString() : entry.lastAccessAt };
+
+        if (this.deps.writable?.() === false) {
+            return { dir, entry: touched };
+        }
 
         await fs.writeFile(path.join(dir, STORE_ENTRY_FILENAME), this.deps.stringifyEntry(touched), "utf8");
 
@@ -513,5 +527,89 @@ export class RecipeStore implements RecipesStore {
                 await this.collect(childDir, depth + 1, into);
             }
         }
+    }
+}
+
+/**
+ * The store as every caller sees it: the machine-wide store, except while a dry run is under way
+ * (`dryRunRoot` names a directory). Then a recipe is read from a temporary store in that directory
+ * first and the machine-wide one second, and everything written goes to the temporary one, so a
+ * dry run downloads what it needs and leaves the machine-wide store as it was.
+ */
+export class DryRunAwareStore implements RecipesStore {
+    private temporary: { root: string; store: RecipesStore } | undefined;
+
+    /**
+     * @param real - The machine-wide store.
+     * @param dryRunRoot - The temporary directory of the dry run under way, or `undefined` outside one.
+     * @param storeAt - A store rooted at a directory.
+     */
+    constructor(
+        private readonly real: RecipesStore,
+        private readonly dryRunRoot: () => string | undefined,
+        private readonly storeAt: (root: string) => RecipesStore,
+    ) {}
+
+    get root(): string {
+        return this.overlay()?.root ?? this.real.root;
+    }
+
+    entryDir(key: StoreKey): string {
+        const overlay = this.overlay();
+
+        if (overlay !== undefined) {
+            const dir = overlay.entryDir(key);
+
+            if (existsSync(path.join(dir, STORE_ENTRY_FILENAME))) {
+                return dir;
+            }
+        }
+
+        return this.real.entryDir(key);
+    }
+
+    put(key: StoreKey, sourceDir: string, expectedHash?: ContentHash): Promise<StoreEntry> {
+        return (this.overlay() ?? this.real).put(key, sourceDir, expectedHash);
+    }
+
+    async get(key: StoreKey): Promise<StoreHit | undefined> {
+        const overlay = this.overlay();
+
+        return (overlay === undefined ? undefined : await overlay.get(key)) ?? (await this.real.get(key));
+    }
+
+    async has(key: StoreKey): Promise<boolean> {
+        const overlay = this.overlay();
+
+        return (overlay !== undefined && (await overlay.has(key))) || (await this.real.has(key));
+    }
+
+    remove(key: StoreKey): Promise<void> {
+        return (this.overlay() ?? this.real).remove(key);
+    }
+
+    list(): Promise<StoreEntry[]> {
+        return this.real.list();
+    }
+
+    gc(options?: StoreGcOptions): Promise<StoreGcReport> {
+        return this.real.gc(options);
+    }
+
+    /** The temporary store of the dry run under way. */
+    private overlay(): RecipesStore | undefined {
+        const root = this.dryRunRoot();
+
+        if (root === undefined) {
+            this.temporary = undefined;
+
+            return undefined;
+        }
+
+        if (this.temporary?.root !== root) {
+            this.temporary = { root, store: this.storeAt(root) };
+        }
+
+        return this.temporary.store;
     }
 }

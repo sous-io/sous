@@ -201,6 +201,13 @@ sous.intents.wrap("build", (next) => async (input, ctx) => {
 });
 ```
 
+`sous.intents.running()` lists the intents the calling code runs inside, outermost first, each as
+`{ intent, input }`; `[]` outside any intent. The engine keeps it per chain (in an
+`AsyncLocalStorage`, entered from an intent's `.before` event to its `.after` or `.error` event), so
+code a chain runs (its listeners, the services it calls, a config build it starts) never sees another
+chain running beside it. A nested intent is listed inside its caller; a chain submitted from inside an
+intent starts a list of its own. One run is the same object everywhere, so it can key a `WeakMap`.
+
 7. An intent may declare `toleratesConfigErrors` (`sous upgrade` does). When the config fails to
    build, it still runs, with the partial config the failed build reached and the build's error as a
    warning. Every other intent fails with that error, and the CLI reports it for `--help` too.
@@ -918,7 +925,9 @@ project loads no other plugin:
    machine and leaves out the rest without a word, so a fresh clone without credentials can still
    run it. When such a command then runs an intent that needs recipe files (`subscription disable`
    runs `build`), `sous-plugin-recipes` rebuilds the config first, from that intent's `.before`, with the
-   downloads (#204, bug 3).
+   downloads (#204, bug 3). `RunPlan.dryRun` is `true` when the line asks for a dry run (`--dry-run`), so
+   a contributor that would write while the config is built (`recipes.core` seeding the store,
+   `recipes.fetch` downloading) writes nothing instead.
 5. The recipe store verifies a stored recipe's content hash only when the name, size or modification
    time of one of its files differs from the last verified read (`statFingerprint` in its marker),
    and refreshes `lastAccessAt` at most once a day, so a build reads no recipe file twice.
@@ -934,6 +943,24 @@ project loads no other plugin:
 None. (The name `sous-plugin-recipes` is an agent decision the user may overrule.)
 
 ## Changes
+
+### 2026-12-05: `sous.intents.running()`
+
+"Intents" gains `sous.intents.running()`, so a plugin can tell which chain its code runs for. The
+index cache's dry-run mode (S6) uses it to cover only the run that asked for a dry run: a real command
+running beside one in a long-running process (an MCP server) still writes the cache and the store.
+The agent's design; not yet reviewed by Luke.
+
+### 2026-12-05: `RunPlan.dryRun`
+
+"Startup budgets" step 4 gains `RunPlan.dryRun`, which the CLI's `plan` sets from the line's `dryRun`
+input. Every dry run reads upstream exactly when the real run would and writes nothing, the store
+included, and the config is built before the intent runs, so a contributor needs to know. Ruling by
+Luke in an agent session (2026-12-05):
+
+> "I think, in every relevant context, that `--dry-run` should _pull_ the cache IF the command would
+> pull the cache without it, but not write it. This will ensure that `--dry-run` is a real simulation
+> of the event, while keeping it non-mutating."
 
 ### 2026-12-03: The project's own recipes may run code
 

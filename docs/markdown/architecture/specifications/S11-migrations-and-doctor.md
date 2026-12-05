@@ -77,7 +77,8 @@ Law L4 applies: every question a migration asks can be answered without a prompt
 >   -- The ruling **Luke Chavers** chose (2026-11-18)
 
 - A migration declares its questions: `{ id, message, choices?, default?, answered?(ctx, earlier) }`. A question
-  with no choices is yes-or-no. A question without a `default` is one `--yes` cannot answer.
+  with no choices is yes-or-no: `--answer` and its `default` take any spelling `indicatesEnabled` reads, and the
+  migration always receives `yes` or `no`. A question without a `default` is one `--yes` cannot answer.
 - Every answer is worked out before anything runs, in this order: the answer the config already gives
   (`answered`), `--answer <id>=<value>`, the person's answer when there is a terminal, the default under `--yes`.
 - When a question has no answer, NO migration runs, not only the one that asked: running the ones around it would
@@ -191,8 +192,10 @@ pins. The check notes the recipes it downloaded, `--dry-run` included.
 
 ### Flags, exit code, no terminal
 
-- `--dry-run` reports and changes nothing in the project. It may download recipes into this machine's recipe
-  store to read them, and says so (Luke's ruling, 2026-11-20).
+- `--dry-run` reports and changes nothing, on this machine or in the project. A recipe it has to download to
+  read goes to the dry run's temporary directory, never the recipe store, and it says so: every dry run reads
+  upstream as the real run would and writes nothing (Luke's ruling, 2026-12-05, which replaces his ruling of
+  2026-11-20 that let a doctor dry run download into the store).
 
 - `--yes` applies every fix without asking, and takes every migration question's default.
 - `--answer <name>=<value>` answers a migration's question or a recipe variable (one list for both: the entries
@@ -222,7 +225,8 @@ pins. The check notes the recipes it downloaded, `--dry-run` included.
 - `sous upgrade` (intent `upgrade`) moves sous itself to a newer version, with every flag `sous update` had, plus
   `--answer` for the new version's migrations. It always runs in the copy that was invoked.
 - `sous update [REF]` (intent `update`) moves the project's pinned recipe versions to the newest their ranges
-  allow; `--dry-run` prints the plan. `sous subscription update` and `sous recipe update` are aliases of it, so
+  allow, then builds, also when nothing moved, unless `--no-build` (ADR 0053); `--dry-run` prints the plan.
+  `sous build --update` runs this intent, then builds once. `sous subscription update` and `sous recipe update` are aliases of it, so
   `sous recipe update`, which used to print a plan, now performs the update. The plan is the internal intent
   `recipe.plan-update`.
 - There is no deprecation step and no notice.

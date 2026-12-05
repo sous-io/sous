@@ -28,7 +28,7 @@ import type {
     CachedIndex,
 } from "../../types.js";
 import { latestVersion, publishedNamespaceRef, publishedRecipeRef, recommendationListings, splitRecipeKey } from "../catalog.js";
-import { identityOf, loadCatalog, readUpstream } from "../catalog-context.js";
+import { browseIndex, identityOf, loadCatalog } from "../catalog-context.js";
 import { SOUS_REPO_NAME } from "../../part-b/constants.js";
 import { isBuiltInEntry, USER_ADDED_BY } from "../defaults.js";
 import { buildFollowUp } from "../followups.js";
@@ -113,6 +113,19 @@ export async function addRepo(input: RepoAddInput, ctx: Context): Promise<RepoAd
     const result = { name, url, provider, alreadyTrusted, namespaces: [] as string[], recipeCount: 0, dryRun: input.dryRun === true };
 
     if (input.dryRun === true) {
+        // A repository the project trusts already is read as the real run reads it; one it does not
+        // trust yet is never read (the outputs say so).
+        if (alreadyTrusted) {
+            try {
+                const cached = await ctx.services.get("recipes.index-cache").get(name, { latest: true });
+
+                result.namespaces = sortBytewise(Object.keys(cached.index.namespaces));
+                result.recipeCount = Object.keys(cached.index.recipes).length;
+            } catch (error) {
+                ctx.reporter.warning(`The index of ${name} could not be read: ${describeError(error)}`);
+            }
+        }
+
         return result;
     }
 
@@ -426,9 +439,14 @@ export async function listRepos(input: RepoListInput, ctx: Context): Promise<Rep
         let problem: string | undefined;
         let cached = cachedOrNothing(cache, name);
 
-        if (enabled && input.latest === true && input.installed !== true) {
+        // A switched-off repository is not trusted, so its index is never read upstream.
+        if (enabled) {
             try {
-                cached = await readUpstream(ctx, name);
+                cached = await browseIndex(ctx, name, input);
+
+                if (cached?.source === "stale") {
+                    problem = cached.problem ?? "upstream could not be reached";
+                }
             } catch (error) {
                 problem = describeError(error);
                 cached = cachedOrNothing(cache, name);
@@ -456,6 +474,7 @@ export async function listRepos(input: RepoListInput, ctx: Context): Promise<Rep
             provider: provider ?? "unknown",
             enabled,
             alwaysPull: entry.alwaysPull === true,
+            ...(entry.range === undefined ? {} : { range: entry.range }),
             ...(entry.addedBy === undefined ? {} : { addedBy: entry.addedBy }),
             ...(entry.addedAt === undefined ? {} : { addedAt: entry.addedAt }),
             ...(cached === undefined

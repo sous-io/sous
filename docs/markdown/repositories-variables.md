@@ -135,7 +135,8 @@ Enter with nothing typed on a question with no default and no value in scope dep
 is saved, and a required one is asked again. See [Empty answers](#empty-answers).
 
 An `enum` question lists its options by number and takes the number of the one you pick; a `boolean`
-question takes yes or no, with the default capitalized in `[Y/n]` or `[y/N]`. An answer that does not fit
+question takes yes or no, in any of the [yes-or-no spellings](commands.md#yes-or-no-values), with the
+default capitalized in `[Y/n]` or `[y/N]`. An answer that does not fit
 the definition is refused with the reason, and the question is asked again.
 
 An answer goes to the file its definition's `scope` names: `.sous/.env`, or `.sous/.env.local` for a
@@ -427,7 +428,7 @@ tells you which names are in play.
 
 An answer is laid in exactly as it is stored: a path stays the string you typed, relative or absolute, and a
 number stays text. A `boolean` is the exception: its answer is `true` or `false` whatever word stored it
-(`yes`, `off`, `1`), and a template or a config condition sees a real boolean, so `{% if jiraEnabled %}` and
+(`yes`, `off`, `1`, `enabled`; see [Yes-or-no values](commands.md#yes-or-no-values)), and a template or a config condition sees a real boolean, so `{% if jiraEnabled %}` and
 `$if: jiraEnabled` take the false branch for an answer, or a default, of `false`. `${jiraEnabled}` still gives
 the text `false`. Compare a boolean with `true`, not with the text `"true"`. A template that needs an absolute path from a relative answer composes one under another
 name in `_vars`, for instance `taskFileDir: "${projectRoot}/${taskFileRoot}"`. `projectRoot` is set by sous

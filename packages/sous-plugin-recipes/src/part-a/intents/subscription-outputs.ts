@@ -18,6 +18,7 @@ import type {
     SubscriptionToggleResult,
     SubscriptionUpdateResult,
 } from "../../types.js";
+import { BUILD_FOLLOWS } from "../followups.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate } from "../update-plan.js";
 import { describeTarget, pendingLine, PENDING_FOOTER, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import {
@@ -30,6 +31,7 @@ import {
     followUpOutputs,
     listOutput,
     lockDiffLines,
+    lockDiffList,
     lockfileOutput,
     noteOutput,
     plainResult,
@@ -118,7 +120,7 @@ export function subscriptionAddOutputs(ctx: Pick<Context, "reporter">, result: S
     const outputs: IntentOutput[] = [];
 
     if (result.dryRun) {
-        outputs.push(dryRunOutput("Nothing will be downloaded, written or asked."));
+        outputs.push(dryRunOutput("Nothing will be written or asked."));
     }
 
     outputs.push(
@@ -296,7 +298,7 @@ export function subscriptionUpdateOutputs(ctx: Pick<Context, "reporter">, result
     outputs.push(
         sentence(
             `The lockfile now pins the newest versions the ranges allow for ${scope}${except}. This project's subscriptions are exactly as they were.` +
-                (build?.outputs !== undefined || result.plan.diff.unchanged ? "" : " The project was not rebuilt."),
+                (build?.outputs !== undefined || build?.skipped === BUILD_FOLLOWS || result.plan.diff.unchanged ? "" : " The project was not rebuilt."),
         ),
     );
 
@@ -344,9 +346,12 @@ export function updatePlanOutputs(plan: RecipeUpdatePlan): IntentOutput[] {
     if (isEmptyUpdate(plan)) {
         outputs.push(sentence(emptyUpdateHeadline(plan)));
     } else {
+        const moves = plan.diff.unchanged ? { items: ["No pin moves until the repositories below are trusted and read."], facts: [] } : lockDiffList(plan.diff, plan.changes);
+
         outputs.push(
-            listOutput(plan.diff.unchanged ? ["No pin moves until the repositories below are trusted and read."] : lockDiffLines(plan.diff), {
+            listOutput(moves.items, {
                 listTitle: `Updating ${describeUpdateScope(plan.scope)} changes the lockfile:`,
+                facts: moves.facts,
             }),
         );
     }
@@ -378,7 +383,7 @@ export function updatePlanOutputs(plan: RecipeUpdatePlan): IntentOutput[] {
     if (plan.unreadable.length > 0) {
         outputs.push(
             noteOutput(
-                `A dry run downloads no recipe, so the dependencies of the versions not on this machine yet, and not described by their index, are not shown: ${plan.unreadable.join(", ")}.`,
+                `Their repository's index does not record what these versions depend on, and sous could not download them to read it, so their dependencies are not shown: ${plan.unreadable.join(", ")}.`,
             ),
         );
     }

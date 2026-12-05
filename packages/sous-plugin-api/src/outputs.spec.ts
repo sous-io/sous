@@ -24,6 +24,21 @@ describe("payloads", () => {
         expect(new DataValue({ a: 1 }).toPlain()).toEqual({ a: 1 });
     });
 
+    /**
+     * Facts under a list item or a set's entry show in plain text indented under it, and a list
+     * carries them in its plain object only when some item has any.
+     *
+     * new ItemList(["a"], { facts: [[{ label: "Added", value: "x" }]] }).toText() → "- a\n  Added: x"
+     */
+    it("should carry the facts under list items and entries", () => {
+        const list = new ItemList(["a", "b"], { facts: [[{ label: "Added", value: "x" }], undefined] });
+
+        expect(list.toText()).toBe("- a\n  Added: x\n- b");
+        expect(list.toPlain()).toEqual({ items: ["a", "b"], facts: [{ Added: "x" }, null] });
+        expect(new ItemList(["a"], { facts: [undefined] }).toPlain()).toEqual({ items: ["a"] });
+        expect(new VariableSet([{ label: "a/b", value: "1.2.0", facts: [{ label: "Removed", value: "y" }] }]).toText()).toBe("a/b: 1.2.0\n  Removed: y");
+    });
+
     /** A payload is recognized by its marker, not only by instanceof. */
     it("should be recognized by Payload.is", () => {
         expect(Payload.is(new ItemList([]))).toBe(true);

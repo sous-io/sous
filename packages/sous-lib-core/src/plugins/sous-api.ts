@@ -15,6 +15,7 @@ import type {
     ListenerOptions,
     PluginDefinition,
     ProjectInfo,
+    RunningIntent,
     Reporter,
     ServiceFactory,
     ServiceOptions,
@@ -38,6 +39,8 @@ export interface SousApiHost {
     addContributor(definition: ContributorDefinition, record: PluginRecord): void;
     addIntent(definition: IntentDefinition, record: PluginRecord): void;
     wrapIntent(intent: string, wrapper: IntentWrapper, record: PluginRecord): void;
+    /** The intents the calling code runs inside, outermost first. */
+    runningIntents(): readonly RunningIntent[];
     addService(name: string, factory: ServiceFactory<unknown>, options: ServiceOptions, replaces: boolean, record: PluginRecord): void;
     wrapService(name: string, wrapper: ServiceWrapper<unknown>, record: PluginRecord): void;
     getService(name: string): unknown;
@@ -74,6 +77,9 @@ export function createSousApi(host: SousApiHost, record: PluginRecord): Sous {
         wrap(intent, wrapper) {
             host.wrapIntent(intent, wrapper as IntentWrapper, record);
             note("intent wrapper", intent);
+        },
+        running() {
+            return host.runningIntents();
         },
     };
 

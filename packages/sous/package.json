@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "Compiles AI coding agent configuration (CLAUDE.md, skills, memories) from LiquidJS templates",
   "type": "module",
   "license": "Apache-2.0",
@@ -67,6 +67,7 @@
     "@sous-io/sous-plugin-host": "workspace:*",
     "@sous-io/sous-plugin-init": "workspace:*",
     "@sous-io/sous-plugin-inspect": "workspace:*",
+    "@sous-io/sous-plugin-settings": "workspace:*",
     "@sous-io/sous-plugin-liquid": "workspace:*",
     "@sous-io/sous-plugin-local": "workspace:*",
     "@sous-io/sous-plugin-mcp": "workspace:*",

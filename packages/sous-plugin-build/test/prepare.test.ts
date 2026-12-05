@@ -158,6 +158,218 @@ describe("build.prepare", () => {
     });
 
     /**
+     * In continuous integration (a truthy `CI`), always-pull moves nothing: the lockfile is used
+     * exactly as committed, and the versions always-pull would have moved are listed with the
+     * setting that asks for them. A dry run in CI behaves the same.
+     *
+     * CI=true, acme/jira pinned 1.0.0, 1.2.0 published, repos.acme.alwaysPull
+     * // -> locked.unchanged, heldInCI [{ key: "acme/jira", from: "1.0.0", to: "1.2.0", setBy }], no move restored
+     */
+    it("should move nothing in CI, listing what always-pull would have moved", async () => {
+        for (const dryRun of [false, true]) {
+            const h = await harness({
+                env: { CI: "true" },
+                world: (world) => {
+                    world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull: true } } };
+                    world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                    world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+                },
+            });
+            const report = await h.run<BuildPrepareResult>("build.prepare", { dryRun });
+
+            expect(report.locked.unchanged).toBe(true);
+            expect(report.pulled).toBeUndefined();
+            expect(report.heldInCI).toEqual([expect.objectContaining({ key: "acme/jira", from: "1.0.0", to: "1.2.0" })]);
+            expect(report.heldInCI![0]!.setBy).not.toBe("");
+            expect(h.world.lockWrites).toEqual([]);
+            expect(h.world.restoreCalls.filter((call) => call.keys !== undefined)).toEqual([]);
+        }
+    });
+
+    /**
+     * A `CI` set to an "off" spelling is not continuous integration, so always-pull moves as usual.
+     *
+     * CI=false, repos.acme.alwaysPull; // -> locked.updated [1.0.0 -> 1.2.0]
+     */
+    it("should move as usual when CI is set to an off spelling", async () => {
+        const h = await harness({
+            env: { CI: "false" },
+            world: (world) => {
+                world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull: true } } };
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+            },
+        });
+        const report = await h.run<BuildPrepareResult>("build.prepare");
+
+        expect(report.heldInCI).toBeUndefined();
+        expect(report.locked.updated).toEqual([{ key: "acme/jira", from: "1.0.0", to: "1.2.0" }]);
+    });
+
+    /**
+     * `latest` reads every trusted index upstream whatever its age, once, and the upstream check
+     * uses what it read; without it, the cache's freshness decides. It reads even with nothing
+     * pinned yet, and never with `offline`.
+     *
+     * build.prepare { latest: true }; // -> getAll called once, with { latest: true }
+     */
+    it("should read every index upstream once with latest", async () => {
+        const setUp = (pinned: boolean) =>
+            harness({
+                world: (world) => {
+                    world.config = { subscriptions: {}, repos: { acme: { url: "https://x" } } };
+                    world.lockfile = { formatVersion: 1, repos: {}, recipes: pinned ? { "acme/jira": locked("1.0.0") } : {} } as never;
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                    world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+                },
+            });
+
+        const pinned = await setUp(true);
+        const report = await pinned.run<BuildPrepareResult>("build.prepare", { latest: true });
+
+        expect(pinned.world.indexOptions).toEqual([{ latest: true }]);
+        expect(report.newer).toEqual([{ key: "acme/jira", from: "1.0.0", to: "1.2.0" }]);
+
+        const plain = await setUp(true);
+
+        await plain.run<BuildPrepareResult>("build.prepare");
+        expect(plain.world.indexOptions).toEqual([{}]);
+
+        const empty = await setUp(false);
+
+        await empty.run<BuildPrepareResult>("build.prepare", { latest: true });
+        expect(empty.world.indexOptions).toEqual([{ latest: true }]);
+
+        const offline = await setUp(true);
+
+        await offline.run<BuildPrepareResult>("build.prepare", { latest: true, offline: true });
+        expect(offline.world.indexOptions).toEqual([]);
+    });
+
+    /**
+     * Each newer version found and each pin moved carries what the update changes, from
+     * `recipes.changes` (ADR 0052), once per recipe and pair of versions.
+     *
+     * acme/jira pinned 1.0.0, 1.2.0 published; // -> changes [{ key: "acme/jira", from: "1.0.0", to: "1.2.0", summary }]
+     */
+    it("should carry what each newer version and each moved pin changes", async () => {
+        const summary = [{ label: "Added", value: "the skill triage" }];
+        const setUp = (alwaysPull: boolean) =>
+            harness({
+                world: (world) => {
+                    world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull } } };
+                    world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                    world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+                    world.changeSummaries = { "acme/jira 1.0.0 1.2.0": summary };
+                },
+            });
+
+        for (const alwaysPull of [false, true]) {
+            const result = await (await setUp(alwaysPull)).run<BuildPrepareResult>("build.prepare");
+
+            expect(result.changes).toEqual([{ key: "acme/jira", repo: "r", from: "1.0.0", to: "1.2.0", summary }]);
+        }
+    });
+
+    /**
+     * A dry run checks upstream as the real build does and shows what always-pull would move, but
+     * writes the lockfile only as a dry run and fetches nothing it moved.
+     *
+     * acme/jira pinned 1.0.0, 1.2.0 published, repos.acme.alwaysPull, dryRun
+     * // -> locked.updated [1.0.0 -> 1.2.0], every lock write a dry run, no restore
+     */
+    it("should show what always-pull would move on a dry run, writing nothing", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { acme: {} }, repos: { acme: { url: "https://x", alwaysPull: true } } };
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.2.0" } };
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never], failed: [] };
+            },
+        });
+        const report = await h.run<BuildPrepareResult>("build.prepare", { dryRun: true });
+
+        expect(report.checkedUpstream).toBe(true);
+        expect(report.locked.updated).toEqual([{ key: "acme/jira", from: "1.0.0", to: "1.2.0" }]);
+        expect(h.world.lockWrites.every((write) => write.dryRun)).toBe(true);
+        expect(h.world.restoreCalls).toEqual([]);
+    });
+
+    /**
+     * Always-pull carries down: a recipe a subscription brings in moves when that subscription
+     * always pulls, even from another repository, and the move says which setting asked for it; a
+     * `false` on the recipe itself keeps its pin, and an unrelated recipe stays.
+     *
+     * omakase/house always pulls and holds acme/member and other/lib; acme/stay says false
+     * // -> acme/member and other/lib move; acme/stay and lone/recipe are only reported
+     */
+    it("should move what an always-pull recipe brings in, and say why", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { "omakase/house": { alwaysPull: true }, "lone/recipe": {} }, versions: { "acme/stay": { alwaysPull: false } } };
+                world.lockfile = {
+                    formatVersion: 1,
+                    repos: {},
+                    recipes: {
+                        "omakase/house": locked("1.0.0"),
+                        "acme/member": { ...locked("1.0.0"), requestedBy: ["omakase/house"], kind: "subscribes" },
+                        "acme/stay": { ...locked("1.0.0"), requestedBy: ["omakase/house"], kind: "subscribes" },
+                        "other/lib": { ...locked("1.0.0"), repo: "other", requestedBy: ["acme/member"], kind: "depends" },
+                        "lone/recipe": locked("1.0.0"),
+                    },
+                } as never;
+                world.published = {
+                    "omakase/house": { repo: "acme", namespace: "omakase", version: "1.0.0" },
+                    "acme/member": { repo: "acme", namespace: "acme", version: "1.1.0", requestedBy: ["omakase/house"] },
+                    "acme/stay": { repo: "acme", namespace: "acme", version: "1.1.0", requestedBy: ["omakase/house"] },
+                    "other/lib": { repo: "other", namespace: "other", version: "2.0.0", requestedBy: ["acme/member"] },
+                    "lone/recipe": { repo: "acme", namespace: "lone", version: "1.5.0" },
+                };
+                world.indexes = { indexes: [{ repo: "acme", source: "network" } as never, { repo: "other", source: "network" } as never], failed: [] };
+            },
+        });
+        const result = await h.run<BuildPrepareResult>("build.prepare");
+
+        expect(result.newer).toEqual([
+            { key: "acme/stay", from: "1.0.0", to: "1.1.0" },
+            { key: "lone/recipe", from: "1.0.0", to: "1.5.0" },
+        ]);
+        expect(result.pulled).toEqual([
+            { key: "acme/member", to: "1.1.0", setBy: "'omakase/house', which brings it in" },
+            { key: "other/lib", to: "2.0.0", setBy: "'acme/member', which brings it in" },
+        ]);
+        expect(result.locked.updated.map((change) => change.key)).toEqual(["acme/member", "other/lib"]);
+    });
+
+    /**
+     * A subscription entry and a `versions` entry for one key that disagree are warned about once
+     * per build, naming the value used; a pin the project's range setting no longer allows is
+     * locked again.
+     *
+     * subscriptions: { acme: { alwaysPull: true } }, versions: { acme: { alwaysPull: false, range: "^2" } }, acme/jira pinned 1.0.0
+     * // -> a warning; a resolve that relocks acme/jira
+     */
+    it("should warn about a disagreement and relock a pin outside the project's range", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { acme: { alwaysPull: true } }, versions: { acme: { alwaysPull: false, range: "^2" } } };
+                world.lockfile = { formatVersion: 1, repos: {}, recipes: { "acme/jira": locked("1.0.0") } } as never;
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "2.0.0" } };
+            },
+        });
+
+        await h.run<BuildPrepareResult>("build.prepare", { offline: true });
+
+        expect(h.reporter.messages.map((entry) => String(entry.message)).join("\n")).toContain(
+            "The subscription to 'acme' sets alwaysPull to true, and its entry under 'versions' sets it to false. This build uses the subscription's value, true.",
+        );
+        expect(h.world.resolveCalls).toHaveLength(1);
+    });
+
+    /**
      * A version pinned for one holder alone is compared with the version the newest resolve gives
      * that holder: its own pin there, else the shared version, which the resolver chose within that
      * holder's range. Each is reported apart from the shared version, naming its holder.

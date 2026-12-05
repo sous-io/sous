@@ -19,7 +19,7 @@
  * environment variables that would answer it, most specific first.
  */
 
-import { LogLevel, NonInteractiveError, type Prompter, type Reporter } from "@sous-io/sous-plugin-api";
+import { indicatesEnabled, LogLevel, NonInteractiveError, type Prompter, type Reporter } from "@sous-io/sous-plugin-api";
 import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
 import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
@@ -108,9 +108,6 @@ interface PlannedQuestion {
     readonly variable: DefinedVariable;
     readonly suggestion?: string;
 }
-
-/** The words a stored boolean may be written with that mean yes. */
-const TRUE_WORDS = ["true", "yes", "y", "on", "1"];
 
 /** "1 answer" or "4 answers". */
 function answerCount(count: number): string {
@@ -531,7 +528,7 @@ async function askByType(definition: VariableDefinition, variable: DefinedVariab
     if (definition.type === "boolean") {
         const current = suggestion ?? String(definition.default ?? "");
 
-        return String(await prompter.confirm({ message: definition.prompt, answeredBy: by, default: TRUE_WORDS.includes(current.toLowerCase()) }));
+        return String(await prompter.confirm({ message: definition.prompt, answeredBy: by, default: indicatesEnabled(current, false) === true }));
     }
 
     return prompter.askValue({

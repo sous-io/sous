@@ -253,6 +253,24 @@ describe("askForMissing()", () => {
         ]);
     });
 
+    /**
+     * A boolean question should offer the stored answer as its default, read with
+     * `indicatesEnabled`, whichever spelling stored it.
+     *
+     * SOUS_VAR_VERBOSE=enabled, asked again -> the question defaults to yes
+     */
+    it("should default a boolean question to the stored answer in any spelling", async () => {
+        const defaults: Array<boolean | undefined> = [];
+        const prompter: Prompter = { ...silentPrompter, interactive: true, confirm: async (question) => (defaults.push(question.default), true) };
+        const verbose = variable({ name: "verbose", type: "boolean" });
+
+        for (const stored of ["enabled", "Off"]) {
+            await askForMissing([verbose], ladder({ shared: { SOUS_VAR_VERBOSE: stored } }), { only: new Set(["misc/stuff.verbose"]) }, run(prompter).run);
+        }
+
+        expect(defaults).toEqual([true, false]);
+    });
+
     /** A name the user picked should be asked even when answered, and --all asks everything. */
     it("should ask a named variable, and every one with reask", async () => {
         const subject = ladder({ shared: { SOUS_VAR_API_URL: "https://old" } });

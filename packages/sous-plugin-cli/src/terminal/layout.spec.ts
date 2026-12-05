@@ -83,6 +83,23 @@ describe("Layout", () => {
         expect(plain().variableLines([{ label: "Config", value: "./my-config.js" }, { label: "Strict", value: "false" }])).toEqual(["    Config: ./my-config.js", "    Strict: false"]);
     });
 
+    /**
+     * An entry's facts are their own block under it, four columns further in, their labels lined up
+     * with each other and not with the entry's.
+     *
+     * variableLines([{ label: "a/b", value: "1.2.0", facts: [{ label: "Added", value: "the skill x" }, ...] }]);
+     * // -> ["    a/b: 1.2.0", "        Added:     the skill x", "        Variables: asks ..."]
+     */
+    it("should line up an entry's facts as their own block under it", () => {
+        expect(
+            plain().variableLines([
+                { label: "a/b", value: "1.2.0", facts: [{ label: "Added", value: "the skill x" }, { label: "Variables", value: "asks one new question, y" }] },
+                { label: "c/longer", value: "2.0.0" },
+            ]),
+        ).toEqual(["    a/b     : 1.2.0", "        Added    : the skill x", "        Variables: asks one new question, y", "    c/longer: 2.0.0"]);
+        expect(plain().factLines(undefined, 8)).toEqual([]);
+    });
+
     it("should write counts, errors, dry-run notices and warnings", () => {
         expect(plain().countLine(5, "tokens")).toBe("Found [5] tokens");
         expect(plain().countLine(5, "tokens", "Deleted")).toBe("Deleted [5] tokens");
@@ -134,6 +151,22 @@ describe("colors and JSON", () => {
         expect(colorEnabled({ isTTY: true }, { NO_COLOR: "1" })).toBe(false);
         expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "1" })).toBe(true);
         expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "0" })).toBe(false);
+    });
+
+    /**
+     * FORCE_COLOR's color levels turn color on; any other value is read with indicatesEnabled, and
+     * one it does not recognize turns color on.
+     *
+     * FORCE_COLOR=3 on a pipe -> colored; FORCE_COLOR=off in a terminal -> not colored
+     */
+    it("should read FORCE_COLOR's color levels and every boolean spelling", () => {
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "2" })).toBe(true);
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "3" })).toBe(true);
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "yes" })).toBe(true);
+        expect(colorEnabled({ isTTY: false }, { FORCE_COLOR: "always" })).toBe(true);
+        expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "off" })).toBe(false);
+        expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "No" })).toBe(false);
+        expect(colorEnabled({ isTTY: true }, { FORCE_COLOR: "false" })).toBe(false);
     });
 
     /** Keys cyan, strings green, numbers yellow, booleans and null magenta (config-inspect.ts). */

@@ -8,6 +8,7 @@
  */
 
 import { definePlugin, type PluginDefinition, type ServiceReader } from "@sous-io/sous-plugin-api";
+import { yesFlag } from "@sous-io/sous-plugin-recipes";
 import { isProcessAlive, PidFile } from "./pid.js";
 import { RuntimeContextService } from "./runtime-context.js";
 import {
@@ -112,11 +113,21 @@ export function createBuildPlugin(options: BuildPluginOptions = {}): PluginDefin
                 summary: "Compile this project's outputs and remove the ones its config no longer produces",
                 input: buildInputSchema,
                 cli: {
-                    examples: ["sous build", "sous build --no-prune", "sous build --rebuild", "sous build --dry-run", "sous build --keep-going"],
-                    flags: { watch: { short: "w" }, changedFiles: { hidden: true }, reportRemoved: { hidden: true } },
+                    examples: [
+                        "sous build",
+                        "sous build --no-prune",
+                        "sous build --rebuild",
+                        "sous build --dry-run",
+                        "sous build --keep-going",
+                        "sous build --latest",
+                        "sous build --update",
+                        "sous build --update --rebuild --yes",
+                    ],
+                    flags: { watch: { short: "w" }, changedFiles: { hidden: true }, reportRemoved: { hidden: true }, yes: yesFlag },
                 },
                 agent: {
-                    usage: "Run after changing the config, a subscription or a template, to write every output again.",
+                    usage:
+                        "Run after changing the config, a subscription or a template, to write every output again. With update, pass yes and answer so the update asks nothing; yes does not accept recommendations: pass acceptRecommendations or declineRecommendations to answer them.",
                     whenNotToUse: "Not with watch: an agent cannot stop a watcher; build again instead.",
                 },
                 load: async () => (await import("./build.js")).build,

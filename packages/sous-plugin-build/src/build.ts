@@ -3,7 +3,7 @@ import "@sous-io/sous-plugin-memories/types";
 import path from "node:path";
 import { commandVariables, ConfigError, type Context, IntentOutput, IntentOutputs, ItemList, LogLevel, NotFoundError, ReportEntryStyle, SousError, VariableSet } from "@sous-io/sous-plugin-api";
 import type { CompileResult, CompilerPruneResult, WrittenFile } from "@sous-io/sous-plugin-compiler/types";
-import type { RetiredRecipe, SkippedRecipe } from "@sous-io/sous-plugin-recipes/types";
+import type { RetiredRecipe, SkippedRecipe, SubscriptionUpdateResult } from "@sous-io/sous-plugin-recipes/types";
 import type { EditorApplyResult } from "@sous-io/sous-plugin-editor/types";
 import { checksFailedError, runHandlerPurpose } from "@sous-io/sous-plugin-handlers";
 import type { HandlerRunResult } from "@sous-io/sous-plugin-handlers/types";
@@ -38,13 +38,86 @@ import type {
  *
  * A partial rebuild (`changedFiles`, from watch mode) prepares nothing: the config did not change,
  * so neither did the recipes it needs.
+ *
+ * With `latest`, preparing reads every trusted index upstream first, whatever its age. With
+ * `update`, the `update` intent runs first (the same update `sous update` runs, answering its
+ * questions from the flags given here), then this build; the update reads every index upstream, so
+ * `latest` is implied (ADR 0053).
  */
 export async function build(input: BuildInput, ctx: Context): Promise<IntentOutputs<BuildResult>> {
+    checkUpdateFlags(input);
     reportCommandVariables(input, ctx, "build");
 
-    const result = await runBuild(input, ctx);
+    if (input.update !== true) {
+        return buildOutputs(await runBuild(input, ctx));
+    }
 
-    return buildOutputs(result);
+    // `--update`: the update intent runs first, with no build of its own, then this build. Its
+    // outputs (the lockfile changes, the questions answered, the recommendations) come first.
+    const updated = await runUpdate(input, ctx);
+    const result = await runBuild(input, ctx, { afterUpdate: true });
+    const data: BuildResult = { ...result, update: updated.toPlain() };
+
+    return new IntentOutputs<BuildResult>([...updated.toArray(), new IntentOutput<BuildResult>({ data })], result.ok && (updated.exitCode ?? 0) === 0 ? {} : { exitCode: 1 });
+}
+
+/** The flags that only mean something with `--update`, by input name and by flag. */
+const UPDATE_ONLY_FLAGS: ReadonlyArray<readonly [keyof BuildInput, string]> = [
+    ["yes", "--yes"],
+    ["answer", "--answer"],
+    ["answersFile", "--answers-file"],
+    ["acceptRecommendations", "--accept-recommendations"],
+    ["declineRecommendations", "--decline-recommendations"],
+    ["acceptFirst", "--accept-first"],
+];
+
+/**
+ * Refuses an update's flag given without `--update`, and `--update` with a flag it cannot honor:
+ * each answers a question only the update asks.
+ *
+ * ```ts
+ * checkUpdateFlags({ yes: true }); // throws: "'--yes' answers the update's questions, so it needs '--update'."
+ * ```
+ */
+export function checkUpdateFlags(input: BuildInput): void {
+    if (input.update === true) {
+        if (input.changedFiles !== undefined) {
+            throw new SousError("'--update' cannot be combined with a partial rebuild of changed files.");
+        }
+
+        return;
+    }
+
+    const given = UPDATE_ONLY_FLAGS.filter(([key]) => input[key] !== undefined && input[key] !== false).map(([, flag]) => `'${flag}'`);
+
+    if (given.length > 0) {
+        throw new SousError(`${given.join(", ")} ${given.length === 1 ? "answers" : "answer"} the questions an update asks, so ${given.length === 1 ? "it needs" : "they need"} '--update'.`);
+    }
+}
+
+/**
+ * Runs the `update` intent for `--update`, passing on its flags and `--dry-run`, and telling it the
+ * build follows, so it runs none of its own. Once it has written, the config is rebuilt, so this
+ * build compiles the versions it now pins.
+ */
+async function runUpdate(input: BuildInput, ctx: Context): Promise<IntentOutputs<SubscriptionUpdateResult>> {
+    const passed: Record<string, unknown> = { buildFollows: true };
+
+    for (const key of ["yes", "answer", "answersFile", "acceptRecommendations", "declineRecommendations", "acceptFirst", "dryRun"] as const) {
+        if (input[key] !== undefined) {
+            passed[key] = input[key];
+        }
+    }
+
+    const updated = (await ctx.run("update", passed)) as IntentOutputs<SubscriptionUpdateResult>;
+    const result = updated.toPlain();
+    const wrote = result.applied || result.trusted.length > 0 || (result.recommendations?.accepted.length ?? 0) > 0;
+
+    if (wrote && input.dryRun !== true && ctx.chain !== undefined && !ctx.chain.parallel) {
+        await ctx.refreshConfig();
+    }
+
+    return updated;
 }
 
 /** What `build` and `compile` return: the result as data. A build with errors ends with exit code 1. */
@@ -68,6 +141,8 @@ function reportCommandVariables(input: BuildInput | CompileCommandInput, ctx: Co
     for (const [label, key] of [
         ["Rebuild", "rebuild"],
         ["Dry Run", "dryRun"],
+        ["Latest", "latest"],
+        ["Update", "update"],
         ["No Compile", "noCompile"],
         ["No Prune", "noPrune"],
         ["Keep Going", "keepGoing"],
@@ -87,16 +162,19 @@ function reportCommandVariables(input: BuildInput | CompileCommandInput, ctx: Co
 }
 
 /** Runs a build and gives its result. */
-async function runBuild(input: BuildInput, ctx: Context): Promise<BuildResult> {
+async function runBuild(input: BuildInput, ctx: Context, options: { afterUpdate?: boolean } = {}): Promise<BuildResult> {
     const dryRun = input.dryRun === true;
     const report = input.reportRemoved === false ? { report: false } : {};
     const partial = (input.changedFiles?.length ?? 0) > 0 && input.rebuild !== true;
+    // The update has just read every index upstream (`--update` implies `--latest`), so reading
+    // them again here would only repeat it.
+    const latest = input.latest === true && options.afterUpdate !== true;
 
     if (input.watch) {
         ensureNoWatcher(ctx);
     }
 
-    const heading = nestedBuildHeading(ctx);
+    const heading = options.afterUpdate === true ? "Building the project" : nestedBuildHeading(ctx);
 
     if (heading !== undefined && !partial) {
         ctx.reporter.operationStart(heading);
@@ -109,8 +187,8 @@ async function runBuild(input: BuildInput, ctx: Context): Promise<BuildResult> {
     } else {
         reportLinkedRepos(ctx.services.get("recipes.links").all(), ctx.reporter, LogLevel.Warning);
 
-        prepared = (await ctx.run("build.prepare", { dryRun })).toPlain();
-        reportPrepared(prepared, ctx.reporter);
+        prepared = (await ctx.run("build.prepare", { dryRun, ...(latest ? { latest: true } : {}) })).toPlain();
+        reportPrepared(prepared, ctx.reporter, dryRun);
 
         // A retired recipe the project subscribes to by name: in a terminal, its replacements are
         // offered; anywhere else the warning names the commands that swap it.

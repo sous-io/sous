@@ -530,7 +530,7 @@
           },
           "enabled": {
             "type": "boolean",
-            "description": "False opts out of a repository sous provides itself."
+            "description": "False switches the repository off. An entry that only switches one off needs no URL."
           },
           "provider": {
             "type": "string",
@@ -538,7 +538,11 @@
           },
           "alwaysPull": {
             "type": "boolean",
-            "description": "Install a newer in-range version whenever one exists."
+            "description": "Install the newest version in range of every recipe taken from this repository, unless a more specific setting says otherwise."
+          },
+          "range": {
+            "type": "string",
+            "description": "The version range of every recipe taken from this repository, unless a subscription or a 'versions' entry for the recipe or its namespace sets one."
           },
           "addedAt": {
             "type": "string"
@@ -547,9 +551,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "url"
-        ],
         "additionalProperties": false
       }
     },
@@ -642,7 +643,8 @@
             "type": "boolean"
           },
           "alwaysPull": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True installs the newest version in range whenever one is published, for this subscription and every recipe it brings in; false keeps the locked versions."
           },
           "addedAt": {
             "type": "string"
@@ -707,6 +709,30 @@
     "version": {
       "description": "The config format version. This sous understands version 1.",
       "const": 1
+    },
+    "versions": {
+      "description": "Version settings (always pull, range, prerelease) for namespaces and recipes this project does not subscribe to directly, keyed by namespace or namespace/recipe. A subscription entry for the same key wins.",
+      "type": "object",
+      "default": {},
+      "additionalProperties": {
+        "type": "object",
+        "description": "Version settings for one namespace or recipe the project does not subscribe to directly.",
+        "properties": {
+          "alwaysPull": {
+            "type": "boolean",
+            "description": "True installs the newest version in range whenever one is published; false keeps the locked version, even when a recipe that brings it in or its repository always pulls."
+          },
+          "range": {
+            "type": "string",
+            "description": "The version range sous may lock it at; '*' allows any version."
+          },
+          "prerelease": {
+            "type": "boolean",
+            "description": "True lets prerelease versions take part in range matching."
+          }
+        },
+        "additionalProperties": false
+      }
     },
     "watch": {
       "description": "Watch mode: more paths that trigger a full rebuild, the debounce, and how often to check upstream.",

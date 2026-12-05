@@ -16,6 +16,7 @@
  * check, and the message says the pattern is the problem, not the answer.
  */
 
+import { BOOLEAN_SPELLINGS, indicatesEnabled } from "@sous-io/sous-plugin-api";
 import type { VariableScalar } from "@sous-io/sous-plugin-formats/types";
 import type { AnswerDefinition, AnswerValidation, RecipeAnswersValidator } from "./types.js";
 import { DEFAULT_PATTERN_BUDGET_MS, matchWithBudget } from "./safe-regex.js";
@@ -26,31 +27,6 @@ export interface ValidationContext {
     recipe?: string;
     /** How long a declared pattern may run, in milliseconds. */
     patternBudgetMs?: number;
-}
-
-/** The words accepted as a true answer for a boolean variable. */
-const TRUE_WORDS = new Set(["true", "yes", "y", "on", "1"]);
-
-/** The words accepted as a false answer for a boolean variable. */
-const FALSE_WORDS = new Set(["false", "no", "n", "off", "0"]);
-
-/**
- * A boolean answer in its one stored form, `"true"` or `"false"`, from any word a boolean accepts
- * (`yes`, `off`, `1`, ...); `undefined` for text that is not a boolean word.
- *
- * ```ts
- * canonicalBoolean("No");  // -> "false"
- * canonicalBoolean(true);  // -> "true"
- * ```
- */
-export function canonicalBoolean(value: string | boolean): "true" | "false" | undefined {
-    if (typeof value === "boolean") {
-        return value ? "true" : "false";
-    }
-
-    const word = value.trim().toLowerCase();
-
-    return TRUE_WORDS.has(word) ? "true" : FALSE_WORDS.has(word) ? "false" : undefined;
 }
 
 /** Every pattern an answer must match: the combined list, else the one `validate.pattern`. */
@@ -126,13 +102,13 @@ export function validateAnswer(definition: AnswerDefinition, raw: string, contex
         }
 
         case "boolean": {
-            const word = trimmed.toLowerCase();
+            const value = indicatesEnabled(trimmed);
 
-            if (!TRUE_WORDS.has(word) && !FALSE_WORDS.has(word)) {
-                return fail("must be 'true' or 'false'");
+            if (typeof value !== "boolean") {
+                return fail(`must be true or false, written as one of ${BOOLEAN_SPELLINGS}`);
             }
 
-            return { ok: true, value: TRUE_WORDS.has(word) };
+            return { ok: true, value };
         }
 
         case "enum": {

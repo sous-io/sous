@@ -54,6 +54,8 @@ export {
 } from "./reporter.js";
 export type * from "./reporter.js";
 
+export { BOOLEAN_SPELLINGS, inContinuousIntegration, indicatesEnabled } from "./booleans.js";
+
 export { commandVariables } from "./command-variables.js";
 export { DataValue, IntentOutput, IntentOutputs, ItemList, Payload, Table, TextBlock, Tree, VariableSet } from "./outputs.js";
 export type * from "./outputs.js";

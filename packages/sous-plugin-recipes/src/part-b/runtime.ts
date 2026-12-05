@@ -13,13 +13,14 @@ import type { SousHomePaths } from "@sous-io/sous-plugin-host/types";
 import type {} from "@sous-io/sous-plugin-refs/types";
 import type { RepositoryHostContext, RepositoryHostEntity, StoreSettings } from "../types.js";
 import { DEFAULT_STRATEGY_MEMORY_SECONDS, RECIPES_PLUGIN } from "./constants.js";
+import { DryRuns } from "./index-cache/dry-run.js";
 import { TagsIndexBuilder } from "./index-cache/from-tags.js";
 import { IndexCacheCore } from "./index-cache/index-cache.js";
 import { publishedToolsFrom, type PublishedTools } from "./published/tools.js";
 import { hostFor } from "./support.js";
 
 /** The parts of `Sous` part B uses; tests hand in stand-ins. */
-export type RuntimeHost = Pick<Sous, "services" | "entities" | "env" | "project" | "reporter" | "emit"> & {
+export type RuntimeHost = Pick<Sous, "services" | "entities" | "env" | "project" | "reporter" | "emit" | "intents"> & {
     readonly engine: { readonly config: BuiltConfig; readonly app?: { readonly version: string } };
 };
 
@@ -31,8 +32,12 @@ export class PartBRuntime {
     private recipeFilesWanted = false;
     /** How many reached recipes the latest build left out, because their files were not on this machine. */
     private leftOut = 0;
+    /** The dry runs under way in this process (`index-cache/dry-run.ts`). */
+    readonly dryRuns: DryRuns;
 
-    constructor(readonly host: RuntimeHost) {}
+    constructor(readonly host: RuntimeHost) {
+        this.dryRuns = new DryRuns(() => host.intents.running());
+    }
 
     /**
      * Records the recipes the `recipes.fetch` contributor downloaded while the config was built. No
@@ -162,11 +167,12 @@ export class PartBRuntime {
                         return services.get("formats.repo-manifest");
                     },
                 },
-                tags: new TagsIndexBuilder({ directory: paths.tagCache, tools: () => this.publishedTools(), generator }),
+                tags: new TagsIndexBuilder({ directory: paths.tagCache, tools: () => this.publishedTools(), generator, writable: () => this.dryRuns.current() === undefined }),
                 generator,
                 hosts: () => this.hosts(),
                 // Reads report what the user should know (a refused token, a GitLab sub-path found).
                 hostContext: () => this.hostContext(this.host.reporter),
+                dryRuns: this.dryRuns,
                 strategyMemorySeconds: () => this.host.engine.config.get<Partial<StoreSettings>>("store")?.strategyMemorySeconds ?? DEFAULT_STRATEGY_MEMORY_SECONDS,
             });
         }

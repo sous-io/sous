@@ -110,6 +110,8 @@ const REPO_COLUMNS: TableColumn[] = [
     { key: "name", header: "Repository", overflow: "truncate", minWidth: 8 },
     { key: "provider", header: "Provider", priority: "medium" },
     { key: "origin", header: "Origin" },
+    { key: "alwaysPull", header: "Always pull", priority: "medium" },
+    { key: "range", header: "Range", overflow: "truncate", priority: "medium", minWidth: 7 },
     { key: "linked", header: "Linked", kind: "path", overflow: "truncate", priority: "medium", minWidth: 6 },
     { key: "recipes", header: "Recipes", kind: "number", priority: "low", minWidth: 11 },
     { key: "url", header: "URL", kind: "url", overflow: "truncate", truncate: "middle", priority: "low", flex: 1, minWidth: 12 },
@@ -118,6 +120,7 @@ const REPO_COLUMNS: TableColumn[] = [
 const SUBSCRIPTION_COLUMNS: TableColumn[] = [
     { key: "key", header: "Subscription", kind: "path", overflow: "truncate", minWidth: 12 },
     { key: "range", header: "Range", overflow: "truncate", minWidth: 7 },
+    { key: "alwaysPull", header: "Always pull", priority: "medium" },
     { key: "pinned", header: "Pinned version", flex: 1, minWidth: 14 },
     { key: "latest", header: "Latest version", overflow: "wrap", priority: "medium", minWidth: 14 },
     { key: "origin", header: "Origin", priority: "medium" },
@@ -276,6 +279,9 @@ function factIf(label: string, value: string | undefined): VariableEntry[] {
     return value === undefined || value.length === 0 ? [] : [{ label, value }];
 }
 
+/** What a browsing command with neither flag reads (`browseIndex` in `catalog-context.ts`). */
+export const BROWSING_DEFAULT_READING = "the cached indexes, each read again upstream once older than the freshness window";
+
 /**
  * The "Command Variables" output a browsing command opens with: the project, its config, what was
  * asked about, where the indexes were read from and any narrowing.
@@ -285,7 +291,7 @@ function factIf(label: string, value: string | undefined): VariableEntry[] {
  *     Project: my-app
  *     Config : /work/my-app/.sous/sous.config.js
  *     Recipe : alpha
- *     Reading: the cached indexes
+ *     Reading: the cached indexes, each read again upstream once older than the freshness window
  * ```
  */
 export function browsingVariables(ctx: Pick<Context, "project" | "config">, input: BrowsingFlags, asked: Record<string, string | undefined> = {}): IntentOutput {
@@ -297,7 +303,7 @@ export function browsingVariables(ctx: Pick<Context, "project" | "config">, inpu
         }
     }
 
-    extra.Reading = input.latest === true ? "each repository, upstream" : "the cached indexes";
+    extra.Reading = input.latest === true ? "each repository, upstream" : input.installed === true ? "the cached indexes" : BROWSING_DEFAULT_READING;
 
     if (input.installed === true) {
         extra.Showing = "only what this project has installed";
@@ -608,6 +614,8 @@ export function repoListOutputs(ctx: Context, input: RepoListInput, result: read
                 url: entry.url,
                 provider: entry.provider,
                 origin: describeOrigin(entry.addedBy),
+                alwaysPull: entry.alwaysPull ? "always pulls" : "keeps its pin",
+                range: describeRange(entry.range),
                 linked: entry.linkedPath === undefined ? "no" : `yes: ${entry.linkedPath}`,
                 recipes: entry.recipeCount === undefined ? "not fetched" : String(entry.recipeCount),
             })),
@@ -680,7 +688,8 @@ export function subscriptionListOutputs(ctx: Context, input: BrowsingFlags, resu
                 columns,
                 listings.map((entry) => ({
                     key: entry.key,
-                    range: describeRange(entry.range),
+                    range: entry.rangeInEffect?.value ?? describeRange(entry.range),
+                    alwaysPull: entry.alwaysPullInEffect?.value ?? "keeps its pin",
                     pinned: describePinned(entry.pinned, entry.enabled),
                     latest: describeLatest(entry),
                     origin: describeSubscriptionOrigin(entry.addedBy),

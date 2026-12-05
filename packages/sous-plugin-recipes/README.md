@@ -14,6 +14,12 @@ It adds these commands:
 | `sous namespace list|show` | browse a repository's namespaces |
 | `sous lock show|rebuild` | see or rebuild the lockfile |
 
+It also offers `always-pull`, `range` (also `max-version` and `version`), `prerelease` and `enabled` to
+`sous set`, `sous get` and `sous unset` (sous-plugin-settings), as `setting` entities
+(`src/part-a/settings/`). The `recipes.versions` service works out each recipe's settings in effect and where
+each came from (`src/part-a/version-settings.ts`); see `docs/markdown/repositories-consuming.md`, "Version
+settings".
+
 ## Using it from another plugin
 
 ```ts
@@ -26,6 +32,11 @@ const published = ctx.services.get("recipes.published");
 const atTag = await published.readSnapshot(await published.treeAt(repoDir, "review/checklist@1.2.0"), { configName: "harbor-web" });
 await ctx.run("subscription.add", { ref: "workflow/task-files" });
 
+// The version settings in effect for a recipe, and where each came from.
+const versions = ctx.services.get("recipes.versions");
+const pulls = versions.shouldAlwaysPull("workflow/task-files");
+const from = versions.describeSource(versions.range("workflow/task-files").source); // "the subscription to the namespace 'workflow'"
+
 // Expand recipe paths and work out each recipe's namespace, as for the project's own recipes.
 const finder = ctx.services.get("recipes.finder");
 const { recipes } = await finder.find({ root, paths: [".sous/recipes/*"] });
@@ -37,8 +48,8 @@ const atTagFound = await finder.findIn(await published.treeAt(repoDir, "review/c
 
 - `src/part-a/`: subscriptions, trust, the lockfile and the store.
 - `src/part-b/`: fetching, resolving, links and the core recipe.
-- `src/part-b/index-cache/`: the `recipes.index-cache` service, which reads what a repository publishes and keeps a copy under `$SOUS_HOME/cache/_indexes/`. `published-read.ts` reads `sous.repo.yaml` first and follows it to an embedded index, an index file or the tags (shared with linked checkouts and `recipes.published` `readIndex`); `from-tags.ts` builds the index of a tags-only repository, kept under `$SOUS_HOME/cache/_tags/`; `read-chain.ts` tries a host's read strategies in order.
-- `src/part-b/published/`: the `recipes.published` service, the one implementation of what a repository publishes about each version, used by `sous repo release` and by clients reading a repository. `tree-reader.ts` reads a working tree or a commit in the git object store (a `TreeReader`, whose optional `childDirectories` lists the folders in a directory); `snapshot.ts` reads a repository from either, expanding its `recipes` through the finder; `describe.ts` and `settle.ts` work out each version's facts.
+- `src/part-b/index-cache/`: the `recipes.index-cache` service, which reads what a repository publishes and keeps a copy under `$SOUS_HOME/cache/_indexes/`. `published-read.ts` reads `sous.repo.yaml` first and follows it to an embedded index, an index file or the tags (shared with linked checkouts and `recipes.published` `readIndex`); `from-tags.ts` builds the index of a tags-only repository, kept under `$SOUS_HOME/cache/_tags/`; `read-chain.ts` tries a host's read strategies in order; `dry-run.ts` is the dry-run mode every `--dry-run` gets from one place, scoped to the intent run that asked for it through `sous.intents.running()`: indexes read upstream stay in memory, and the store (`DryRunAwareStore` in `src/part-a/store.ts`) sends downloads to a temporary directory.
+- `src/part-b/published/`: the `recipes.published` service, the one implementation of what a repository publishes about each version, used by `sous repo release` and by clients reading a repository. `tree-reader.ts` reads a working tree or a commit in the git object store (a `TreeReader`, whose optional `childDirectories` lists the folders in a directory); `snapshot.ts` reads a repository from either, expanding its `recipes` through the finder; `describe.ts` and `settle.ts` work out each version's facts, and `contents.ts` the items it installs (`contents`). `changes.ts` compares two versions' index entries, and `changes-service.ts` is the `recipes.changes` service every report of an update asks what it changes (ADR 0052).
 - `src/part-b/project/`: the project's own recipes: the `recipes.finder` service (`finder.ts`: expanding recipe paths and working out namespaces, through a `TreeReader`, so a working tree and a repository at a tag read the same) and the `recipes.project` contributor (`project-contributor.ts`).
 - `src/part-b/plugins/recipe-plugins.ts`: loading recipe plugins, and `mayRunCode`, which decides whether a recipe's code may run (shared with sous-plugin-handlers).
 - `src/part-a/intents/`, `src/part-b/index.ts`: the commands. Each intent returns `IntentOutputs`: the work is done by a data function, and a `*-outputs.ts` file beside it (and `src/part-a/outputs.ts`, the pieces they share) builds the Command Variables, tables, lists, notes and follow-up outputs that command shows. `toPlain()` of the outputs is the declared result in `types.ts`, an object (a list is `{ subscriptions: [...] }`, `{ repos: [...] }`, and so on).

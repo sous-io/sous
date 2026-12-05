@@ -122,7 +122,19 @@ export class Layout {
 
         const labelWidth = options.labelWidth ?? Math.max(...entries.map((entry) => entry.label.length));
 
-        return entries.flatMap((entry) => this.formatVariable(entry, { ...options, labelWidth }));
+        return entries.flatMap((entry) => [...this.formatVariable(entry, { ...options, labelWidth }), ...this.factLines(entry.facts, (options.indent ?? VARIABLE_INDENT) + VARIABLE_INDENT, options.width)]);
+    }
+
+    /**
+     * Labels and values about one entry or list item, as their own block indented under it, the
+     * labels padded to their own longest one.
+     *
+     * ```ts
+     * layout.factLines([{ label: "Added", value: "the skill resume-task" }], 8);   // ["        Added: the skill resume-task"]
+     * ```
+     */
+    factLines(facts: readonly VariableEntry[] | undefined, indentBy: number, width?: number): string[] {
+        return facts === undefined || facts.length === 0 ? [] : this.variableLines(facts, { indent: indentBy, ...(width === undefined ? {} : { width }) });
     }
 
     /** A paragraph's lines: wrapped to the width left after its indentation, indented and colored. */

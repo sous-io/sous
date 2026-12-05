@@ -29,7 +29,7 @@ const doctorCheckSchema = jsonSchema<DoctorCheckEntity>({
 const doctorInput = jsonSchema<DoctorInput>({
     type: "object",
     properties: {
-        dryRun: { type: "boolean", default: false, description: "Report what every check finds and change nothing." },
+        dryRun: { type: "boolean", default: false, description: "Report what every check finds, reading upstream as a real run would and changing nothing." },
         yes: { type: "boolean", default: false, description: "Apply every fix without asking, and take the default answer to every migration's question." },
         answer: { type: "array", items: { type: "string" }, description: "Answer a question ahead of time, as <name>=<value>: a migration's question or a recipe variable." },
         only: { type: "array", items: { type: "string" }, description: "Run only this check, by id." },

@@ -16,9 +16,11 @@ import { Declarations } from "./declarations.js";
 import { registerCatalogIntents } from "./intents/catalog.js";
 import { registerRepoIntents } from "./intents/repo.js";
 import { registerSubscriptionIntents } from "./intents/subscription.js";
+import { registerVersionSettings } from "./settings/version-setting-entities.js";
 import { cachedIndexLookup, fetchedIndexLookup } from "./index-lookups.js";
-import { RecipeStore } from "./store.js";
+import { DryRunAwareStore, RecipeStore } from "./store.js";
 import { Trust } from "./trust.js";
+import { RecipesVersionsService, versionSettingsInputOf } from "./version-settings.js";
 import type { StoreKey } from "../types.js";
 import { splitRecipeKey } from "./catalog.js";
 import { lockedVersions } from "../part-b/lock/lockfile-ops.js";
@@ -60,7 +62,12 @@ export function registerPartA(sous: Sous): void {
 
     sous.services.add("recipes.trust", (config, ctx) => new Trust(config, ctx.services), { lifetime: "config" });
     sous.services.add("recipes.active", (_config, ctx) => new ActiveRecipes(ctx.config, ctx.services), { lifetime: "config" });
-    sous.services.add("recipes.contents", (_config, ctx) => new RecipeContents(ctx.services), { lifetime: "singleton" });
+    sous.services.add(
+        "recipes.versions",
+        (config, ctx) => new RecipesVersionsService(() => versionSettingsInputOf(config), () => ctx.services.get("recipes.lock").read()),
+        { lifetime: "config" },
+    );
+    sous.services.add("recipes.contents",(_config, ctx) => new RecipeContents(ctx.services), { lifetime: "singleton" });
     sous.services.add("recipes.declarations", (_config, ctx) => new Declarations(() => ctx.services.get("refs.resolver"), () => ctx.services.get("refs.format")), {
         lifetime: "singleton",
     });
@@ -69,18 +76,25 @@ export function registerPartA(sous: Sous): void {
         (config, ctx) => {
             const hash = () => ctx.services.get("formats.recipe-hash");
             const entries = () => ctx.services.get("formats.store-entry");
-
-            return new RecipeStore({
+            const common = {
+                hashDirectory: (directory: string) => hash().hashDirectory(directory),
+                hashesEqual: (left: string, right: string) => hash().equal(left, right),
+                parseEntry: (value: unknown, source: string) => entries().parse(value, source),
+                stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0]) => entries().stringify(entry),
+                warn: (message: string) => sous.reporter.warning(message),
+            };
+            const cache = () => (ctx.services.has("recipes.index-cache") ? ctx.services.get("recipes.index-cache") : undefined);
+            const real = new RecipeStore({
+                ...common,
                 root: ctx.services.get("host.sous-home").paths(ctx.env).store,
-                hashDirectory: (directory) => hash().hashDirectory(directory),
-                hashesEqual: (left, right) => hash().equal(left, right),
-                parseEntry: (value, source) => entries().parse(value, source),
-                stringifyEntry: (entry) => entries().stringify(entry),
                 ensureRoot: (root) => storeDirectories(sous).ensureKnown("store", root),
                 maxBytes: () => config.get("store")?.maxBytes ?? DEFAULT_STORE_MAX_BYTES,
                 pinned: () => pinnedStoreKeys(ctx.services),
-                warn: (message) => sous.reporter.warning(message),
+                writable: () => cache()?.inDryRun() !== true,
             });
+
+            // A dry run downloads to a temporary store and leaves this one as it was (`recipes.index-cache`).
+            return new DryRunAwareStore(real, () => cache()?.dryRunDirectory(), (root) => new RecipeStore({ ...common, root }));
         },
         { lifetime: "singleton" },
     );
@@ -110,6 +124,7 @@ export function registerPartA(sous: Sous): void {
     registerRepoIntents(sous);
     registerSubscriptionIntents(sous);
     registerCatalogIntents(sous);
+    registerVersionSettings(sous);
 }
 
 /**

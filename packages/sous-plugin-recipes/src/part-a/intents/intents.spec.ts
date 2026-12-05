@@ -10,6 +10,7 @@ import { addSubscription, laterSetters, listSubscriptions, registerSubscriptionI
 import { planUpdate } from "../update-plan.js";
 import { subscriptionToggleOutputs, updatePlanOutputs } from "./subscription-outputs.js";
 import { NoVersionSatisfiesError } from "../../part-b/resolver/resolve.js";
+import { ChangesService } from "../../part-b/published/changes-service.js";
 
 const hash = "sha256-aa" as const;
 
@@ -131,6 +132,8 @@ function fakeIndexCache(indexes: Map<string, IndexFile>, failing: string[] = [])
         meta: (repo) => cached(repo)?.meta,
         firstStaleNotice: () => true,
         forget: async () => {},
+        inDryRun: () => false,
+        dryRunDirectory: () => undefined,
     };
 }
 
@@ -207,6 +210,7 @@ function setup(options: Setup = {}) {
     });
 
     services["recipes.trust"] = new Trust(config, reader);
+    services["recipes.changes"] = new ChangesService({ services: reader });
     // The request a configured subscription makes, read the way the real resolver reads it.
     resolver.subscriptionRequest = (key: string): RecipeRequest => {
         const entry = ((data.subscriptions ?? {}) as Record<string, { range?: string; prerelease?: boolean }>)[key] ?? {};
@@ -778,10 +782,15 @@ describe("subscription.add", () => {
         const upstreamReads: string[] = [];
         const cache: RecipesIndexCache = {
             ...fakeIndexCache(new Map([["r", cachedIndex]])),
-            fetchUpstream: async (target) => {
-                upstreamReads.push(target.name);
+            // The cached copy is fresh; only a `latest` read goes upstream.
+            get: async (repo, options) => {
+                if (options?.latest === true) {
+                    upstreamReads.push(repo);
 
-                return upstreamIndex;
+                    return { repo, index: upstreamIndex, source: "network" };
+                }
+
+                return { repo, index: cachedIndex, source: "cache" };
             },
         };
         const { config } = setup({ indexes: { r: cachedIndex }, services: { "recipes.index-cache": cache } });
@@ -816,6 +825,37 @@ describe("subscription.add", () => {
 
         expect(result).toMatchObject({ key: "acme/widget", trusted: [] });
         expect(picker.pick).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ prompt: expect.stringContaining("more than one repository") }), expect.anything());
+    });
+
+    /**
+     * A dry run never reads a repository the project does not trust yet, and says which one it did
+     * not read (#332).
+     *
+     * addSubscription({ ref: "https://github.com/acme/new/tools/delta", dryRun: true })
+     * // -> no index read; "... so 'new' (https://github.com/acme/new) was not read."
+     */
+    it("should not read an untrusted repository on a dry run, and say so", async () => {
+        const url = "https://github.com/acme/new/tools/delta";
+        const location = { identity: "github.com/acme/new", url: "https://github.com/acme/new", provider: "github" };
+        const readings = [{ kind: "recipe", name: "delta", namespace: { kind: "namespace", name: "tools", repo: { kind: "repo" as const, location } } }];
+        const refs = shortRefs();
+        const resolver = { ...refs.resolver, parse: (input: string) => (input.trim() === url ? { input, refs: readings, dropped: [], warnings: [], usedLookup: false } : refs.resolver.parse(input, "commandLine")) };
+        const reads: string[] = [];
+        const cache: RecipesIndexCache = {
+            ...fakeIndexCache(new Map([["r", index({ "workflow/task-files": ["1.0.0"] })]])),
+            get: async (repo) => {
+                reads.push(repo);
+
+                throw new Error(`${repo} was read`);
+            },
+        };
+        const { config } = setup({ indexes: { r: index({ "workflow/task-files": ["1.0.0"] }) }, services: { "refs.resolver": resolver, "recipes.index-cache": cache } });
+        const ctx = context(config);
+
+        await addSubscription({ ref: url, yes: true, dryRun: true }, ctx).catch(() => undefined);
+
+        expect(reads).toEqual([]);
+        expect(ctx.reporter.at("notice").join("\n")).toMatch(/does not trust yet, so '[a-z-]+' \(https:\/\/github\.com\/acme\/new\) was not read\./);
     });
 
     /** A repository a dependency needs that has no URL stops the install, saying how to add it. */
@@ -863,6 +903,28 @@ describe("recipe.plan-update and update", () => {
         expect(plan.newVariables).toMatchObject([{ recipe: "workflow/task-files", definition: { name: "newQuestion" }, answered: false }]);
         expect(plan.switchedOff).toEqual(["gone"]);
         expect(lock.current).toBe(pinned);
+    });
+
+    /**
+     * Under each moved pin the plan says what the update changes, from the index (ADR 0052): here
+     * the new question, and that neither version records its contents.
+     *
+     * updatePlanOutputs(plan); // "- Updating workflow/task-files ..." then "  Variables: asks one new question, newQuestion"
+     */
+    it("should summarize what each moved pin changes under its line", async () => {
+        const indexes = { r: index({ "workflow/task-files": ["1.0.0", "1.1.0"], "tools/helper": ["2.0.0"] }, { "workflow/task-files@1.1.0": ["newQuestion"] }) };
+        const plan = await planUpdate({}, context(setup({ data, lock: pinned, indexes }).config));
+        const text = updatePlanOutputs(plan).map((output) => output.result?.toText() ?? "").join("\n");
+
+        expect(plan.changes?.map((change) => change.summary)).toEqual([
+            [
+                { label: "Contents", value: "the contents summary is not available for versions 1.0.0 and 1.1.0, because they were released before sous recorded what each version installs" },
+                { label: "Variables", value: "asks one new question, newQuestion" },
+                { label: "Dependencies", value: "not recorded in the index for versions 1.0.0 and 1.1.0" },
+            ],
+        ]);
+        expect(text).toContain("- Updating workflow/task-files from version 1.0.0 to version 1.1.0\n  Contents: the contents summary is not available");
+        expect(text).toContain("  Variables: asks one new question, newQuestion");
     });
 
     /**
@@ -927,6 +989,54 @@ describe("recipe.plan-update and update", () => {
         expect(result).toMatchObject({ applied: true, nothingToUpdate: false });
         expect(lock.current.recipes["workflow/task-files"]?.version).toBe("1.1.0");
         expect(ctx.run).toHaveBeenLastCalledWith("build", {});
+    });
+
+    /**
+     * An update that moves nothing still builds the project, unless --no-build is given (ADR 0053),
+     * so `sous update` and `sous build --update` do the same thing.
+     *
+     * sous update;            // nothing to update -> build {}
+     * sous update --no-build; // -> no build, followUps [{ intent: "build", skipped: "--no-build" }]
+     */
+    it("should build even when nothing moved, unless --no-build", async () => {
+        const current: Lockfile = { ...pinned, recipes: { "workflow/task-files": { ...pinned.recipes["workflow/task-files"]!, version: "1.1.0" } } };
+        const run = async (input: Record<string, unknown>) => {
+            const { config } = setup({ data, lock: current });
+            const ctx = context(config, { intents: ["build"] });
+
+            ctx.run.mockImplementation(async (intent: string, given: unknown) => (intent === "recipe.plan-update" ? IntentOutputs.of(await planUpdate(given as never, ctx)) : IntentOutputs.of({ ran: intent })));
+
+            return { result: await updateSubscriptions(input, ctx), ctx };
+        };
+
+        const built = await run({});
+
+        expect(built.result.nothingToUpdate).toBe(true);
+        expect(built.ctx.run).toHaveBeenLastCalledWith("build", {});
+
+        const skipped = await run({ noBuild: true });
+
+        expect(skipped.result.followUps).toEqual([{ intent: "build", skipped: "--no-build" }]);
+        expect(skipped.ctx.run).not.toHaveBeenCalledWith("build", expect.anything());
+    });
+
+    /**
+     * Under `sous build --update` (buildFollows), the update runs no build of its own: the command
+     * that started it builds next, once.
+     *
+     * update { yes: true, buildFollows: true }; // -> no build call, followUps build skipped "sous build --update builds next"
+     */
+    it("should leave the build to sous build --update", async () => {
+        const { config } = setup({ data, lock: pinned });
+        const ctx = context(config, { intents: ["build"] });
+
+        ctx.run.mockImplementation(async (intent: string, input: unknown) => (intent === "recipe.plan-update" ? IntentOutputs.of(await planUpdate(input as never, ctx)) : IntentOutputs.of({ ran: intent })));
+
+        const result = await updateSubscriptions({ yes: true, buildFollows: true }, ctx);
+
+        expect(result.applied).toBe(true);
+        expect(ctx.run).not.toHaveBeenCalledWith("build", expect.anything());
+        expect(result.followUps.find((entry) => entry.intent === "build")).toEqual({ intent: "build", skipped: "sous build --update builds next" });
     });
 });
 

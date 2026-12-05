@@ -31,11 +31,33 @@ const STAYED_COLUMNS: TableColumn[] = [
 export function repoAddOutputs(result: RepoAddResult) {
     const heading = "Adding a repository";
 
+    if (result.dryRun && result.alreadyTrusted) {
+        return finish(
+            [
+                dryRunOutput("Nothing will be written.", heading),
+                blockOutput(
+                    {
+                        Repository: result.name,
+                        Location: result.url,
+                        Provider: result.provider,
+                        Namespaces: result.namespaces.length > 0 ? result.namespaces.join(", ") : "none; this repository publishes nothing yet",
+                        Recipes: String(result.recipeCount),
+                    },
+                    {},
+                ),
+                noteOutput(`This project already trusts '${result.name}', so its index was read just now, and the real run would refresh the cached copy.`),
+            ],
+            result,
+        );
+    }
+
     if (result.dryRun) {
         return finish(
             [
                 dryRunOutput("Nothing will be trusted, written or downloaded.", heading),
-                noteOutput(`The repository would be added as '${result.name}', read through the ${result.provider} provider, and its index would be fetched.`),
+                noteOutput(
+                    `The repository would be added as '${result.name}', read through the ${result.provider} provider, and its index would be fetched. The dry run did not read it, because this project does not trust it yet.`,
+                ),
             ],
             result,
         );

@@ -1,5 +1,5 @@
 /**
- * The config keys part A owns (`repos`, `subscriptions`, `declinedRecommendations`, `store`), as
+ * The config keys part A owns (`repos`, `subscriptions`, `versions`, `declinedRecommendations`, `store`), as
  * `config-key` entities with their schemas and defaults.
  */
 
@@ -25,9 +25,30 @@ const repoEntry: JsonSchema = {
         url: { type: "string", description: "Where the repository lives." },
         enabled: { type: "boolean", description: "False switches the repository off. An entry that only switches one off needs no URL." },
         provider: { type: "string", description: "The repository host, when the URL does not give it away." },
-        alwaysPull: { type: "boolean", description: "Install a newer in-range version whenever one exists." },
+        alwaysPull: {
+            type: "boolean",
+            description: "Install the newest version in range of every recipe taken from this repository, unless a more specific setting says otherwise.",
+        },
+        range: {
+            type: "string",
+            description: "The version range of every recipe taken from this repository, unless a subscription or a 'versions' entry for the recipe or its namespace sets one.",
+        },
         addedAt: { type: "string" },
         addedBy: { type: "string" },
+    },
+    additionalProperties: false,
+};
+
+const versionsEntry: JsonSchema = {
+    type: "object",
+    description: "Version settings for one namespace or recipe the project does not subscribe to directly.",
+    properties: {
+        alwaysPull: {
+            type: "boolean",
+            description: "True installs the newest version in range whenever one is published; false keeps the locked version, even when a recipe that brings it in or its repository always pulls.",
+        },
+        range: { type: "string", description: "The version range sous may lock it at; '*' allows any version." },
+        prerelease: { type: "boolean", description: "True lets prerelease versions take part in range matching." },
     },
     additionalProperties: false,
 };
@@ -42,7 +63,10 @@ const subscriptionEntry: JsonSchema = {
         },
         range: { type: "string", description: "The version range. Default `*`." },
         prerelease: { type: "boolean" },
-        alwaysPull: { type: "boolean" },
+        alwaysPull: {
+            type: "boolean",
+            description: "True installs the newest version in range whenever one is published, for this subscription and every recipe it brings in; false keeps the locked versions.",
+        },
         addedAt: { type: "string" },
         addedBy: { type: "string" },
     },
@@ -171,6 +195,8 @@ function repoIssues(repos: Record<string, unknown>): Issue[] {
         if (typeof url === "string" && !isRepoUrl(url)) {
             issues.push({ path: [name, "url"], message: "must be a repository URL, or an absolute path to one on this machine" });
         }
+
+        issues.push(...rangeIssue(objectOf(entry)?.range, [name, "range"]));
     }
 
     return issues;
@@ -189,11 +215,33 @@ function subscriptionIssues(subscriptions: Record<string, unknown>): Issue[] {
             });
         }
 
-        const range = objectOf(entry)?.range;
+        issues.push(...rangeIssue(objectOf(entry)?.range, [key, "range"]));
+    }
 
-        if (typeof range === "string" && semver.validRange(range) === null) {
-            issues.push({ path: [key, "range"], message: "must be a semantic version range, such as '^1.2.0', '~2.1', '>=1.0.0 <2.0.0' or '*'" });
+    return issues;
+}
+
+/** What is wrong with a range, at a path: one that is not a semantic version range. */
+function rangeIssue(range: unknown, path: Array<string | number>): Issue[] {
+    return typeof range === "string" && semver.validRange(range) === null
+        ? [{ path, message: "must be a semantic version range, such as '^1.2.0', '~2.1', '>=1.0.0 <2.0.0' or '*'" }]
+        : [];
+}
+
+/** What is wrong with the `versions` key's names and ranges. */
+function versionsIssues(versions: Record<string, unknown>): Issue[] {
+    const issues: Issue[] = [];
+
+    for (const [key, entry] of Object.entries(versions)) {
+        if (!SUBSCRIPTION_KEY_PATTERN.test(key)) {
+            issues.push({
+                path: [key],
+                message:
+                    "invalid key; a 'versions' key must be a namespace ('workflow') or a namespace and recipe ('workflow/task-files'), with no repository qualifier and no version range (the range goes in the entry)",
+            });
         }
+
+        issues.push(...rangeIssue(objectOf(entry)?.range, [key, "range"]));
     }
 
     return issues;
@@ -276,6 +324,12 @@ export function configKeys(): ConfigKeyEntity[] {
             id: "subscriptions",
             description: "What this project subscribes to, keyed by namespace or namespace/recipe.",
             schema: checked({ type: "object", default: {}, additionalProperties: subscriptionEntry }, subscriptionIssues),
+        },
+        {
+            id: "versions",
+            description:
+                "Version settings (always pull, range, prerelease) for namespaces and recipes this project does not subscribe to directly, keyed by namespace or namespace/recipe. A subscription entry for the same key wins.",
+            schema: checked({ type: "object", default: {}, additionalProperties: versionsEntry }, versionsIssues),
         },
         {
             id: "declinedRecommendations",

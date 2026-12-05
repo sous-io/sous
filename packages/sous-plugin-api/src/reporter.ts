@@ -309,8 +309,11 @@ export abstract class BaseReporter {
         this.log(level, new VariableSet(entries, { title: "Command Variables" }), undefined, ReportEntryStyle.CommandVariables);
     }
 
-    /** A list of items, with an optional title before it and an optional sentence after it. */
-    list(items: readonly string[], options: { title?: string; footer?: string } = {}, level: LogLevel = LogLevel.Info): void {
+    /**
+     * A list of items, with an optional title before it and an optional sentence after it;
+     * `options.facts[i]` holds labels and values shown under item `i`.
+     */
+    list(items: readonly string[], options: { title?: string; footer?: string; facts?: readonly (readonly VariableEntry[] | undefined)[] } = {}, level: LogLevel = LogLevel.Info): void {
         this.log(level, new ItemList(items, options), undefined, ReportEntryStyle.List);
     }
 

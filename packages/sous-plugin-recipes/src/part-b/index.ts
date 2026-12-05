@@ -15,6 +15,7 @@ import { configLayersContributor } from "./config-layers/config-layers.js";
 import { coreIndexOverlay, packagedCoreRecipeDir } from "./core/core-recipe.js";
 import { CoreSeeder, coreContributor } from "./core/core-contributor.js";
 import { fetchContributor } from "./fetch/fetch-contributor.js";
+import { asksForDryRun } from "./index-cache/dry-run.js";
 import { IndexCacheService } from "./index-cache/index-cache.js";
 import { collectStore, lockShowOutputs, rebuildLock, showLock, storeGcOutputs } from "./intents/lock-intents.js";
 import { linkOutputs, linkRepo } from "./links/link-intent.js";
@@ -26,6 +27,7 @@ import { explainMissing } from "./namespaces/explain-missing.js";
 import { ActiveNamespaceResolver } from "./namespaces/namespace-resolver.js";
 import { pluginsContributor, writeRecipeTypes } from "./plugins/recipe-plugins.js";
 import { ResolverService } from "./resolver/resolver-service.js";
+import { ChangesService } from "./published/changes-service.js";
 import { PublishedData } from "./published/published-data.js";
 import { publishedToolsFrom } from "./published/tools.js";
 import { projectContributor } from "./project/project-contributor.js";
@@ -53,6 +55,21 @@ export async function registerPartB(sous: Sous): Promise<void> {
     sous.entities.add("ref-lookup", lockfileLookup());
     sous.entities.add("ref-lookup", projectLookup());
 
+    // Every intent run with `dryRun: true` is a dry run of the index cache and the store, for that
+    // run only (`index-cache/dry-run.ts`): it reads upstream as the real run would, and writes
+    // nothing. The run's own listeners are part of it; once the last of them has run, it ends.
+    for (const ending of ["*.after", "*.error"] as const) {
+        sous.on(
+            ending,
+            (event) => {
+                if (asksForDryRun(event)) {
+                    runtime.dryRuns.endOwned();
+                }
+            },
+            { priority: Number.MIN_SAFE_INTEGER },
+        );
+    }
+
     // A command that reads no recipe files may have been built without some (see `recipes.fetch`).
     // When it then runs an intent that reads them (`subscription disable` runs `build`), the config
     // is rebuilt first, downloading what this machine lacks.
@@ -73,8 +90,8 @@ export async function registerPartB(sous: Sous): Promise<void> {
     sous.on("config.built", (event) => {
         const project = sous.project;
 
-        // A build that left out recipes whose files are not here would drop their types.
-        if (project === undefined || !fs.existsSync(project.sousDir) || runtime.leftOutRecipeFiles()) {
+        // A build that left out recipes whose files are not here would drop their types; a dry run writes nothing.
+        if (project === undefined || !fs.existsSync(project.sousDir) || runtime.leftOutRecipeFiles() || runtime.dryRuns.current() !== undefined) {
             return;
         }
 
@@ -104,6 +121,7 @@ function registerServices(sous: Sous, runtime: PartBRuntime): void {
     );
     sous.services.add("recipes.lock", (_config, ctx) => new LockService(ctx, runtime), { lifetime: "config" });
     sous.services.add("recipes.resolver", (_config, ctx) => new ResolverService(ctx, runtime), { lifetime: "config" });
+    sous.services.add("recipes.changes", (_config, ctx) => new ChangesService(ctx), { lifetime: "config" });
     sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => runtime.hostContext(reporter ?? sous.reporter), runtime.publishedTools().readTagsIndex)), {
         lifetime: "config",
     });

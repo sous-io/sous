@@ -22,12 +22,12 @@ import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
 import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexRecommendation, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
-import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SettledRecommendation, SnapshotRecipe, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
+import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SettledRecommendation, SnapshotRecipe, TreeReader, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
 import { describeError } from "../shared/problems.js";
-import { INDEX_FILE, toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
+import { INDEX_FILE, indexContentsWarning, toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import { recommendationsOf, tagFor } from "@sous-io/sous-plugin-formats";
 import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import { groupTagsByKey, listRecipeTags } from "./tags.js";
@@ -227,12 +227,16 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
             const published = existingVersions[version];
 
             if (options.publishing?.[key] === version || published !== undefined) {
+                // A version a release commit recorded keeps the contents it was recorded with, or none.
+                const contents = published === undefined ? await tools.published.contentsOf(tools.published.workingTree(rootDir), recipe) : published.contents;
+
                 versions[version] = {
                     hash: workingHash,
                     tag: tagName,
                     prerelease: semver.prerelease(version) !== null,
                     releasedAt: published?.releasedAt ?? now.toISOString(),
                     ...tools.published.describeVersion(validation, recipe, { declared, publishing, ...(options.settled === undefined ? {} : { settled: options.settled }) }),
+                    ...(contents === undefined ? {} : { contents }),
                 };
             }
 
@@ -276,6 +280,12 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
     const stale = existing === undefined || tools.indexFile.stringify(existing) !== text;
 
     const label = options.label ?? INDEX_FILE;
+
+    // Said once per repository: the first time its published data records contents.
+    if (options.currentOnly !== true && recordsContents(index) && (existing === undefined || !recordsContents(existing))) {
+        problems.push({ level: "warning", where: label, message: indexContentsWarning(label) });
+    }
+
     const labelled = problems.map((problem) => (problem.where.startsWith(INDEX_FILE) ? { ...problem, where: `${label}${problem.where.slice(INDEX_FILE.length)}` } : problem));
 
     return { index, text, stale, pending, problems: labelled, tags };
@@ -643,13 +653,15 @@ async function rebuildTaggedVersion(
 ): Promise<RebuiltVersion> {
     let snapshot: RepoSnapshot | undefined;
     let tagged: SnapshotRecipe | undefined;
+    let reader: TreeReader | undefined;
     let reason = `The repository manifest at that tag does not list '${key}'.`;
 
     // The manifests are read from the git object store; only the recipe's own folder is checked out, to hash it.
     try {
         const configName = tools.configName();
 
-        snapshot = await tools.published.readSnapshot(await tools.published.treeAt(git.rootDir, tag.tag), configName === undefined ? {} : { configName });
+        reader = await tools.published.treeAt(git.rootDir, tag.tag);
+        snapshot = await tools.published.readSnapshot(reader, configName === undefined ? {} : { configName });
         tagged = snapshot.recipes.find((entry) => entry.key === key);
     } catch (error) {
         reason = describeError(error);
@@ -676,7 +688,8 @@ async function rebuildTaggedVersion(
     const summary = tagged?.manifest.description === undefined ? {} : { summary: tagged.manifest.description };
 
     if (snapshot !== undefined && tagged !== undefined) {
-        const description = tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) });
+        const contents = reader === undefined ? undefined : await tools.published.contentsOf(reader, tagged);
+        const description = { ...tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) }), ...(contents === undefined ? {} : { contents }) };
 
         return { hash, path: recipePath, ...summary, description, problems: [] };
     }
@@ -884,6 +897,11 @@ async function retiredRecipes(tools: AuthoringTools, git: RepoGit, input: Retire
 /** The replacements of a retired recipe as one comparable string. */
 function describeReplacements(replacements: IndexRetiredRecipe["replacements"]): string {
     return (replacements ?? []).map((entry) => `${entry.repo ?? ""} ${entry.key} ${entry.declared}`).join("\n");
+}
+
+/** Whether any version of published data records what it installs. */
+function recordsContents(index: IndexFile): boolean {
+    return [...Object.values(index.recipes), ...Object.values(index.retired ?? {})].some((recipe) => Object.values(recipe.versions).some((version) => version.contents !== undefined));
 }
 
 function sameExceptStamp(tools: AuthoringTools, left: IndexFile, right: IndexFile): boolean {

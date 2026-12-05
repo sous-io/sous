@@ -109,15 +109,17 @@ async function lockfileTheSubscriptionsMake(ctx: Context) {
 /**
  * The recipes this run downloaded into the machine's recipe store to look: the pinned ones the
  * store lacked (fetched before the command ran, or now), and any the resolver read the manifest
- * of, which a restore reports. `failed` names the pinned ones that could not be downloaded.
+ * of, which a restore reports. `failed` names the pinned ones that could not be downloaded. A dry
+ * run downloads into a temporary directory removed when it ends (`recipes.index-cache`), and says so.
  */
-async function downloadedToLook(ctx: Context): Promise<{ notes: string[]; failed: string[] }> {
+async function downloadedToLook(ctx: Context, dryRun: boolean): Promise<{ notes: string[]; failed: string[] }> {
     const lock = ctx.services.get("recipes.lock");
     const restored = Object.keys(lock.read().recipes).length === 0 ? { restored: [], failed: [] } : await lock.restore();
     const downloaded = [...restored.restored].sort();
+    const where = dryRun ? "a temporary directory, removed when this dry run ends," : "this machine's recipe store";
 
     return {
-        notes: downloaded.length === 0 ? [] : [`Sous downloaded ${downloaded.length === 1 ? "this recipe" : "these recipes"} into this machine's recipe store to read ${downloaded.length === 1 ? "it" : "them"}: ${downloaded.join(", ")}.`],
+        notes: downloaded.length === 0 ? [] : [`Sous downloaded ${downloaded.length === 1 ? "this recipe" : "these recipes"} into ${where} to read ${downloaded.length === 1 ? "it" : "them"}: ${downloaded.join(", ")}.`],
         failed: restored.failed.map((failure) => `${failure.key}: ${failure.reason}`),
     };
 }
@@ -141,7 +143,7 @@ export const lockfileCheck: DoctorCheckEntity = {
         }
 
         const { result, diff, lock } = await lockfileTheSubscriptionsMake(ctx);
-        const looked = await downloadedToLook(ctx);
+        const looked = await downloadedToLook(ctx, run.dryRun);
         const notes = looked.notes.length === 0 ? {} : { notes: looked.notes };
 
         if (result.missingRepos.length > 0) {

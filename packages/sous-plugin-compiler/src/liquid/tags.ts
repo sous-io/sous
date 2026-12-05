@@ -4,6 +4,7 @@
  * them on every engine like any plugin's own.
  */
 
+import { indicatesEnabled } from "@sous-io/sous-plugin-api";
 import { Hash, type Context, type Tag, type TagToken } from "liquidjs";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
 import type { LiquidExtensionContext, LiquidFilterEntity, LiquidTagEntity, LiquidTagImplementation } from "@sous-io/sous-plugin-liquid/types";
@@ -180,7 +181,7 @@ export const listFilesTag: LiquidTagEntity = {
             *render(this: Tag & TagState, liquidCtx: Context): Generator<unknown, string, unknown> {
                 const hash = (yield this.hash!.render(liquidCtx)) as Record<string, unknown>;
                 const files = (yield resolveFiles("listFiles", ctx, hash)) as GlobFile[];
-                const relative = String(hash.relative ?? "") === "true";
+                const relative = indicatesEnabled(String(hash.relative ?? ""), false) === true;
 
                 return files.map((file) => `- ${relative ? file.relPath : file.name}`).join("\n");
             },
