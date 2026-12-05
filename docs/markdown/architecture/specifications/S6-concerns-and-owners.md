@@ -157,7 +157,8 @@ Four packages are not plugins. Every other package is a built-in plugin, private
 | `sous-plugin-expressions` | config expressions (S5, config expressions) and the expression languages plugins add |
 | `sous-plugin-config-files` | `sous.config.*` as a contributor, setting one value from the command line, the `.env` files |
 | `sous-plugin-confd` | the `conf.d` files, one contributor per file, and surgical edits to the managed `conf.d/5xx` files |
-| `sous-plugin-recipes` | repositories, trust, subscriptions, the lockfile, the store, the index cache, freshness, links and checkouts, the core recipe, the catalog, downloading during config building, recipe config layers, loading plugins recipes ship |
+| `sous-plugin-recipes` | repositories, trust, subscriptions, the version settings in effect for each recipe (`recipes.versions`) and the `setting` entities for them, the lockfile, the store, the index cache, freshness, links and checkouts, the core recipe, the catalog, downloading during config building, recipe config layers, loading plugins recipes ship |
+| `sous-plugin-settings` | `sous set`, `sous get` and `sous unset`, and the `setting` entity through which plugins offer settings to them |
 | `sous-plugin-recipe-answers` | recipe variable definitions, the answer ladder, asking for answers, answer files, variable mappings |
 | `sous-plugin-compiler` | compiling templates, includes, aliases, compilation settings, the built-in tags and filters, the state file, writing every build output, pruning |
 | `sous-plugin-build` | the `build`, `prune` and `clear` intents, preparing for a build, watch mode, the PID file, the runtime context file |
@@ -192,7 +193,7 @@ has no cycles: a plugin depends only on plugins on lower rows (agent suggestion)
 ```text
 top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-plugin-gitlab  sous-plugin-local   sous-plugin-npm  sous-plugin-pnpm  sous-plugin-yarn  sous-plugin-bun
            │
-         sous-plugin-cli   sous-plugin-mcp   sous-plugin-inspect          (depend on nothing: they use intents by name)
+         sous-plugin-cli   sous-plugin-mcp   sous-plugin-inspect   sous-plugin-settings   (depend on nothing: they use intents and entities by name)
            │
          sous-plugin-authoring                                  (runs init after scaffolding a repository)
            │
@@ -238,7 +239,7 @@ top      sous-plugin-claude-code   sous-plugin-codex   sous-plugin-github  sous-
 | `sous-plugin-authoring` | `sous-plugin-recipes`, `sous-plugin-formats`, `sous-plugin-refs`, `sous-plugin-variables`, `sous-plugin-git`, `sous-plugin-init`, `sous-plugin-config-files` |
 | `sous-plugin-init` | `sous-plugin-build`, `sous-plugin-config-files`, `sous-plugin-formats`, `sous-plugin-host`, `sous-plugin-update` |
 | `sous-plugin-update` | `sous-plugin-host` |
-| `sous-plugin-cli`, `sous-plugin-mcp`, `sous-plugin-inspect` | nothing |
+| `sous-plugin-cli`, `sous-plugin-mcp`, `sous-plugin-inspect`, `sous-plugin-settings` | nothing |
 | `sous-plugin-npm`, `sous-plugin-pnpm`, `sous-plugin-yarn`, `sous-plugin-bun` | `sous-plugin-update` |
 | `sous-plugin-github`, `sous-plugin-gitlab`, `sous-plugin-local` | `sous-plugin-recipes` |
 | `sous-plugin-claude-code` | `sous-plugin-skills`, `sous-plugin-memories`, `sous-plugin-harnesses` |
@@ -447,6 +448,8 @@ The name is an agent decision, which the user may overrule; the concern is every
 | The kinds of content a manifest may publish; `skills`, `memories`, `prompts`, `config` registered here, others by plugins; an unregistered kind is an error once the config is built | `content-kind` | entity kind |
 | Which files a recipe publishes: a reader of the `recipes.contents` key, each file with the base of the include pattern that matched it; plugins that consume a content kind (skills, memories) ask here and never read a manifest themselves | `recipes.contents` | service, singleton |
 | Resolving subscriptions to versions, and keeping only what is reachable | `recipes.resolver` | service, config |
+| The version settings in effect for any recipe (always-pull, range, prerelease) and where each came from: the recipe's own subscription or `versions` entry, its namespace's, a recipe that brings it in and always pulls (always-pull only), its repository's; read by the build, the resolver, `sous get` and the list commands | `recipes.versions` | service, config |
+| The settings `always-pull`, `range`, `prerelease` and `enabled`, written to `conf.d/500`, `510` or `530` | `setting` entities | entities of `sous-plugin-settings`'s kind |
 | The lockfile | `recipes.lock` | service, config; `lock.rebuild` intent |
 | Downloading what subscribed recipes need, during config building, cached | `recipes.fetch` | contributor |
 | The project's own recipes, read from its working tree on every build as active recipes of the reserved repository `project`; the project's `sous.repo.yaml` and `sous.namespace.yaml` files added to the config as `recipes.repository` and `recipes.namespaces` (law L8) | `recipes.project` | contributor, before `recipes.fetch` |
@@ -465,7 +468,7 @@ The name is an agent decision, which the user may overrule; the concern is every
 | Index and lockfile lookups for refs | `ref-lookup` entities | entities |
 | Browsing namespaces and recipes | `catalog.list`, `catalog.show` | intents |
 | Planning an update of pinned versions | `recipe.update` | intent |
-| The config keys `repos`, `subscriptions`, `declinedRecommendations`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
+| The config keys `repos`, `subscriptions`, `versions`, `declinedRecommendations`, `store`, `projectRecipes`, `recipes.repository`, `recipes.namespaces` | `config-key` entities | entities |
 
 Removing a repository reports what it deletes from the compiler's state file (ruled 2026-10-29):
 
@@ -718,6 +721,19 @@ they share one plugin.
 | Printing the built config, and each contributor's changes (`--layers`, `--raw`) | `config.show`, `config.get` | intents |
 | Every plugin, and what it registered, wrapped or replaced | `plugins.show` | intent |
 | Every timing of the last run | `timings.show` | intent |
+
+### Changing and showing settings: `sous-plugin-settings`
+
+The user ruled that settings are changed with one top-level `sous set <setting> <ref> <value>`.
+Agent decision, which the user may overrule: the commands know no setting by name; each plugin offers
+its settings as `setting` entities, each with what it accepts, how a change is made and where the
+value in effect comes from.
+
+| Concern | Owner | Kind |
+| --- | --- | --- |
+| A setting the commands below can change and show | `setting` | entity kind |
+| Changing a setting on the refs named, or on every target (`--all`); the words `default`, `inherit`, `null` and `unset` clear it | `set`, `unset` | intents |
+| Showing a setting in effect, and where its value comes from: one setting for some refs, every setting for one ref, or one setting for everything the project holds | `get` | intent |
 
 ### Front ends: `sous-plugin-cli`, `sous-plugin-mcp`
 
@@ -1058,6 +1074,18 @@ After: contributing moves to `sous-plugin-authoring` (the `repo.contribute` inte
 None.
 
 ## Changes
+
+### 2026-12-05: `sous-plugin-settings`, and the version settings in `sous-plugin-recipes`
+
+`sous set`, `sous get` and `sous unset` change and show a repository's, a namespace's or a recipe's
+settings. The user ruled that settings are changed with one top-level `sous set <setting> <ref>
+<value>`, not one command per topic. The commands live in a new plugin, `sous-plugin-settings`, which
+owns the `setting` entity and knows no setting by name (agent decision, which the user may overrule):
+`sous-plugin-recipes` registers `always-pull`, `range`, `prerelease` and `enabled` as `setting`
+entities, and owns `recipes.versions`, which works out each recipe's always-pull, range and
+prerelease in effect and where each came from, for the build, the resolver, `sous get` and the list
+commands alike. `sous-plugin-settings` depends on nothing, as the CLI does, and `sous-plugin-recipes`
+imports only its types. The design is recorded in ADR 0049 (version settings).
 
 ### 2026-12-05: `init.hooks` writes the worktree setup
 

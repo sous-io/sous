@@ -702,13 +702,21 @@ repos:
     url: https://github.com/sous-io/the-pantry
     provider: github       # inferred from the URL when omitted; github, gitlab, local, or a host a plugin adds
     enabled: true          # false opts out of a repository sous provides itself
-    alwaysPull: false      # install a newer in-range version rather than holding the lock
+    alwaysPull: false      # true installs the newest in-range version of every recipe from it,
+                           # unless a more specific setting says otherwise
+    range: "<2.0.0"        # the range of every recipe from it, unless a more specific setting gives one
     addedBy: sous          # provenance; "user", "sous" for an entry sous provides itself, or the
                            # ref of the recipe that pulled it in; one you add records 'addedAt' too
 subscriptions:
   workflow/task-files:
-    range: "^1.2.0"        # defaults to "*"; prerelease, enabled, alwaysPull, addedAt
+    range: "^1.2.0"        # defaults to "*"; prerelease, enabled, addedAt
     prerelease: false      # and addedBy work as they do above
+    alwaysPull: true       # true installs the newest in-range version of it and of everything it brings in
+versions:                  # settings for namespaces and recipes the project does not subscribe to directly
+  communication/agent-conduct:
+    alwaysPull: false      # keeps its pin, even under a recipe that brings it in and always pulls
+    range: "^1.2.0"        # "*" allows any version
+    prerelease: false
 declinedRecommendations:   # recommendations this project said no to; sous does not offer them again
   - quality/lint-rules
 store:                     # every value is a default you can change
@@ -730,7 +738,8 @@ projectRecipes:            # the project's own recipes; both values are the defa
 |-----|----------|-------|
 | `repos` | the short name refs use | Adding a repository IS trusting it, and removing the entry withdraws that trust. The name `project` is reserved for the project's own recipes and is an error here |
 | `subscriptions` | a ref key | A bare namespace (every recipe in it, including ones published later) or `namespace/recipe`. No repo qualifier and no range in the key |
-| `enabled: false` | either of the two above | The opt-out for the entries sous provides itself: the `the-pantry` repository and the `core` subscription. The `sous` repository cannot be switched off. An entry that holds only `enabled: false` needs no `url` |
+| `versions` | a ref key | Like a subscription key. `alwaysPull`, `range` and `prerelease` for a namespace or recipe the project does not subscribe to directly; `sous set` writes it to `conf.d/530-versions.jsonc`. A subscription entry for the same key wins, and a build warns when the two disagree. Which setting decides is in [Version settings](repositories-consuming.md#version-settings) |
+| `enabled: false` | `repos` or `subscriptions` | The opt-out for the entries sous provides itself: the `the-pantry` repository and the `core` subscription. The `sous` repository cannot be switched off. An entry that holds only `enabled: false` needs no `url` |
 | `declinedRecommendations` | a list | `string[]`, empty by default. Each entry is a recommended recipe or namespace the project declined, in canonical form (`namespace/recipe` or `namespace`); see [Recommended recipes](repositories-consuming.md#recommended-recipes) |
 | `store` | fixed fields | Plain numbers, all optional; the values sous ships are defaults, not assumptions |
 | `recipes` | content kind | What each kind does; see [recipes: what each content kind does](#recipes-what-each-content-kind-does) |

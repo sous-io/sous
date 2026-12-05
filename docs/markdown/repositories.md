@@ -340,7 +340,10 @@ your own. Memories are not copied as files; one include line in your instruction
 [Recipe memories](repositories-consuming.md#recipe-memories)).
 
 By default a build uses what the lockfile pins and does not talk to the network. Two things
-change that: **always-pull**, which installs a newer in-range version whenever one exists, and
+change that: **always-pull**, which installs a newer in-range version whenever one exists (set on a
+repository, a namespace or a recipe with `sous set always-pull`, and carried down to everything an
+always-pull recipe brings in; see
+[Version settings](repositories-consuming.md#version-settings)), and
 the **freshness window** (`store.freshnessSeconds`, five minutes by default), which decides how
 often sous looks upstream at all. A failed check never breaks a build; the last good index stands
 and the build says so. See

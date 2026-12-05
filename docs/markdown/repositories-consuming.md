@@ -345,19 +345,21 @@ be, so the run still succeeds and names it.
 
 ```term
 $ sous subscription list
-  Subscription           Range        Pinned version                               Origin    Enabled
-  ---------------------  -----------  -------------------------------------------  --------  -------
-  core                   0.2.0        core/sous-skills 0.2.0                       built in  yes
-  workflow/qa-variables  any version  workflow/qa-variables 0.1.0                  user      yes
+  Subscription           Range        Always pull    Pinned version               Origin    Enabled
+  ---------------------  -----------  -------------  ---------------------------  --------  -------
+  core                   0.2.0        keeps its pin  core/sous-skills 0.2.0       built in  yes
+  workflow/qa-variables  any version  always pulls   workflow/qa-variables 0.1.0  user      yes
 ```
 
 A namespace subscription names every recipe it holds, each with the version the lockfile pins. A
 subscription that has never been built has nothing pinned yet, and its cell reads `pinned on first
 build` instead. The `Latest version` column beside it is read from the cache, or from upstream with
-`--latest`.
+`--latest`. `Range` and `Always pull` show the settings in effect, wherever they are set
+([Version settings](#version-settings)).
 
-`sous repo list` shows each trusted repository with its provider, origin, whether it is linked, its
-recipe count and its URL; `--verbose` adds a `Namespaces:` line under each row. `sous lock show`
+`sous repo list` shows each trusted repository with its provider, origin, always-pull setting, range,
+whether it is linked, its recipe count and its URL; `--verbose` adds a `Namespaces:` line under each
+row. `sous lock show`
 prints the other half: every version your lockfile pins, where it came from and who holds it. When
 that file has drifted, `sous lock rebuild` recomputes it from your subscriptions and the cached
 indexes. It downloads a recipe only to read what it depends on when its index does not say, and
@@ -421,6 +423,107 @@ What it will and will not do:
 It rebuilds the project afterwards. `--dry-run` fetches the indexes and prints the plan, and
 downloads no recipe and writes nothing, so the dependencies and questions of a version this machine
 does not hold yet are named rather than listed. `--no-build` skips the rebuild.
+
+## Version settings
+
+Three settings decide which versions the lockfile may pin, and whether a build moves a pin on its
+own:
+
+- `always-pull` (`boolean = false`): `true` makes a build install the newest version inside the
+  range whenever one is published, instead of keeping the pinned one; `false` keeps the pin until
+  `sous update` moves it.
+- `range` (`string = "*"`): the versions the recipe may be pinned at, as an npm version range; `*`,
+  or the word `any` when you set it, allows any version. `max-version` and `version` are other
+  names for it.
+- `prerelease` (`boolean = false`): `true` lets prerelease versions take part in range matching.
+
+Each can be set on a repository, a namespace or a recipe (`prerelease` on a namespace or a recipe
+only), with one command:
+
+```term
+$ sous set always-pull workflow on
+$ sous set always-pull workflow/task-files off
+$ sous set range communication/agent-conduct ^1.2.0
+$ sous set range communication/agent-conduct@^1.2.0
+$ sous set max-version the-pantry "<2.0.0"
+$ sous set always-pull workflow lint/rules yes
+```
+
+Several refs may come before the value, and `--all` changes every subscription at once. A boolean
+accepts `true` or `false`, `t` or `f`, `yes` or `no`, `y` or `n`, `on` or `off`, `1` or `0`,
+`enable` or `disable`, and `enabled` or `disabled`, in any case; any other word is an error that
+lists them. The words `default`, `inherit`, `null` and `unset` clear a setting, as does
+`sous unset`, so the next less specific setting applies:
+
+```term
+$ sous set always-pull workflow default
+$ sous unset range communication/agent-conduct
+$ sous unset always-pull --all
+```
+
+A range that is not a valid npm range is an error. A range no published version satisfies is
+written only after a warning naming the newest published version and a `[y/N]` question; `--yes`
+answers it, and a run without a terminal fails naming `--yes`.
+
+After a change, sous resolves the lockfile again, as a build would under the new settings: a pin
+the new range no longer allows moves, and a recipe that always pulls now moves to the newest
+version in range. Then it builds the project. `--dry-run` shows what would change in the config and
+the lockfile, and writes nothing; `--no-build` skips the build.
+
+`enabled` is a setting too: `sous set enabled workflow off` switches a subscription off for everyone
+using the project, as `sous subscription disable` does, and on a repository it writes `enabled` on
+the repository's entry.
+
+### Where a setting is written
+
+`sous set` writes one field, and keeps every other field of the entry:
+
+- for a repository, on its entry under `repos`, in `conf.d/500-repos.jsonc`;
+- for a namespace or recipe the project subscribes to, on its subscription entry, in
+  `conf.d/510-subscriptions.jsonc`;
+- for any other namespace or recipe (one a subscription brings in, for example), on its entry under
+  `versions`, in `conf.d/530-versions.jsonc`.
+
+When a subscription entry and a `versions` entry for the same key set one field differently, the
+subscription entry wins, and every build warns about it. A value set in one of your own files is
+never edited: when you clear a setting that one of your files also sets, sous says so, and that
+value still applies.
+
+### Which setting decides
+
+For always-pull, the most specific setting decides, in this order:
+
+1. the recipe's own entry;
+2. its namespace's entry;
+3. a recipe that brings it in, through `subscribes` or `depends`, directly or further up, and that
+   always pulls itself, from any repository;
+4. its repository's entry.
+
+A `false` at any level stops the levels below it. Take `alwaysPull: true` on `omakase/house`, which
+subscribes to `communication/agent-conduct` and `workflow/task-files`, and `alwaysPull: false` on
+`workflow/task-files`: `communication/agent-conduct` moves whenever a newer version is published,
+and so does everything it brings in; `workflow/task-files`, and what it brings in, keeps its pins.
+Because always-pull carries down, a member of a recipe set can move past the version the set's
+release recorded for it, as soon as the set's declared range allows, without a new release of the
+set.
+
+For a range, the most specific of the recipe's own entry, its namespace's entry and its
+repository's entry is the project's range, and the ranges declared by the recipes that bring it in
+always apply on top of it: a pin satisfies all of them at once.
+
+`sous get` shows the value in effect, and where it comes from:
+
+```term
+$ sous get always-pull workflow/task-files
+▶ The always-pull setting in effect:
+
+    workflow/task-files: always pulls from the subscription to the namespace 'workflow'
+$ sous get workflow/task-files
+$ sous get range
+```
+
+`sous get <setting> <ref...>` shows one setting for the refs named, `sous get <ref>` every setting
+for one ref, and `sous get <setting>` one setting for every recipe the lockfile pins, as a table.
 
 ## Remove a subscription
 
@@ -582,10 +685,22 @@ lapsed (`store.freshnessSeconds`, five minutes by default), or when a command fo
 check never breaks a build, because the cached index is used instead. When a recipe or a version
 is missing from the cached index, sous asks upstream once more before reporting it, so a recipe
 released moments ago is found straight away. Always-pull changes what
-happens after that check, not how often it happens: a repository or subscription marked
-`alwaysPull` takes a newer in-range version rather than the locked one; set it with
-`--always-pull`, or on either entry in the config. Without it, `sous update` is how a
-pin moves; see [Moving to newer versions](#moving-to-newer-versions).
+happens after that check, not how often it happens: a recipe for which always-pull is on (on the
+recipe, its namespace, a recipe that brings it in, or its repository; see
+[Version settings](#version-settings)) takes the newest in-range version rather than the locked
+one, and the build says which setting moved it:
+
+```text
+  Locking subscribed recipes
+    • workflow/task-files moved from version 1.2.0 to version 1.3.0, because the subscription to
+      the namespace 'workflow' is set to always pull.
+  The lockfile has been updated. Commit it, so everyone building this project gets exactly these
+    versions.
+```
+
+Set it with `sous set always-pull`, with `--always-pull` on `sous subscription add`, or on an entry
+in the config. Without it, `sous update` is how a pin moves; see
+[Moving to newer versions](#moving-to-newer-versions).
 
 Every other repository the lockfile pins from is checked on the same window, only to tell you what
 is newer. A build lists each recipe with a newer version inside the range declared for it, beside

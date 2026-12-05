@@ -475,6 +475,31 @@ sous update --dry-run
 sous update workflow/task-files --yes
 ```
 
+### `sous set SETTING REFS...`, `sous unset SETTING [REFS...]`, `sous get WORDS...`
+
+Change, clear and show a setting of a repository, a namespace or a recipe. The settings sous provides are
+`always-pull`, `range` (also `max-version` and `version`), `prerelease` and `enabled`; a plugin may add more.
+See [Version settings](repositories-consuming.md#version-settings) for what each does and which one decides.
+
+- `set` takes the setting, the refs, then the value; several refs may come before the value, `--all` changes
+  every subscription, and `range` also takes `<ref>@<range>`. A boolean accepts `true`/`false`, `yes`/`no`,
+  `on`/`off`, `1`/`0`, `enable`/`disable` and their other common spellings; the words `default`, `inherit`,
+  `null` and `unset` clear a setting. It writes the subscription or repository entry when one exists, and the
+  `versions` entry otherwise, then resolves the lockfile again and builds. `--dry-run` shows what would change
+  and writes nothing, `--no-build` skips the build, and `--yes` answers the question a range no published
+  version satisfies asks.
+- `unset` clears a setting on the refs named, or on every subscription with `--all`.
+- `get` shows the value in effect and where it comes from: `sous get <setting> <ref...>` for the refs named,
+  `sous get <ref>` every setting of one ref, and `sous get <setting>` one setting for every recipe the lockfile
+  pins.
+
+```bash
+sous set always-pull workflow on
+sous set range communication/agent-conduct@^1.2.0
+sous unset range communication/agent-conduct
+sous get always-pull workflow/task-files
+```
+
 ### `sous upgrade`
 
 Upgrades sous itself: the global install, the project's own install, or both, each through the package manager
@@ -627,7 +652,8 @@ Manages the recipe repositories the project trusts; see [Repositories](repositor
   path on this machine; `--name` sets the short name refs use, and `--provider` names the host when the URL does
   not give it away (see the [provider reference](repositories-providers.md)).
 - `repo remove` stops trusting a repository and removes everything it brought in, after listing what goes.
-- `repo list` lists the trusted repositories; `--verbose` adds the namespaces each publishes.
+- `repo list` lists the trusted repositories, with each one's always-pull setting and range; `--verbose` adds
+  the namespaces each publishes.
 
 ```bash
 sous repo add https://github.com/sous-io/the-pantry --name recipes
@@ -752,12 +778,15 @@ Manages which recipes the project subscribes to. `REF` is `namespace` or `namesp
   `--accept-recommendations` or `--decline-recommendations` answers every one ahead of time (see
   [Recommended recipes](repositories-consuming.md#recommended-recipes)). A declined one is recorded under
   `declinedRecommendations`, and adding it later with `subscription add` removes it from there.
+  `--always-pull` makes builds install the newest version in range of the recipe and of everything it brings
+  in; `sous set always-pull` changes it later.
 - `subscription remove` (or `sous unsubscribe`) removes a subscription and everything only it brought in. The
   built-in `core` subscription is switched off instead, keeping its pin.
 - `subscription update [REF]` is [`sous update`](#sous-update-ref).
 - `subscription disable REF` and `subscription enable REF` switch a subscription off or back on in
   `conf.d/510-subscriptions.jsonc`, leaving the rest of that file as it is.
-- `subscription list` lists the subscriptions, switched-off ones included, with their pins and latest versions.
+- `subscription list` lists the subscriptions, switched-off ones included, with the range and always-pull setting
+  in effect, their pins and latest versions.
 
 ```bash
 sous subscribe workflow/task-files@^1.2.0 --answer apiUrl=https://api.example.com

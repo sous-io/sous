@@ -183,6 +183,14 @@ out of the config.
 They are `.jsonc`, and each one opens with a header comment saying what it holds. They are ordinary
 config files, merged like any other: sous always reads the built config, never one file on its own.
 
+- `500-repos.jsonc`: the repositories the project trusts (`sous repo add`), and their settings
+  (`sous set`);
+- `510-subscriptions.jsonc`: the subscriptions (`sous subscription add`), their settings and the
+  declined recommendations;
+- `520-var-mappings.jsonc`: variable mappings;
+- `530-versions.jsonc`: the version settings of namespaces and recipes the project does not
+  subscribe to directly, under `versions` (`sous set`).
+
 **Sous edits these files by key; you may edit them too.** A write rewrites only the bytes of the
 entry that changes, so your comments, your key order and your formatting survive it, and repeated
 edits produce minimal version-control diffs. Sous never edits a hand-written primary config or a
