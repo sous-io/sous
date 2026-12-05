@@ -710,8 +710,8 @@ replacements `sous.repo.yaml` names (see
 [Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)). It warns about every recipe that
 uses `recommends`, which needs sous 1.2.0 or later in every subscribing project (see
 [Recommend other recipes](repositories-authoring.md#recommend-other-recipes)), and about every recipe that gives
-a variable a `priority`, which only sous 1.4.0 or later reads (see
-[Declare the variables a recipe needs](repositories-authoring.md#declare-the-variables-a-recipe-needs)).
+a variable a `priority`, which only sous 1.4.0 or later reads, or `allowEmpty`, which only sous 1.5.0 or later
+reads (see [Declare the variables a recipe needs](repositories-authoring.md#declare-the-variables-a-recipe-needs)).
 
 `--create-manifest` creates `sous.repo.yaml` at the project root, listing the project's recipe paths, when there
 is none, without asking. `--publish-dependencies` also publishes the project's own recipes that a published

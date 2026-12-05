@@ -408,6 +408,7 @@ variables:
 | `required`, `secret` | no | Default to `true` and `false`; a secret is always written to the gitignored `.sous/.env.local` |
 | `scope` | no | `shared` (the committed `.sous/.env`) or `local` (the gitignored `.sous/.env.local`); defaults to `shared` |
 | `priority` | no | When `sous subscription add` and `sous update` ask it: `standard` (the default) asks only when no default that fits answers it and it is required; `high` asks even when it has a default, offering it, and even when it is optional. `sous vars ask` ignores it; see [Which questions subscribing and updating ask](repositories-variables.md#which-questions-subscribing-and-updating-ask). Sous 1.4.0 or later reads it |
+| `allowEmpty` | no | Whether an empty answer (`NAME=`, `NAME=""`) is valid. Only `true` allows it; left out, it means `false`, for an optional variable too, and an empty value counts as no answer; see [Empty answers](repositories-variables.md#empty-answers). Sous 1.5.0 or later reads it; an older sous ignores it |
 | `validate` | no | `pattern`, `minLength`, `maxLength`, `min`, `max`, `enum` |
 
 At publish time: a `type: enum` variable must list its options under `validate.enum`; `minLength` cannot
