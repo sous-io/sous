@@ -155,4 +155,5 @@ export {
     possibleContentKinds,
     recommendationsOf,
 } from "./formats/recipe-manifest.js";
+export { VariablePriority } from "./types.js";
 export type * from "./types.js";

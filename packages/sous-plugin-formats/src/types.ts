@@ -4,7 +4,8 @@
  * tag names, and the recipe content hash. Parsing is pure: it never works
  * out a repository identity or reads another file.
  *
- * Other plugins import this file type-only.
+ * Other plugins import this file type-only; its one value, `VariablePriority`, they import from the
+ * package root.
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -118,6 +119,17 @@ export type VariableType = "string" | "number" | "boolean" | "enum" | "path" | "
 /** Where an answer is stored: `shared` in `.sous/.env`, `local` in the gitignored `.sous/.env.local`. */
 export type VariableScope = "shared" | "local";
 
+/**
+ * When `sous subscription add` and `sous update` ask a variable. `Standard`, the value when the
+ * definition gives none: asked only when it has no default that fits, and required. `High`: asked
+ * even when it has a default, and even when it is optional, with the default offered as the answer.
+ * Plain `sous vars ask` reads neither. Written `standard` or `high` in a manifest or the index.
+ */
+export enum VariablePriority {
+    Standard = "standard",
+    High = "high",
+}
+
 /** A scalar a definition may give as a default or an example. */
 export type VariableScalar = string | number | boolean;
 
@@ -153,6 +165,8 @@ export interface VariableDefinition extends Extensions {
     secret: boolean;
     /** Default `shared`. */
     scope: VariableScope;
+    /** Absent means `VariablePriority.Standard`; a release copies it to the index only when written. */
+    priority?: VariablePriority;
     validate?: VariableValidation;
 }
 
