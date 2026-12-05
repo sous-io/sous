@@ -19,6 +19,7 @@ import { registerSubscriptionIntents } from "./intents/subscription.js";
 import { cachedIndexLookup, fetchedIndexLookup } from "./index-lookups.js";
 import { RecipeStore } from "./store.js";
 import { Trust } from "./trust.js";
+import { RecipesVersionsService, versionSettingsInputOf } from "./version-settings.js";
 import type { StoreKey } from "../types.js";
 import { splitRecipeKey } from "./catalog.js";
 import { lockedVersions } from "../part-b/lock/lockfile-ops.js";
@@ -60,7 +61,12 @@ export function registerPartA(sous: Sous): void {
 
     sous.services.add("recipes.trust", (config, ctx) => new Trust(config, ctx.services), { lifetime: "config" });
     sous.services.add("recipes.active", (_config, ctx) => new ActiveRecipes(ctx.config, ctx.services), { lifetime: "config" });
-    sous.services.add("recipes.contents", (_config, ctx) => new RecipeContents(ctx.services), { lifetime: "singleton" });
+    sous.services.add(
+        "recipes.versions",
+        (config, ctx) => new RecipesVersionsService(() => versionSettingsInputOf(config), () => ctx.services.get("recipes.lock").read()),
+        { lifetime: "config" },
+    );
+    sous.services.add("recipes.contents",(_config, ctx) => new RecipeContents(ctx.services), { lifetime: "singleton" });
     sous.services.add("recipes.declarations", (_config, ctx) => new Declarations(() => ctx.services.get("refs.resolver"), () => ctx.services.get("refs.format")), {
         lifetime: "singleton",
     });

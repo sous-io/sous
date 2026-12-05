@@ -47,11 +47,24 @@ export interface RepoEntry {
     enabled?: boolean;
     /** The `repository-host` entity id; inferred from the URL when left out. */
     provider?: string;
-    /** Install a newer in-range version whenever one exists. */
+    /** Install the newest in-range version of every recipe from this repository, unless a more specific setting says otherwise. */
     alwaysPull?: boolean;
+    /** The version range of every recipe from this repository, unless a more specific setting gives one. */
+    range?: string;
     addedAt?: string;
     /** `user`, or the ref of the recipe whose dependency pulled it in. */
     addedBy?: string;
+}
+
+/**
+ * Version settings for a namespace or recipe the project does not subscribe to directly, keyed
+ * under `versions` by `namespace` or `namespace/recipe`. A subscription entry for the same key wins.
+ */
+export interface VersionsEntry {
+    alwaysPull?: boolean;
+    /** `*` allows any version. */
+    range?: string;
+    prerelease?: boolean;
 }
 
 /** One subscription, keyed under `subscriptions` by `namespace` or `namespace/recipe`. */
@@ -910,6 +923,77 @@ export interface ResolveResult {
     readonly downloaded?: string[];
     /** With `download`: why each recipe still in `unreadable` could not be downloaded. */
     readonly downloadFailures?: ReadonlyArray<{ readonly key: string; readonly reason: string }>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// recipes.versions
+// ---------------------------------------------------------------------------------------------
+
+/** A version setting a subscription, `versions` or repository entry may hold. */
+export type VersionSettingField = "alwaysPull" | "range" | "prerelease";
+
+/**
+ * Where the value of a version setting in effect came from:
+ *
+ * - `recipe`, `namespace`: the entry for the recipe's own key or its namespace, a subscription
+ *   entry (`entry: "subscription"`) or a `versions` entry (`entry: "versions"`);
+ * - `holder`: a recipe that brings it in (`key`) and always pulls, because of `via`;
+ * - `repository`: its repository's entry under `repos`;
+ * - `default`: no setting applies.
+ */
+export type VersionSettingSource =
+    | { readonly level: "recipe" | "namespace"; readonly key: string; readonly entry: "subscription" | "versions" }
+    | { readonly level: "holder"; readonly key: string; readonly via: VersionSettingSource }
+    | { readonly level: "repository"; readonly key: string }
+    | { readonly level: "default" };
+
+/** A version setting in effect, and where it came from. */
+export interface EffectiveVersionSetting<T> {
+    readonly value: T;
+    readonly source: VersionSettingSource;
+}
+
+/** A key whose subscription entry and `versions` entry set one field differently; the subscription entry wins. */
+export interface VersionSettingDisagreement {
+    readonly key: string;
+    readonly field: VersionSettingField;
+    readonly subscription: unknown;
+    readonly versions: unknown;
+}
+
+/** What a question about one recipe may also need. */
+export interface VersionSettingOptions {
+    /** The lockfile whose holder lists say what brings each recipe in. Default: the project's lockfile. */
+    readonly lockfile?: Pick<Lockfile, "recipes">;
+    /** The recipe's repository, when the lockfile does not pin it. */
+    readonly repo?: string;
+}
+
+/**
+ * `recipes.versions`: the version settings in effect for any recipe key, and where each came from.
+ * The build, the resolver, `sous get` and the list commands all ask it, so they never disagree.
+ *
+ * ```ts
+ * const versions = ctx.services.get("recipes.versions");
+ *
+ * versions.shouldAlwaysPull("workflow/task-files");          // true when the namespace 'workflow' always pulls
+ * versions.alwaysPull("workflow/task-files").source;         // { level: "namespace", key: "workflow", entry: "subscription" }
+ * versions.range("workflow/task-files", { repo: "the-pantry" }).value; // "^1.2.0"
+ * ```
+ */
+export interface RecipesVersions {
+    /** The always-pull setting in effect, by the order of ADR 0049, decision 9. */
+    alwaysPull(key: string, options?: VersionSettingOptions): EffectiveVersionSetting<boolean>;
+    /** Whether a build may move the recipe to the newest version in range: `alwaysPull(key).value`. */
+    shouldAlwaysPull(key: string, options?: VersionSettingOptions): boolean;
+    /** The project's range in effect (`*` by default); the ranges of the recipes that bring it in apply on top. */
+    range(key: string, options?: VersionSettingOptions): EffectiveVersionSetting<string>;
+    /** Whether prerelease versions take part. */
+    prerelease(key: string): EffectiveVersionSetting<boolean>;
+    /** Every key whose subscription entry and `versions` entry disagree. */
+    disagreements(): VersionSettingDisagreement[];
+    /** Where a setting came from, as a noun phrase: `the subscription to the namespace 'workflow'`. */
+    describeSource(source: VersionSettingSource): string;
 }
 
 /** Resolving subscriptions to versions, and keeping only what is reachable. */
@@ -2249,6 +2333,8 @@ declare module "@sous-io/sous-plugin-api" {
         "recipes.published": RecipesPublished;
         /** Expanding recipe paths and inferring namespaces. */
         "recipes.finder": RecipesFinder;
+        /** The version settings in effect for a recipe, and where each came from. */
+        "recipes.versions": RecipesVersions;
     }
 
     interface SousIntents {

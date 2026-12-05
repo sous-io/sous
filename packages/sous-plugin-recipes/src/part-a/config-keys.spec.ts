@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { configKeys, isRepoUrl } from "./config-keys.js";
 
 /** The problems one key's schema finds in a value, each as `path: message`. */
-function problems(key: "repos" | "subscriptions" | "declinedRecommendations" | "store", value: unknown): string[] {
+function problems(key: "repos" | "subscriptions" | "versions" | "declinedRecommendations" | "store", value: unknown): string[] {
     const entity = configKeys().find((entry) => entry.id === key)!;
     const result = entity.schema["~standard"].validate(value) as { issues?: ReadonlyArray<{ path?: ReadonlyArray<PropertyKey | { key: PropertyKey }>; message: string }> };
 
@@ -144,5 +144,21 @@ describe("the repos, subscriptions and store config keys", () => {
     it("should accept declined recipes and namespaces, and refuse anything else", () => {
         expect(problems("declinedRecommendations", ["quality/lint-rules", "workflow"])).toEqual([]);
         expect(problems("declinedRecommendations", ["acme:quality/x@^1"]).join("\n")).toContain("0: must be a recipe ('workflow/task-files') or a namespace ('workflow')");
+    });
+
+    /**
+     * The `versions` key holds version settings by namespace or recipe key, and a repository entry
+     * may hold a range; a bad key, a bad range or an unknown field is named.
+     *
+     * versions: { workflow: { alwaysPull: true, range: "^1.2.0", prerelease: false } } // -> no problems
+     * versions: { "acme:workflow": {} }                                                // -> "acme:workflow: invalid key; ..."
+     */
+    it("should accept version settings, and name what is wrong with them", () => {
+        expect(problems("versions", { workflow: { alwaysPull: true, range: "^1.2.0", prerelease: false }, "workflow/task-files": { range: "*" } })).toEqual([]);
+        expect(problems("versions", { "acme:workflow": {} }).join("\n")).toContain("acme:workflow: invalid key; a 'versions' key must be a namespace");
+        expect(problems("versions", { workflow: { range: "not a range" } }).join("\n")).toContain("workflow.range: must be a semantic version range");
+        expect(problems("versions", { workflow: { enabled: false } })).not.toEqual([]);
+        expect(problems("repos", { r: { url: "https://x.example/r", range: "<2.0.0" } })).toEqual([]);
+        expect(problems("repos", { r: { url: "https://x.example/r", range: "two" } }).join("\n")).toContain("r.range: must be a semantic version range");
     });
 });
