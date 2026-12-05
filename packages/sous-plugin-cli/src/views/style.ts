@@ -1,4 +1,4 @@
-import type { Environment } from "@sous-io/sous-plugin-api";
+import { type Environment, indicatesEnabled } from "@sous-io/sous-plugin-api";
 
 /** Paints a piece of text, or returns it as it is when color is off. */
 export type Paint = (text: string) => string;
@@ -105,15 +105,25 @@ export function createStyle(enabled: boolean): Style {
     };
 }
 
+/** The `FORCE_COLOR` color levels other than `1`: each turns color on. */
+const COLOR_LEVELS = new Set(["2", "3"]);
+
 /**
- * Whether output to a stream is colored: `FORCE_COLOR` (anything but `0`) turns it on, `NO_COLOR`
- * off, and otherwise a terminal is colored and a pipe is not.
+ * Whether output to a stream is colored. `FORCE_COLOR` decides when set and not empty: a color
+ * level (`2`, `3`) turns it on, any other value is read with `indicatesEnabled` (`0`, `false`, `off`
+ * turn it off), and a value it does not recognize turns it on. Otherwise `NO_COLOR` (any value but
+ * empty) turns it off, and a terminal is colored and a pipe is not.
+ *
+ * ```ts
+ * colorEnabled(pipe, { FORCE_COLOR: "3" });    // -> true
+ * colorEnabled(tty, { FORCE_COLOR: "off" });   // -> false
+ * ```
  */
 export function colorEnabled(stream: { readonly isTTY?: boolean }, env: Environment): boolean {
-    const force = env.FORCE_COLOR;
+    const force = env.FORCE_COLOR?.trim();
 
     if (force !== undefined && force !== "") {
-        return force !== "0" && force !== "false";
+        return COLOR_LEVELS.has(force) || indicatesEnabled(force, true) === true;
     }
 
     if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") {

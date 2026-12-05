@@ -1,4 +1,4 @@
-import type { CliSection, JsonSchema } from "@sous-io/sous-plugin-api";
+import { BOOLEAN_SPELLINGS, indicatesEnabled, type CliSection, type JsonSchema } from "@sous-io/sous-plugin-api";
 import { toKebab } from "./words.js";
 
 /** How a flag's value is read from the command line. */
@@ -176,7 +176,7 @@ function choicesOf(property: JsonSchema): readonly unknown[] | undefined {
 
 /**
  * Turns one command-line value into the value of its kind. Returns an error message instead when it
- * cannot.
+ * cannot. A boolean is read with `indicatesEnabled`, so `--dry-run=yes` and `--dry-run=off` both work.
  */
 export function convertValue(raw: string, kind: ValueKind, flag: string): { value: unknown } | { error: string } {
     switch (kind) {
@@ -196,8 +196,15 @@ export function convertValue(raw: string, kind: ValueKind, flag: string): { valu
             } catch {
                 return { error: `${flag} takes JSON, and "${raw}" is not valid JSON.` };
             }
-        case "boolean":
-            return { value: raw === "" || raw === "true" };
+        case "boolean": {
+            const value = indicatesEnabled(raw);
+
+            if (typeof value !== "boolean") {
+                return { error: `${flag} takes true or false, written as one of ${BOOLEAN_SPELLINGS}; "${raw}" is not one of them.` };
+            }
+
+            return { value };
+        }
         default:
             return { value: raw };
     }

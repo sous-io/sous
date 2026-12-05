@@ -1,4 +1,4 @@
-import { type EngineHandle, type Environment, IntentOutput, IntentOutputs, isLogLevel, isSousErrorOfKind, LogLevel, SousError, TextBlock, type Reporter, type RunPlan, type SubmitOptions } from "@sous-io/sous-plugin-api";
+import { type EngineHandle, type Environment, indicatesEnabled, IntentOutput, IntentOutputs, isLogLevel, isSousErrorOfKind, LogLevel, SousError, TextBlock, type Reporter, type RunPlan, type SubmitOptions } from "@sous-io/sous-plugin-api";
 import type { Command, CommandTree } from "./command-tree.js";
 import { COMPLETE_COMMAND } from "./completion.js";
 import { describeError, errorForDisplay } from "./errors.js";
@@ -211,14 +211,19 @@ function reportError(reporter: Reporter, error: unknown, options: { debug?: bool
     io.setExitCode(parts.exitCode);
 }
 
-/** Values of `SOUS_DEBUG` that mean "not set"; anything else asks for stack traces. */
-const DEBUG_OFF = new Set(["", "0", "false", "no", "off"]);
-
-/** True when `SOUS_DEBUG` is set to something other than an "off" value. */
+/**
+ * True when `SOUS_DEBUG` asks for stack traces. Unset or empty is off; any other value is read with
+ * `indicatesEnabled`, and a value it does not recognize means on.
+ *
+ * ```ts
+ * debugRequested({ SOUS_DEBUG: "disabled" });  // -> false
+ * debugRequested({ SOUS_DEBUG: "verbose" });   // -> true
+ * ```
+ */
 export function debugRequested(env: Environment): boolean {
     const raw = env.SOUS_DEBUG;
 
-    return raw !== undefined && !DEBUG_OFF.has(raw.trim().toLowerCase());
+    return raw !== undefined && raw.trim() !== "" && indicatesEnabled(raw, true) === true;
 }
 
 /** True for the errors the command's own help helps with: input the command could not take. */
