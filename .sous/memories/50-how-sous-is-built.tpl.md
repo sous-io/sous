@@ -44,7 +44,7 @@ Rules for working here:
 ./bin/sous <command>      # runs sous from this checkout; rebuilds the bundle first when sources changed
 pnpm --filter @sous-io/sous-plugin-<name> exec vitest run <file>   # one file
 pnpm sous:build           # sous builds this repository's own agent files (this file included)
-node scripts/init-new-worktree.mjs   # sets a checkout up by hand: copies .sous/.env.local, installs, builds
+node scripts/init-new-worktree.mjs   # sets a checkout up by hand: copies .sous/.env.local, installs, runs sous update, builds
 node e2e/run.mjs --local    # end-to-end tests of this checkout (plain `pnpm e2e` tests the version on npm)
 ```
 
