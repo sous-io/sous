@@ -1,5 +1,6 @@
 import { BufferedReporter, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, Table, TextBlock, VariableSet, type Context } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import { lockShowOutputs, storeGcOutputs } from "../../part-b/intents/lock-intents.js";
 import type { LockDiff, LockShowResult, OutstandingRecommendation, PlannedQuestions, RecipeUpdatePlan, RepoAddResult, SearchMatch, StoreGcReport, SubscriptionAddResult, SubscriptionListing } from "../../types.js";
 import { describeSize, finish, lockDiffLines, plainFollowUps, questionPlanOutputs, underHeading, type RanFollowUp } from "../outputs.js";
@@ -244,7 +245,7 @@ describe("the subscription outputs", () => {
         const text = JSON.stringify(reporter.messages);
 
         expect(text).not.toContain("The variables it publishes are asked about afterwards");
-        expect(text).toContain("that require an answer and have none yet are asked about before anything is written");
+        expect(text).toContain("that have no answer yet are asked about before anything is written, unless the recipe lets their default answer them");
     });
 
     /** A build that failed ends the command with exit code 1 and an error saying what is recorded. */
@@ -408,6 +409,38 @@ describe("the shared pieces", () => {
 
         expect(outputs[0]?.summary).toBe("These recipes ask 1 question, and everything they ask is already answered.");
         expect((outputs[1]?.result as VariableSet).toObject()).toMatchObject({ answered: "no, so its default is used: prompts/skills" });
+    });
+
+    /**
+     * The plan follows the rule subscribing and updating ask by (gh-191): an optional question with
+     * a default takes it; a high priority question is asked, offering its default when it has one,
+     * and is counted as unanswered.
+     *
+     * taskDir (optional, default docs/tasks)              // -> "no, so its default is used: docs/tasks"
+     * teamName (default my-team, priority high)           // -> "no, so it is asked, offering its default: my-team"
+     * teamSize (optional, no default, priority high)      // -> "no, so it is asked, though an answer is optional"
+     */
+    it("should describe a question by its default and its priority", () => {
+        const question = (definition: Record<string, unknown>) => ({ recipe: "misc/stuff", definition, answered: false });
+        const outputs = questionPlanOutputs(
+            {
+                questions: [
+                    question({ name: "taskDir", required: false, default: "docs/tasks" }),
+                    question({ name: "teamName", required: true, default: "my-team", priority: VariablePriority.High }),
+                    question({ name: "teamSize", required: false, priority: VariablePriority.High }),
+                ],
+                unreadable: [],
+            } as unknown as PlannedQuestions,
+            { answerHints: false },
+        );
+        const answered = outputs.slice(1, 4).map((output) => (output.result as VariableSet).toObject().answered);
+
+        expect(outputs[0]?.summary).toBe("These recipes ask 3 questions, 2 of which nothing answers yet.");
+        expect(answered).toEqual([
+            "no, so its default is used: docs/tasks",
+            "no, so it is asked, offering its default: my-team",
+            "no, so it is asked, though an answer is optional",
+        ]);
     });
 
     /**

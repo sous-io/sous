@@ -2274,4 +2274,7 @@ The built-in repositories are now `sous` (which publishes `core` and cannot be s
   - **Why:** every run that uses a default (a subscription, an update, or any run without a terminal) now lists it under "Defaults used", with the command that changes it, instead of as left unanswered.
 - **Changed** "should skip variables answered up front" (same file): the expected report has `defaulted: []`.
   - **Why:** the report has a `defaulted` list.
+- **Changed** "should not promise questions before subscribing" in `sous-plugin-recipes/src/part-a/intents/outputs.spec.ts` : the line about variables, "that require an answer and have none yet are asked about before anything is written" -> "that have no answer yet are asked about before anything is written, unless the recipe lets their default answer them".
+  - **Why:** subscribing no longer asks a variable whose default answers it.
+- **New** in `sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`: "should describe a question by its default and its priority". In `sous/test/integration/subscription-update.test.ts`: "variables with a default at subscribe and update (gh-191)".
 - **New** in `sous-plugin-formats`: `priority` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-recipe-answers`: "askForMissing() while subscribing or updating" and the defaults in `askSummary()` (`ask.spec.ts`), the combined priority (`combine.spec.ts`), a definitions file's priority (`definitions.spec.ts`), and "asking for a subscription or an update (gh-191)" (`test/plugin.test.ts`).

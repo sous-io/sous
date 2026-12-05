@@ -60,7 +60,7 @@ import { answersInPlay, checkProvidedAnswers, holdAnswers } from "../provided-an
 import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, recommendationPlanLine, RECOMMENDATIONS_PLAN_TITLE } from "../recommendation-offers.js";
 import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
-import { lockDiffLines, type RanFollowUp } from "../outputs.js";
+import { lockDiffLines, type RanFollowUp, usesDefault } from "../outputs.js";
 import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
 import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
@@ -297,7 +297,7 @@ export function reportSubscriptionPlan(reporter: Reporter, key: string, ref: Nam
                 : `It is recorded with the version range '${range}', so an update moves it only to versions in that range.`,
             "The files it ships are compiled into this project's agent directories on the next build.",
             "Any scripts it ships can be run on this machine when an agent uses them. Sous does not run them itself, and cannot vouch for what they do.",
-            "Variables it publishes that require an answer and have none yet are asked about before anything is written, and the answers are written to this project's env files with the subscription.",
+            "Variables it publishes that have no answer yet are asked about before anything is written, unless the recipe lets their default answer them, and the answers are written to this project's env files with the subscription.",
             "Its dependencies are pinned in this project's lockfile at the versions resolved now. A dependency in a repository this project does not trust is asked about by name first.",
             ...moves.map(
                 (move) =>
@@ -835,8 +835,11 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
         reporter.list(plan.recommendations.map(recommendationPlanLine), { title: RECOMMENDATIONS_PLAN_TITLE }, LogLevel.Notice);
     }
 
-    if (plan.newVariables.length > 0 || plan.unreadable.length > 0) {
-        const questions = plan.newVariables.map((variable) => `${variable.recipe} asks ${variable.definition.name}: answer it with --answer ${variable.definition.name}=<value>`);
+    // A question something answers already, or whose default answers it, is not asked (gh-191).
+    const unanswered = plan.newVariables.filter((variable) => !variable.answered && variable.unanswerable === undefined && !usesDefault(variable));
+
+    if (unanswered.length > 0 || plan.unreadable.length > 0) {
+        const questions = unanswered.map((variable) => `${variable.recipe} asks ${variable.definition.name}: answer it with --answer ${variable.definition.name}=<value>`);
 
         if (plan.unreadable.length > 0) {
             questions.push(
