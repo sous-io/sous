@@ -19,11 +19,16 @@ description: >-
   owns and must never be hand-edited, how a sous configuration is written and
   debugged, the .tpl. template convention and LiquidJS syntax, what an agent
   skill is and how to create one, and how a recipe repository and a recipe work.
+  Its one memory tells every session that Sous built the agent's instructions
+  and how to change them.
 
 contents:
   - kind: skills
     include:
       - skills/**/*
+  - kind: memories
+    include:
+      - memories/**/*.md
 
 variables:
   - name: skillsRoot
