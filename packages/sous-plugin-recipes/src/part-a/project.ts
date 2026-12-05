@@ -1,6 +1,6 @@
 /**
- * Reading the project's repositories and subscriptions from the built config, and writing the
- * managed `conf.d/500` and `conf.d/510` files key by key.
+ * Reading the project's repositories, subscriptions and version settings from the built config, and writing the
+ * managed `conf.d/500`, `conf.d/510` and `conf.d/530` files key by key.
  *
  * Sous always reads the merged config: no code here
  * re-reads a managed file to learn what is subscribed. A managed file is read only to know whether
@@ -9,7 +9,7 @@
 
 import type { BuiltConfig, ConfigReader } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged, ManagedEditResult } from "@sous-io/sous-plugin-confd/types";
-import type { RepoEntry, SubscriptionEntry } from "../types.js";
+import type { RepoEntry, SubscriptionEntry, VersionsEntry } from "../types.js";
 import { withoutDisabled } from "./defaults.js";
 import { entryMap } from "./util.js";
 
@@ -18,6 +18,14 @@ export const REPOS_LAYER = "500-repos.jsonc";
 
 /** The managed file of subscriptions. */
 export const SUBSCRIPTIONS_LAYER = "510-subscriptions.jsonc";
+
+/** The managed file of version settings for namespaces and recipes the project does not subscribe to directly. */
+export const VERSIONS_LAYER = "530-versions.jsonc";
+
+const VERSIONS_HEADER = [
+    "Version settings (always pull, range, prerelease) for namespaces and recipes this project does not subscribe to directly, written by `sous set`.",
+    "Sous edits this file key by key; your own edits outside the keys it touches are kept.",
+];
 
 const REPOS_HEADER = [
     "The recipe repositories this project trusts, written by `sous repo add`.",
@@ -42,6 +50,58 @@ export function trustedRepos(config: ConfigReader): Record<string, RepoEntry> {
 /** Every subscription the config declares, switched-off ones included. */
 export function configuredSubscriptions(config: ConfigReader): Record<string, SubscriptionEntry> {
     return entryMap<SubscriptionEntry>(config.get("subscriptions"));
+}
+
+/** Every `versions` entry the config holds. */
+export function configuredVersions(config: ConfigReader): Record<string, VersionsEntry> {
+    return entryMap<VersionsEntry>(config.get("versions"));
+}
+
+/** The managed file each top-level key that holds version settings is written to. */
+export function managedLayerOf(topKey: "repos" | "subscriptions" | "versions"): { file: string; description: readonly string[] } {
+    switch (topKey) {
+        case "repos":
+            return { file: REPOS_LAYER, description: REPOS_HEADER };
+        case "subscriptions":
+            return { file: SUBSCRIPTIONS_LAYER, description: SUBSCRIPTIONS_HEADER };
+        case "versions":
+            return { file: VERSIONS_LAYER, description: VERSIONS_HEADER };
+    }
+}
+
+/**
+ * Sets one field of one entry in the managed file for its top-level key, keeping every other field
+ * of the entry, or deletes it (`value: undefined`). A deleted field that leaves a `versions` entry
+ * empty takes the entry with it, since nothing else would ever be written there.
+ *
+ * ```ts
+ * await setEntryField(managed, "versions", "workflow/task-files", "alwaysPull", false);
+ * // conf.d/530-versions.jsonc: { "versions": { "workflow/task-files": { "alwaysPull": false } } }
+ * ```
+ */
+export async function setEntryField(
+    managed: ConfdManaged,
+    topKey: "repos" | "subscriptions" | "versions",
+    key: string,
+    field: string,
+    value: unknown,
+    dryRun = false,
+): Promise<ManagedEditResult> {
+    const { file, description } = managedLayerOf(topKey);
+    const entry = value === undefined ? (await managedEntries<Record<string, unknown>>(managed, file, topKey))[key] : undefined;
+    const dropEntry = topKey === "versions" && entry !== undefined && Object.keys(entry).every((name) => name === field);
+
+    return managed.edit(
+        file,
+        (root) => {
+            if (value !== undefined) {
+                root.atPath([topKey, key, field]).set(value);
+            } else if (entry !== undefined && Object.hasOwn(entry, field)) {
+                root.atPath(dropEntry ? [topKey, key] : [topKey, key, field]).delete();
+            }
+        },
+        { description, dryRun },
+    );
 }
 
 /** The recommendations the project declined, from every file that lists them. */

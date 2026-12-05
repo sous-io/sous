@@ -17,7 +17,7 @@ import { plainSubscriptionKey, reachability } from "../lock/reachable.js";
 import { enabledSubscriptions, sortKeys } from "../support.js";
 import type { PartBRuntime } from "../runtime.js";
 import { projectRecipesOf } from "../project/project-recipes.js";
-import { NoVersionSatisfiesError, resolveWanted, UnknownRefError, wantedOf, type DependencyLists, type ResolverRepo, type WantedRequest } from "./resolve.js";
+import { NoVersionSatisfiesError, resolveWanted, UnknownRefError, wantedOf, type DependencyLists, type ProjectVersionSettings, type ResolverRepo, type WantedRequest } from "./resolve.js";
 
 /** `recipes.resolver`. */
 export class ResolverService implements RecipesResolver {
@@ -163,10 +163,12 @@ export class ResolverService implements RecipesResolver {
         }
 
         const outsideHolders = new Set(this.projectRecipes().map((recipe) => recipe.id));
+        const projectSettings = this.projectSettings();
         const run = (indexes: ReadonlyMap<string, IndexFile>, checkedNow?: ReadonlySet<string>): Promise<ResolveResult> =>
             resolveWanted(wanted, {
                 indexes,
                 repos,
+                ...(projectSettings === undefined ? {} : { projectSettings }),
                 ...(outsideHolders.size === 0 ? {} : { outsideHolders }),
                 loadManifest: (recipe) => this.loadManifest(recipe),
                 parseDependency: (written) => this.parseDependency(written),
@@ -197,6 +199,25 @@ export class ResolverService implements RecipesResolver {
 
             return run(fresh.found, fresh.checked);
         }
+    }
+
+    /**
+     * The project's own range and prerelease settings for a recipe, from `recipes.versions`, or
+     * `undefined` when that service is not there (a stand-in engine).
+     */
+    private projectSettings(): ((key: string, repo: string) => ProjectVersionSettings) | undefined {
+        if (!this.ctx.services.has("recipes.versions")) {
+            return undefined;
+        }
+
+        const versions = this.ctx.services.get("recipes.versions");
+        const noHolders = { recipes: {} };
+
+        return (key, repo) => {
+            const range = versions.range(key, { lockfile: noHolders, repo });
+
+            return { range: range.value, rangeFrom: versions.describeSource(range.source), prerelease: versions.prerelease(key).value };
+        };
     }
 
     /**

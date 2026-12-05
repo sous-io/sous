@@ -79,6 +79,23 @@ export interface ResolveContext {
      * project's own recipes, by key. A recipe one of them requests is kept.
      */
     readonly outsideHolders?: ReadonlySet<string>;
+    /**
+     * The project's own version settings for a recipe from a repository (`recipes.versions`): the
+     * range in effect, the most specific of the recipe, its namespace and its repository, with the
+     * phrase naming where it came from, and whether prereleases take part. The range replaces the
+     * range of every request the project itself makes for the recipe, and limits the versions every
+     * other holder's range chooses from (ADR 0049, decision 12).
+     */
+    readonly projectSettings?: (key: string, repo: string) => ProjectVersionSettings | undefined;
+}
+
+/** The project's own version settings for one recipe. */
+export interface ProjectVersionSettings {
+    /** `*` for any version. */
+    readonly range: string;
+    /** Where the range came from, as a noun phrase: `the 'versions' entry for 'workflow/task-files'`. */
+    readonly rangeFrom: string;
+    readonly prerelease: boolean;
 }
 
 /** A recipe being resolved, before it is frozen into a {@link ResolvedRecipe}. */
@@ -604,7 +621,8 @@ function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<st
     }
 
     const repo = candidates[0];
-    const entry = publishedOrRetired(context.indexes.get(repo) as IndexFile, key)!.entry;
+    const project = context.projectSettings?.(key, repo);
+    const published = publishedOrRetired(context.indexes.get(repo) as IndexFile, key)!.entry;
     const previous = resolved.get(key);
 
     if (previous !== undefined && previous.repo !== repo) {
@@ -614,7 +632,8 @@ function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<st
     }
 
     const ranges = [...(previous?.ranges ?? [])];
-    const range = item.range ?? "*";
+    // The project's most specific range setting decides what the project itself asks for.
+    const range = item.requestedBy === PROJECT_HOLDER && project !== undefined && project.range !== "*" ? project.range : (item.range ?? "*");
     const known = ranges.findIndex((one) => one.range === range && one.requestedBy === item.requestedBy);
 
     if (known === -1) {
@@ -623,7 +642,8 @@ function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<st
         ranges[known] = { ...ranges[known]!, kind: "subscribes" };
     }
 
-    const prerelease = (previous?.prerelease ?? false) || (item.prerelease ?? context.prerelease ?? false);
+    const prerelease = (previous?.prerelease ?? false) || (item.prerelease ?? context.prerelease ?? false) || project?.prerelease === true;
+    const entry = limitedTo(key, published, project, prerelease);
     const settled = settleVersions(key, entry, ranges, prerelease, context.keep?.[key], context.keepPins?.[key]);
     const version = settled.version;
     const versionEntry = entry.versions[version];
@@ -669,6 +689,35 @@ function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<st
         prerelease,
         ...(pins.length === 0 ? {} : { pins }),
     } as Draft;
+}
+
+/**
+ * A recipe's published versions, narrowed to the project's range setting for it, so every holder's
+ * range chooses among those only. With no project range, or `*`, the entry is returned as it is.
+ *
+ * ```ts
+ * // versions 1.0.0, 1.5.0, 2.0.0; the namespace 'workflow' is set to "<2.0.0"
+ * Object.keys(limitedTo(key, entry, { range: "<2.0.0", ... }, false).versions); // ["1.0.0", "1.5.0"]
+ * ```
+ */
+function limitedTo(key: string, entry: IndexFile["recipes"][string], project: ProjectVersionSettings | undefined, prerelease: boolean): IndexFile["recipes"][string] {
+    if (project === undefined || project.range === "*") {
+        return entry;
+    }
+
+    const versions = Object.fromEntries(Object.entries(entry.versions).filter(([version]) => semver.satisfies(version, project.range, { includePrerelease: prerelease })));
+
+    if (Object.keys(versions).length === 0) {
+        const available = Object.keys(entry.versions)
+            .sort((left, right) => semver.rcompare(left, right, { loose: true }))
+            .join(", ");
+
+        throw new NoVersionSatisfiesError(key, [{ range: project.range, requestedBy: PROJECT_HOLDER }], `No published version of '${key}' satisfies the range ${project.range}, which ${project.rangeFrom} sets.`, {
+            details: [`Versions this repository publishes: ${available || "none"}.`, "Change the range with 'sous set range', or clear it with 'sous unset range'."],
+        });
+    }
+
+    return { ...entry, versions };
 }
 
 /**

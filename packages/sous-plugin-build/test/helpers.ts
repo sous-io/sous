@@ -47,6 +47,7 @@ import type {
     StillBuiltRecipe,
     VersionChangeRequest,
 } from "@sous-io/sous-plugin-recipes/types";
+import { RecipesVersionsService, versionSettingsInputOf } from "@sous-io/sous-plugin-recipes";
 import { createBuildPlugin, type BuildPluginOptions } from "../src/index.js";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -276,7 +277,7 @@ export function standIns(world: World): PluginDefinition[] {
     });
 
     const recipes = plugin("@sous-io/sous-plugin-recipes", (sous) => {
-        for (const id of ["repos", "subscriptions", "store"]) {
+        for (const id of ["repos", "subscriptions", "versions", "store"]) {
             sous.entities.add("config-key", { id, schema: anything });
         }
 
@@ -356,6 +357,8 @@ export function standIns(world: World): PluginDefinition[] {
                 return { keep: Object.fromEntries(Object.entries(lockfile.recipes).filter(([key]) => !skipped.has(key)).map(([key, entry]) => [key, entry.version])), keepPins: {} };
             },
         }));
+        // The real service, over the stand-in config and lockfile.
+        sous.services.add("recipes.versions", (config) => new RecipesVersionsService(() => versionSettingsInputOf(config), () => world.lockfile), { lifetime: "config" });
         sous.services.add("recipes.resolver", () => ({
             resolve: async () => resolve(),
             resolveSubscriptions: resolve,

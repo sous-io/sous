@@ -93,6 +93,7 @@
   - [0046: A variable with a default is not asked at subscribe or update, unless its priority is high](adrs/0046-variable-priority.md)
   - [0047: One generated script sets up every new checkout, and Husky is dropped](adrs/0047-worktree-setup.md)
   - [0048: An empty answer is valid only when its variable sets `allowEmpty: true`](adrs/0048-allow-empty.md)
+  - [0049: Version settings: always-pull carries down, the most specific setting decides, and `sous set` changes them](adrs/0049-version-settings.md)
+  - [0050: Browsing refreshes a stale index, and every dry run reads upstream and writes nothing](adrs/0050-dry-runs-read-upstream.md)
   - [0051: One function reads every yes-or-no value from text](adrs/0051-indicates-enabled.md)
   - [0052: Every report of an update says what it changes, and a release records each version's contents](adrs/0052-update-change-summaries.md)
-  - [0050: Browsing refreshes a stale index, and every dry run reads upstream and writes nothing](adrs/0050-dry-runs-read-upstream.md)

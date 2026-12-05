@@ -67,6 +67,7 @@
     "@sous-io/sous-plugin-host": "workspace:*",
     "@sous-io/sous-plugin-init": "workspace:*",
     "@sous-io/sous-plugin-inspect": "workspace:*",
+    "@sous-io/sous-plugin-settings": "workspace:*",
     "@sous-io/sous-plugin-liquid": "workspace:*",
     "@sous-io/sous-plugin-local": "workspace:*",
     "@sous-io/sous-plugin-mcp": "workspace:*",

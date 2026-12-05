@@ -47,4 +47,5 @@ export { PublishedData } from "./part-b/published/published-data.js";
 export { TagsIndexBuilder } from "./part-b/index-cache/from-tags.js";
 export type { TagsBuildResult, TagsBuildTarget, TagsIndexBuilderOptions } from "./part-b/index-cache/from-tags.js";
 export { RecipeFinder } from "./part-b/project/finder.js";
+export { RecipesVersionsService, versionSettingsInputOf } from "./part-a/version-settings.js";
 export { publishedToolsFrom, type PublishedTools } from "./part-b/published/tools.js";

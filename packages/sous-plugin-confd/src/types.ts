@@ -31,7 +31,7 @@ export interface ConfdFiles {
 }
 
 /** The managed files sous writes; plugins may manage files of their own in the 5xx range. */
-export type ManagedLayerName = "500-repos.jsonc" | "510-subscriptions.jsonc" | "520-var-mappings.jsonc" | (string & {});
+export type ManagedLayerName = "500-repos.jsonc" | "510-subscriptions.jsonc" | "520-var-mappings.jsonc" | "530-versions.jsonc" | (string & {});
 
 /** Options for one surgical edit. */
 export interface ManagedEditOptions {

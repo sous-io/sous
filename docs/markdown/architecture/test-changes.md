@@ -2330,6 +2330,23 @@ block in each hook (ADR 0047).
   prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
   after-install script and `core.hooksPath` is `.githooks`).
 
+### Version settings, and always-pull carries down (sous-plugin-recipes, sous-plugin-build, sous-plugin-settings, sous; #330, #136, #107)
+
+- **Changed** `sous-plugin-build/test/helpers.ts`: the stand-in recipes plugin adds the `versions` config key and
+  registers the real `recipes.versions` service over the stand-in config and lockfile.
+  - **Why:** the build now asks `recipes.versions` whether a recipe always pulls, instead of reading the
+    repository and subscription entries itself, so without the service nothing would move.
+- **Changed** `sous-plugin-recipes/src/part-a/config-keys.spec.ts`: the `problems` helper accepts the `versions`
+  key. **New** "should accept version settings, and name what is wrong with them".
+- **New** `sous-plugin-recipes/src/part-a/version-settings.spec.ts` (the order in which each setting decides,
+  carry-down, a `false` stopping it, disagreements), resolver tests for the project's range and prerelease
+  settings in `src/part-b/resolver/resolve.spec.ts`, `src/part-a/settings/*.spec.ts`, two build tests in
+  `sous-plugin-build/test/prepare.test.ts` (carry-down with the reason, a disagreement warning and a relock),
+  `whyMoved()` in `sous-plugin-build/src/report.spec.ts`, `sous-plugin-settings/src/settings.spec.ts`, and
+  `sous/test/integration/version-settings.test.ts` (set, get and unset end to end).
+  The settings read a boolean with the shared `indicatesEnabled` from `sous-plugin-api` (ADR 0051), whose own tests
+  cover it, so `sous-plugin-recipes` has no `indicates-enabled.spec.ts` of its own.
+
 ### One function reads every yes-or-no value from text (sous-plugin-api and its callers; #331)
 
 `indicatesEnabled` in `sous-plugin-api` replaces `canonicalBoolean` and every word list of its own (ADR 0051).

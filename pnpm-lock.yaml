@@ -132,6 +132,9 @@ importers:
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs
+      '@sous-io/sous-plugin-settings':
+        specifier: workspace:*
+        version: link:../sous-plugin-settings
       '@sous-io/sous-plugin-skills':
         specifier: workspace:*
         version: link:../sous-plugin-skills
@@ -983,6 +986,9 @@ importers:
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs
+      '@sous-io/sous-plugin-settings':
+        specifier: workspace:*
+        version: link:../sous-plugin-settings
       '@sous-io/sous-plugin-variables':
         specifier: workspace:*
         version: link:../sous-plugin-variables
@@ -1024,6 +1030,16 @@ importers:
       '@types/semver':
         specifier: ^7.8.0
         version: 7.8.0
+
+  packages/sous-plugin-settings:
+    dependencies:
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+    devDependencies:
+      '@sous-io/sous-lib-core':
+        specifier: workspace:*
+        version: link:../sous-lib-core
 
   packages/sous-plugin-skills:
     dependencies:

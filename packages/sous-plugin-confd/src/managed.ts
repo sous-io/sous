@@ -3,7 +3,8 @@
  *
  * The managed files sit in the 5xx range of `conf.d`, which sous writes rather than a person:
  * `500-repos.jsonc` (the repositories a project trusts), `510-subscriptions.jsonc` (what it
- * subscribes to), `520-var-mappings.jsonc` (variable mappings), and any a plugin manages. They are
+ * subscribes to), `520-var-mappings.jsonc` (variable mappings), `530-versions.jsonc` (version
+ * settings for namespaces and recipes it does not subscribe to directly), and any a plugin manages. They are
  * `.jsonc`, so each opens with a real comment saying what it holds. Sous edits them key by key
  * through the documents package: a comment beside an entry, the order of the keys and the
  * formatting all survive.

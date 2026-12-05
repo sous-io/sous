@@ -14,6 +14,12 @@ It adds these commands:
 | `sous namespace list|show` | browse a repository's namespaces |
 | `sous lock show|rebuild` | see or rebuild the lockfile |
 
+It also offers `always-pull`, `range` (also `max-version` and `version`), `prerelease` and `enabled` to
+`sous set`, `sous get` and `sous unset` (sous-plugin-settings), as `setting` entities
+(`src/part-a/settings/`). The `recipes.versions` service works out each recipe's settings in effect and where
+each came from (`src/part-a/version-settings.ts`); see `docs/markdown/repositories-consuming.md`, "Version
+settings".
+
 ## Using it from another plugin
 
 ```ts
@@ -25,6 +31,11 @@ const published = ctx.services.get("recipes.published");
 // is the sous config's `name`, for a recipe whose namespace is worked out from it.
 const atTag = await published.readSnapshot(await published.treeAt(repoDir, "review/checklist@1.2.0"), { configName: "harbor-web" });
 await ctx.run("subscription.add", { ref: "workflow/task-files" });
+
+// The version settings in effect for a recipe, and where each came from.
+const versions = ctx.services.get("recipes.versions");
+const pulls = versions.shouldAlwaysPull("workflow/task-files");
+const from = versions.describeSource(versions.range("workflow/task-files").source); // "the subscription to the namespace 'workflow'"
 
 // Expand recipe paths and work out each recipe's namespace, as for the project's own recipes.
 const finder = ctx.services.get("recipes.finder");

@@ -131,6 +131,56 @@ describe("resolveWanted: versions", () => {
     });
 });
 
+describe("resolveWanted: the project's version settings", () => {
+    const settings = (ranges: Record<string, string>, prerelease: string[] = []): ResolveContext["projectSettings"] =>
+        (key) => ({ range: ranges[key] ?? "*", rangeFrom: `the 'versions' entry for '${key}'`, prerelease: prerelease.includes(key) });
+
+    /**
+     * resolveWanted should let the project's range setting replace the range of the project's own
+     * request, so the most specific setting wins over a namespace subscription's range.
+     *
+     * // the namespace 'w' is subscribed at ^2; the project's setting for w/a says ^1
+     * resolveWanted([project("w", undefined, { range: "^2" })], ...).resolved; // w/a at 1.4.0
+     */
+    it("should give the project's own request the project's range", async () => {
+        const acme = index("acme", { "w/a": { "1.0.0": {}, "1.4.0": {}, "2.0.0": {} } });
+        const result = await resolveWanted([project("w", undefined, { range: "^2" })], context({ acme }, {}, { projectSettings: settings({ "w/a": "^1" }) }));
+
+        expect(result.resolved[0]).toMatchObject({ key: "w/a", version: "1.4.0", ranges: [{ range: "^1", requestedBy: "project", kind: "subscribes" }] });
+    });
+
+    /**
+     * resolveWanted should limit a recipe held only by another recipe to the project's range, with
+     * that holder's own range applying on top.
+     *
+     * // w/b depends on w/a@>=1.0.0; the project's setting for w/a is <2.0.0
+     * resolveWanted([project("w", "b")], ...).resolved; // w/a at 1.4.0, not 2.0.0
+     */
+    it("should limit a dependency to the project's range, under its holder's range", async () => {
+        const acme = index("acme", { "w/a": { "1.0.0": {}, "1.4.0": {}, "2.0.0": {} }, "w/b": { "1.0.0": {} } });
+        const manifests = { "w/b@1.0.0": { depends: ["w/a@>=1.0.0"], subscribes: [] } };
+        const result = await resolveWanted([project("w", "b")], context({ acme }, manifests, { projectSettings: settings({ "w/a": "<2.0.0" }) }));
+
+        expect(result.resolved.find((recipe) => recipe.key === "w/a")?.version).toBe("1.4.0");
+    });
+
+    /**
+     * resolveWanted should name the project's range, and where it came from, when no published
+     * version satisfies it, and should let a prerelease setting bring prereleases in.
+     *
+     * // the project's setting for w/a is ^3; acme publishes 1.0.0 only
+     * // -> "No published version of 'w/a' satisfies the range ^3, which the 'versions' entry for 'w/a' sets."
+     */
+    it("should name the project's range when nothing satisfies it, and honor its prerelease setting", async () => {
+        const acme = index("acme", { "w/a": { "1.0.0": {}, "1.1.0-beta.1": { prerelease: true } } });
+
+        await expect(resolveWanted([project("w", "a")], context({ acme }, {}, { projectSettings: settings({ "w/a": "^3" }) }))).rejects.toThrow(
+            "No published version of 'w/a' satisfies the range ^3, which the 'versions' entry for 'w/a' sets.",
+        );
+        expect((await resolveWanted([project("w", "a")], context({ acme }, {}, { projectSettings: settings({}, ["w/a"]) }))).resolved[0]?.version).toBe("1.1.0-beta.1");
+    });
+});
+
 describe("resolveWanted: finding recipes", () => {
     it("should refuse a ref published by more than one repository, naming the qualified forms", async () => {
         const indexes = { acme: index("acme", { "w/a": { "1.0.0": {} } }), other: index("other", { "w/a": { "1.0.0": {} } }) };

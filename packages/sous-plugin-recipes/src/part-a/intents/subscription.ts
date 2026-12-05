@@ -67,6 +67,7 @@ import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, re
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
 import { publishedOrRetired } from "../../part-b/support.js";
 import { subscriptionListOutputs } from "./catalog-outputs.js";
+import { settingInEffect } from "../settings/version-setting-entities.js";
 import {
     acceptFirst,
     acceptRecommendations,
@@ -798,6 +799,14 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
             latest.push({ key: pin.key, ...(best === undefined ? {} : { version: best }) });
         }
 
+        // The settings in effect, from the most specific level that sets each.
+        const target = { kind: key.includes("/") ? ("recipe" as const) : ("namespace" as const), key, ...(pinned[0] === undefined ? {} : { repo: lock.recipes[pinned[0].key]!.repo }) };
+        const inEffect = (field: "alwaysPull" | "range") => {
+            const shown = settingInEffect(ctx, target, field);
+
+            return { value: shown.value, from: shown.from };
+        };
+
         listings.push({
             key,
             range: entry.range,
@@ -806,6 +815,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
             pinned,
             latest,
             ...(input.latest === true ? { newer } : {}),
+            ...(ctx.services.has("recipes.versions") ? { alwaysPullInEffect: inEffect("alwaysPull"), rangeInEffect: inEffect("range") } : {}),
         });
     }
 
