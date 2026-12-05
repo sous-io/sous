@@ -62,7 +62,10 @@ The fields in that example:
   `.yml`, and every key outside `_aliases`, `_vars`, `compilation`, `plugins`, `recipes`,
   `runtimeContext`, `store` and `varMappings` is dropped with a warning. Its `_vars` MUST NOT set
   `projectRoot`, which sous sets itself (to the directory holding `.sous/`); setting it is an error. A recipe that only bundles others
-  may leave `contents` out.
+  may leave `contents` out. A release records each item the groups match (a skill by its folder, a memory
+  or prompt by its path without extensions), so a subscriber's `sous update` and build list which skills,
+  memories and other files a new version adds, updates and removes; renaming a skill's folder reads there
+  as one removed and one added.
 - `plugin` and `requires` are described in "Shipping Sous Plugins" below.
 - `edits` declares editor edits the recipe makes to a subscriber's files (for example adding to
   `permissions.deny` in `.claude/settings.json`); see `docs/markdown/editing-files.md`.

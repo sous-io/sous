@@ -375,6 +375,10 @@ $ sous update workflow/qa-variables
 
     • Adding workflow/qa-helper version 1.0.0
     • Updating workflow/qa-variables from version 0.1.0 to version 0.2.0
+          Added:         the skill qa-report
+          Updated:       the skill qa-checklist
+          Variables:     asks one new question, qaReportDir
+          Dependencies:  now subscribes to workflow/qa-helper
 
   Update the lockfile? (y/N)
 ```
@@ -394,6 +398,16 @@ What it will and will not do:
   incompatible versions is instead pinned once per holder.
 - Dependencies move with the closure: a dependency a newer version adds is pinned, and one it
   dropped leaves the lockfile unless something else still holds it.
+- Under every pin it moves, the plan says what the update changes, from the repository's index and
+  with nothing fetched: the skills, memories, prompts and config files it adds, updates and removes;
+  the questions it adds, drops and changes; the dependencies and recommendations it adds, drops and
+  changes; and, first, that the repository retired the recipe, with what it offers instead (see
+  [Retired recipes](#retired-recipes)). It is a summary, never a diff, and never shows a file's
+  contents. A version released before sous 1.6.0 does not record what it installs, so for an update
+  to or from one the plan says `Contents: the contents summary is not available for version ...`,
+  and still lists the question and dependency changes. The same summary appears under a pin a build
+  moves and under each newer version a build reports (see [Control freshness and the
+  store](#control-freshness-and-the-store)).
 - Only the lockfile changes. Your subscriptions stay exactly as they are written.
 - It prints the plan and asks once; `--yes` accepts it, and a run with no terminal and no `--yes`
   fails naming the flag. With nothing to update it says so and asks nothing.
@@ -585,17 +599,31 @@ released moments ago is found straight away. Always-pull changes what
 happens after that check, not how often it happens: a repository or subscription marked
 `alwaysPull` takes a newer in-range version rather than the locked one; set it with
 `--always-pull`, or on either entry in the config. Without it, `sous update` is how a
-pin moves; see [Moving to newer versions](#moving-to-newer-versions).
+pin moves; see [Moving to newer versions](#moving-to-newer-versions). The build lists each pin it
+moves under "Locking subscribed recipes", with what the move changes under it, the same summary the
+update plan shows:
+
+```term
+$ sous build
+  Locking subscribed recipes
+    • workflow/task-files moved from version 1.2.0 to version 1.3.0.
+          Added:      the skill resume-task
+          Updated:    the skills start-task and update-task-file
+          Removed:    the memory task-file-rules
+          Variables:  asks one new question, taskFileTemplate
+```
 
 Every other repository the lockfile pins from is checked on the same window, only to tell you what
 is newer. A build lists each recipe with a newer version inside the range declared for it, beside
-the version it pins, and moves nothing:
+the version it pins and with what moving to it would change, and moves nothing:
 
 ```term
 $ sous build
 ▶ Newer versions published:
 
     workflow/qa-variables: 0.2.0 this project pins 0.1.0
+        Contents:   the contents summary is not available for version 0.1.0, because it was released before sous recorded what each version installs
+        Variables:  asks one new question, qaReportDir
 
   This version is within the range declared for the recipe. No pin was changed, so this build
   uses the pinned version.

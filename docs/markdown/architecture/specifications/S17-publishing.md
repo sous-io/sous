@@ -122,6 +122,19 @@ Rules for every form:
 5. Under `--ci` (a merge's pipeline) it raises no version and asks nothing; for embedded and file forms it
    commits the published data only when it changed.
 6. A project with its own release pipeline adds one step to it: `sous repo release --ci --push`.
+7. Each new version's entry records `contents`: one item per skill, memory, prompt, config file or kind a
+   plugin adds that its `contents` groups match (every branch of an expression), each with its kind, its
+   name and a hash over its files (each file's path inside the item and its git object id). A published
+   version's entry is frozen, so a version published before `contents` existed never gains it. Consumers
+   compare two versions' items to say what an update adds, updates and removes before fetching anything;
+   a version without `contents` is reported as "the contents summary is not available". The first release
+   that records `contents` in a repository warns that only sous 1.6.0 or later reads it.
+
+   > "#108 is in this session, in full: summaries of variables and dependencies from the index now, and a
+   > release records each version's contents (skills, memories, other files) so content changes show for
+   > versions released after that; older versions say the contents summary is not available."
+   >
+   >   -- **Luke Chavers** in an agent session (2026-12-05)
 
 ## Tags
 
@@ -155,7 +168,9 @@ For tags only, the client builds the same published data a release would write, 
 - the manifests of tags not seen before arrive in one blobless fetch (commits and trees, then only the
   manifest files);
 - a version's hash is its tag's `Sous-Hash` line; a tag made by hand without one has its recipe folder
-  downloaded and hashed once, and the hash is cached.
+  downloaded and hashed once, and the hash is cached;
+- a version's `contents` is worked out from the listing of its tag's tree (object ids, no file contents),
+  for every version, old ones included, and cached with the tag's entry.
 
 Budget (L5): 50 recipes and 500 tags load in under 10 seconds cold and under 2 seconds from the cache. If a
 test shows the budget cannot be met, the client reads only the versions it needs instead of every one.
@@ -171,6 +186,12 @@ Both built-in repositories (S2) publish this way:
   with the workflow's own token (S3, "The core recipe").
 
 ## Changes
+
+### 2026-12-05: Each version records its contents
+
+Rule 7 of "What a Release Writes" and the last item of the tags-only reading are new, from Luke's ruling
+quoted under rule 7. The item names, the hash over git object ids, and the warning given once per repository
+are agent decisions the ruling left open.
 
 ### 2026-12-03: Written
 

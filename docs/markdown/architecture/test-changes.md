@@ -2329,3 +2329,19 @@ block in each hook (ADR 0047).
 - **Changed** the e2e scenarios `e2e/scenarios/01-basics.mjs` ("init --hooks sets up .githooks, the script and the
   prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
   after-install script and `core.hooksPath` is `.githooks`).
+
+### Every report of an update says what it changes (sous-plugin-formats, sous-plugin-api, sous-plugin-cli, sous-plugin-recipes, sous-plugin-authoring, sous-plugin-build; gh-108, ADR 0052)
+
+- **Moved** "compareVariables()" ("should flag removals and tightening, and nothing else") and "isTightened()" (both tests) from `sous-plugin-authoring/src/submit/changelog.spec.ts` to `sous-plugin-recipes/src/part-b/published/changes.spec.ts`.
+  - **Before:** `compareVariables(recipe, before, after)` lived in the submit changelog and returned each change with its recipe.
+  - **Now:** `compareVariables(before, after)` belongs to `recipes.published` and returns the changes without a recipe; the moved test also checks an added variable. The changelog spec gains "should list each variable change under its recipe" in their place, and every `buildChangelog` call there passes the comparer.
+  - **Why:** the update summary compares variables too, and one comparison serves both (L1, L2).
+- **Changed** "should publish a tagged version, with its hash, tag and release date" (`sous-plugin-authoring/src/release/index-builder.spec.ts`).
+  - **Before:** the first build of an index reported no problems.
+  - **Now:** it reports one warning, that only sous 1.6.0 or later reads the `contents` the published data now records.
+  - **Why:** the first release that records contents in a repository says which sous reads them (ADR 0052).
+- **Changed** "should equal the index a release writes for the same repository" (`sous-plugin-authoring/test/tags-index.test.ts`): `core/base` gains a `contents` group, and the test checks that the index built from tags records its contents, with a new hash for a changed item.
+  - **Why:** both forms record `contents`, and must agree.
+- **Changed** `sous-plugin-build/test/helpers.ts` (a stand-in `recipes.changes` and `world.changeSummaries`) and `sous-plugin-recipes/src/part-a/intents/intents.spec.ts` (the real `recipes.changes` over the test's services).
+  - **Why:** `build.prepare` and `recipe.plan-update` ask `recipes.changes` what each update changes.
+- **New**: "should record each version's contents, and warn once which sous reads them" (`index-builder.spec.ts`); `contents.spec.ts` and `changes.spec.ts` in `sous-plugin-recipes/src/part-b/published/`; "should summarize what each moved pin changes under its line" (`intents.spec.ts`); "should carry what each newer version and each moved pin changes" (`sous-plugin-build/test/prepare.test.ts`); "should show what each moved pin and each newer version changes" (`sous-plugin-build/src/report.spec.ts`); "should read a version's contents, ..." (`sous-plugin-formats/src/formats/index-file.spec.ts`); "should carry the facts under list items and entries" (`sous-plugin-api/src/outputs.spec.ts`); "should line up an entry's facts as their own block under it" (`sous-plugin-cli/src/terminal/layout.spec.ts`) and "should draw each list item's facts under it" (`sous-plugin-cli/src/terminal-reporter.spec.ts`).

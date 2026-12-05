@@ -476,6 +476,7 @@ subscribes. The data may also be built from the release tags; see
 | `variables` | per version | The version's variable definitions, exactly as its manifest publishes them (see [Variable definitions](#variable-definitions)), with `required`, `secret` and `scope` filled in; `[]` when it asks nothing |
 | `depends`, `subscribes` | per version | The version's manifest lists, exactly as written; `[]` when empty |
 | `recommends` | per version | The version's recommendations, settled at release, in the manifest's order; `[]` when it has none, and absent on a version released before sous recorded recommendations. Each carries `key` (`namespace/recipe`, or `namespace` for a whole namespace), `range` (worked out as a dependency's is; absent for a namespace), `repo` (the identity of another repository; absent for this one), `declared` (the entry's ref exactly as written) and `reason` when the entry has one. Recommendations are not dependencies and never appear under `dependencies` |
+| `contents` | per version | What the version installs, one entry per item, ordered by kind then name; `[]` when it installs nothing, and absent on a version released before sous 1.6.0. Each carries `kind` (the content group's: `skills`, `memories`, `prompts`, `config`, or a plugin's), `name` and `hash`; see [What each version installs](#what-each-version-installs) |
 | `retired` | top level | Recipes the repository published and no longer lists, keyed `namespace/recipe`; absent when there are none. Each entry carries `path`, `description` and `versions` as a recipe under `recipes` does, plus `replacements`; see below |
 | `replacements` | per retired recipe | The recipes offered in its place, in order. Each carries `key` (`namespace/recipe`), `repo` (the identity of another repository; absent for this one) and `declared` (the entry exactly as `sous.repo.yaml` wrote it) |
 
@@ -542,6 +543,36 @@ reaching the network. That copy is folded into the `sous` repository's published
 any other, marked `seeded: true`; if the repository already publishes it, the published copy wins. Sous
 never writes `seeded` onto a fetched index, and when it writes the placeholder into the index cache it
 stamps a fixed `$comment`, so a later run can tell its own placeholder from a real index and replace it.
+
+### What each version installs
+
+From sous 1.6.0, every version a release records also carries `contents`: one entry per item the version
+installs into a subscriber, so an update can say which skills, memories and other files it adds, changes and
+removes before anything is fetched (see [Moving to newer versions](repositories-consuming.md#moving-to-newer-versions)).
+
+```json
+"contents": [
+  { "kind": "memories", "name": "task-file-rules", "hash": "sha256-1f0c..." },
+  { "kind": "skills", "name": "resume-task", "hash": "sha256-9a41..." }
+]
+```
+
+- **Which files count**: the files the manifest's `contents` groups match, every branch of an expression
+  included, since a release cannot evaluate one; inline content counts as the file it stands for.
+- **`name`**: for a skill, the first folder under the folder its pattern starts at (`skills/resume-task/...`
+  under `skills/**/*` gives `resume-task`), or a lone file's name without its extensions; for a memory or a
+  prompt, its path under that folder without its extensions (`rules/task-files.tpl.md` gives
+  `rules/task-files`); for any other kind, its path with `.tpl.` removed.
+- **`hash`**: a hash over the item's files, each one's path inside the item and its git object id (the id
+  `git ls-tree` lists). Two versions' items with equal hashes have the same files; a changed hash is an
+  updated item. The hash never carries file contents.
+
+A version's `contents` is frozen with the rest of its entry. A version recorded before sous 1.6.0 has none,
+and a release never adds them to it; an update to or from it says the contents summary is not available. A
+repository that publishes through its tags alone (`index: tags`) has no stored index: a project building its
+index from the tags works out each version's `contents` the same way, from the listing of the tag's tree,
+for every version, old ones included. The first release that records `contents` in a repository's published
+data warns that only sous 1.6.0 or later reads it; an older sous ignores the field.
 
 ## How a project reads a repository
 
