@@ -139,6 +139,28 @@ describe("the worktree script, run by git's hooks", () => {
     });
 });
 
+describe("the worktree script, run after a rebase", () => {
+    /** A rebase that brings in a change to `.sous/` should build once; an amend should not build. */
+    it("should build after a rebase that changes the build's inputs, and not after an amend", () => {
+        const worktree = path.join(tmp, "feature");
+
+        git(main, "worktree", "add", "-q", worktree, "-b", "feature");
+        fs.writeFileSync(path.join(worktree, "notes.txt"), "notes\n");
+        git(worktree, "add", "-A");
+        git(worktree, "commit", "-qm", "notes");
+        git(worktree, "commit", "-q", "--amend", "-m", "notes, amended");
+        expect(builds(worktree)).toBe(1);
+
+        fs.writeFileSync(path.join(main, ".sous/memories.md"), "memory\n");
+        git(main, "add", "-A");
+        git(main, "commit", "-qm", "memory");
+        git(worktree, "rebase", "-q", "main");
+
+        expect(fs.existsSync(path.join(worktree, ".sous/memories.md"))).toBe(true);
+        expect(builds(worktree)).toBe(2);
+    });
+});
+
 describe("the worktree script, run by Claude Code's session start", () => {
     /** With the agent files present, it should do nothing and print nothing. */
     it("should say nothing when the agent files are there", () => {

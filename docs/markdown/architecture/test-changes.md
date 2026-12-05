@@ -2315,7 +2315,8 @@ block in each hook (ADR 0047).
   the stand-in processes are gone.
 - **New** `sous-plugin-init/src/worktree-script.spec.ts` and `sous-plugin-init/test/worktree-script.test.ts` (the
   script and hooks run for real in a temporary repository: a new worktree, files never overwritten nor copied
-  into the main checkout, builds only when inputs changed, the session start, a fresh clone's after-install).
+  into the main checkout, builds only when inputs changed, a rebase and an amend, the session start, a fresh
+  clone's after-install).
 - **Changed** the e2e scenarios `e2e/scenarios/01-basics.mjs` ("init --hooks sets up .githooks, the script and the
   prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
   after-install script and `core.hooksPath` is `.githooks`).

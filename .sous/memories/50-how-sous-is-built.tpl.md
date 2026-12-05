@@ -44,7 +44,11 @@ Rules for working here:
 ./bin/sous <command>      # runs sous from this checkout; rebuilds the bundle first when sources changed
 pnpm --filter @sous-io/sous-plugin-<name> exec vitest run <file>   # one file
 pnpm sous:build           # sous builds this repository's own agent files (this file included)
+node scripts/init-new-worktree.mjs   # sets a checkout up by hand: copies .sous/.env.local, installs, builds
 ```
+
+A new worktree sets itself up (the hooks in `.githooks/` run that script), and a fresh clone does on
+its first `pnpm install`; neither needs a manual step.
 
 Unit tests sit beside the code as `src/**/*.spec.ts`; tests that run several modules together are
 in a package's `test/` directory. Requires Node 22 or later; TypeScript is strict ESM.
