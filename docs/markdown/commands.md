@@ -176,90 +176,116 @@ leave them, or choose for each file. `--move-includes`, `--copy-includes` and `-
 of time, one at a time, and `--yes` accepts the default, move. A run with no terminal and none of these flags
 fails, naming them. `--dry-run` plans with the default and asks nothing.
 
-In a project with a `.git` folder, init asks whether to install the git hooks, which
-[`sous init hooks`](#sous-init-hooks-directory) describes, and then whether to add the ones that run after a pull.
-`--hooks` and `--no-hooks` answer the first question, `--pull-hooks` and `--no-pull-hooks` the second, and `--yes`
-installs the hooks without the pull ones. With a `package.json`, the hooks run the package manager's install,
-and init then offers to run it (`--install`, `--no-install`; `--yes` runs it). That install runs `sous build`
-through the package script, so init skips its own build; when the install is declined, init builds by itself.
-`--no-build` also leaves the install out, unless `--install` asks for it.
+In a project with a `.git` folder, init asks whether to install the git hooks, the worktree script and the
+Claude Code settings that set up each new checkout, which [`sous init hooks`](#sous-init-hooks-directory)
+describes. `--hooks` and `--no-hooks` answer, and `--yes` installs them. `--worktree-script` writes only
+`scripts/init-new-worktree.mjs`, without hooks. `--no-pull-hooks` leaves out the hooks that run after a pull and a
+rebase. A run with no terminal and none of `--hooks`, `--no-hooks` and `--yes` fails, naming them.
 
-A project whose `.sous/` already holds a config is left untouched. `--no-build` skips the first build.
+A project whose `.sous/` already holds a config is left untouched: plain `sous init` refuses there, naming
+`--hooks` and `--worktree-script`. With either flag, init writes only those files and leaves `.sous/` alone (apart
+from the `conf.d` layer `--hooks` adds). A file that already exists is kept and reported; `--overwrite` replaces
+it, asking before each file, and `--overwrite --yes` replaces them all without asking. `--overwrite` with no
+terminal and without `--yes` fails, naming `--yes`. `--no-build` skips the first build.
 
 ```bash
 sous init
 sous init --name "My Project"
 sous init --copy-includes
-sous init --yes --pull-hooks
 sous init --no-hooks
+sous init --hooks
+sous init --worktree-script --overwrite
 sous init --dry-run
 ```
 
 ### `sous init hooks [DIRECTORY]`
 
-Installs the git hooks that give a new worktree, and each checked-out branch, Sous's output. Sous's output is
-git-ignored, so a new worktree starts without it; git runs `post-checkout` whenever a worktree is created or a
-branch is checked out, whoever runs git (a person, Claude Code, the Claude Desktop app, an IDE).
+Sets a project up so that every new checkout of it gets its dependencies and Sous's output, with nothing to
+remember. Sous's output is git-ignored, so a new worktree or a fresh clone starts without it. `sous init hooks`
+writes these files once; after that they belong to the project, and sous never changes them again:
+
+- **`scripts/init-new-worktree.mjs`**, which does the work and decides what is needed. It copies the gitignored
+  files listed at its top (by default `.sous/.env.local`) from the main checkout into a linked worktree (a copy,
+  never a link, and never over a file the worktree has; the main checkout is never copied into), runs the
+  package manager's install when the dependencies changed or `node_modules` is missing, and builds when the
+  build's sources (`.sous/`, the package files) changed or the agent files are missing. It is generated for the
+  project's package manager (npm, pnpm, Yarn or Bun, falling back to `corepack` when pnpm or Yarn is not on the
+  PATH) and builds through a package script that runs `sous build` when the project has one, else through the
+  package manager, else with `sous build` from the PATH. Run it by hand with `node scripts/init-new-worktree.mjs`.
+- **A hook per event** in the tracked `.githooks/` folder: `post-checkout` (a branch checkout, a new worktree, a
+  clone's first checkout), `post-merge` (a merge, which includes a pull) and `post-rewrite` (a rebase).
+  `--no-pull-hooks` leaves out the last two. Each hook only finds Node (on the PATH, where Volta, asdf and mise
+  put their shims, else through nvm's `nvm.sh`) and runs the script; when Node cannot be found, it prints one
+  line and exits 0. A hook never stops git.
+- **`core.hooksPath`**, set to `.githooks` in this clone, so git runs those hooks. When the project already points
+  git at a folder of its own (its own Husky, lefthook), the hooks go into that folder instead and the setting is
+  left as it is. A setting that names a folder outside the project (a machine-wide hooks folder) is replaced in
+  this clone.
+- **The package script** the manager runs after an install (`prepare` for npm, pnpm and Bun, `postinstall` for
+  Yarn) gains `node scripts/init-new-worktree.mjs after-install`, after what it already runs. A clone's settings
+  do not travel with it, so this is how a fresh clone gets the hooks: its first install points git at
+  `.githooks/` and builds. With `CI` set, and while a package is packed or published, the call only points git at
+  the hooks.
+- **`.sous/conf.d/300-worktree-setup.jsonc`**, which declares two [edits](editing-files.md) to Claude Code's
+  `.claude/settings.json` that every build applies: a `SessionStart` hook that runs the script when a session
+  starts in a checkout whose agent files are missing, and `~/worktrees` in `permissions.additionalDirectories`.
+  Claude Code waits for a `SessionStart` hook before the session begins, so the script builds in the background
+  and tells the agent where its log is; the session itself starts without the project's instructions.
 
 ```text
-git worktree add / git checkout <branch>
-  -> .husky/post-checkout runs `pnpm install`
-     -> pnpm runs the "prepare" script
-        -> sous build
+git worktree add / checkout / pull / rebase  -> .githooks/<hook>       -> node scripts/init-new-worktree.mjs <hook> ...
+pnpm install in a fresh clone                -> the "prepare" script   -> node scripts/init-new-worktree.mjs after-install
+a Claude Code session starts                 -> the SessionStart hook  -> node .../init-new-worktree.mjs session-start
 ```
 
-- **With a `package.json`:** Husky is added as a dev dependency, and `.husky/post-checkout` runs the package
-  manager's install (`npm install`, `pnpm install` or `yarn install`, by the manager sous detects) on every
-  branch checkout. The script the manager runs after an install runs Husky and `sous build`: `prepare` for npm
-  and pnpm, `postinstall` for Yarn, whose newer versions skip `prepare` on install. A script already under that
-  name keeps what it has, and Sous's part runs after it. The guard `|| exit 0` means a missing `sous` command (an
-  install without dev dependencies) or a failed build prints its error and does not fail the install. At the
-  end, sous offers to run the install, which installs Husky and so turns the hooks on (`--install`,
-  `--no-install`; `--yes` runs it). Since sous has just added Husky to `package.json`, that install may update the
-  lockfile even where the manager would freeze it in CI (`pnpm install --no-frozen-lockfile`,
-  `yarn install --no-immutable` for Yarn 2 and later); the hook itself runs the plain install. Sous does not look for other hook managers: installing Husky points git at
-  `.husky/`, so another manager's hooks stop running until the project sorts that out.
-- **Without one:** the repository's own `post-checkout` hook (in `.git/hooks/`, or wherever `core.hooksPath`
-  points) runs `sous build` directly, and does nothing when there is no `sous` command.
-
-`post-checkout` is installed by default. Sous asks whether to add `post-merge` (after a pull that merges) and
-`post-rewrite` (after a rebase, including a pull set to rebase); `--pull-hooks` and `--no-pull-hooks` answer, and
-`--yes` leaves them out. Each hook prints a failure and exits 0, so git carries on.
-
-The hook for pnpm, `.husky/post-checkout`:
+The hook `.githooks/post-checkout`:
 
 ```sh
-# >>> sous managed: init hooks (do not edit between these markers)
-# After a checkout, install the dependencies; the "prepare" script then runs `sous build`, so the
-# files Sous writes match this checkout. A failure is printed, and git carries on.
-if [ "$3" = "1" ]; then
-  pnpm install || echo "sous: 'pnpm install' failed after a checkout; git carried on." >&2
+#!/bin/sh
+[ -f scripts/init-new-worktree.mjs ] || exit 0
+
+# Find Node: on the PATH (Volta, asdf and mise put their shims there), else through nvm.
+if ! command -v node >/dev/null 2>&1 && [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
+  . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" >/dev/null 2>&1
 fi
-# <<< sous managed: init hooks
+
+if command -v node >/dev/null 2>&1; then
+  node scripts/init-new-worktree.mjs post-checkout "$@" || true
+else
+  echo "Node was not found, so this checkout was not set up. Run 'node scripts/init-new-worktree.mjs' once Node is on the PATH." >&2
+fi
+
+exit 0
 ```
 
-And the script it adds to a `package.json` that had none:
+A file that already exists is kept and reported, and nothing in it changes. `--overwrite` replaces it, asking
+before each file; `--overwrite --yes` replaces every one without asking, and `--overwrite` with no terminal and
+without `--yes` fails, naming `--yes`. A project set up by an older sous, whose hooks run through Husky, keeps
+working as it is; `--overwrite` replaces its `.husky/` hooks with ones that run the script. `--dry-run` shows the
+files and changes nothing. `--install` and `--no-install` are still accepted, and do nothing: the hooks are on as
+soon as they are written.
 
-```json
-{
-  "scripts": {
-    "prepare": "husky && sous build || exit 0"
-  }
-}
-```
+Only a project whose `.sous/` is at the top of its git repository is supported, since the hooks, the install and
+the build all run there. Anywhere else (a project in a folder of a monorepo, say) the command stops and says why.
 
-A hook file that already exists keeps its lines and gains Sous's block after them; running the command again
-replaces the block and changes nothing else. Installing the hooks is a one-time action: no build puts them back,
-since a project may change them.
+Where the hooks do not reach:
 
-Only a project whose `.sous/` is at the top of its git repository is supported, since the hook, the install and
-the build all run there. Anywhere else (a project in a folder of a monorepo, say) the command stops, says why,
-and prints the lines to add by hand. `--dry-run` shows the files and the install command and changes nothing.
+- **A cloud session**, or any environment that clones the repository and installs with `CI` set: the clone's
+  first install points git at the hooks but does not build. Build in the environment's own setup
+  (`sous build`), or rely on the Claude Code `SessionStart` hook where the session reads `.claude/settings.json`.
+- **A tool that creates a worktree without checking files out** (`git worktree add --no-checkout`): git runs no
+  `post-checkout`. The Claude Code `SessionStart` hook still builds when a session starts there.
+- **A fresh clone before its first install**: git's settings are not cloned, so the hooks are off until
+  `npm install` (or the project's own manager) runs, or `git config core.hooksPath .githooks` is set by hand.
+  Without a `package.json` there is no install, so that setting is the one manual step; `sous doctor` reports it.
+- **A developer using Sous privately in a project that does not**: the hooks, the script and the package script
+  are committed changes.
 
 ```bash
 sous init hooks
-sous init hooks --pull-hooks
-sous init hooks --yes --no-install
+sous init hooks --no-pull-hooks
+sous init hooks --overwrite
+sous init hooks --overwrite --yes
 sous init hooks --dry-run
 ```
 
@@ -477,11 +503,10 @@ problem it finds, asking before each fix. Its checks, in order:
 4. Every migration for this version of sous has run (fix: run them). This check runs even when the config does
    not load, since a migration may be what makes it load again (an option a newer sous removed). When it does,
    the config is read again in the same run: the first check shows as fixed, and the checks it had skipped run.
-5. The git hooks are turned on, when the project was set up with them (fix: `sous init hooks --install`). Sous
-   reads what `sous init hooks` committed: hook files in `.husky/` holding its marked block. They are on when
-   git's hooks folder is Husky's `.husky/_`, which the package manager's install sets up; a fresh clone whose
-   install has not run is what this finds. A project without a `package.json` keeps its hook outside git, so a
-   new clone cannot tell, and the check says so.
+5. The project's git hooks are on in this clone (fix: point git at them, `git config core.hooksPath .githooks`).
+   It reports only a project with hooks committed in `.githooks/` whose clone has `core.hooksPath` unset or
+   pointing elsewhere: a clone does not copy git's settings, and the worktree script sets it on its first run.
+   The fix never writes a hook file. A project without `.githooks/` gets no message.
 6. The `check` handlers of the recipes and plugins report no errors. Their errors are a problem and their
    warnings a warning, one line each. No fix: what they report is yours to put right.
 7. Every assertion on the files sous edits holds, checked without writing anything. A failed assertion at level
@@ -685,8 +710,8 @@ replacements `sous.repo.yaml` names (see
 [Retire or move a recipe](repositories-authoring.md#retire-or-move-a-recipe)). It warns about every recipe that
 uses `recommends`, which needs sous 1.2.0 or later in every subscribing project (see
 [Recommend other recipes](repositories-authoring.md#recommend-other-recipes)), and about every recipe that gives
-a variable a `priority`, which only sous 1.4.0 or later reads (see
-[Declare the variables a recipe needs](repositories-authoring.md#declare-the-variables-a-recipe-needs)).
+a variable a `priority`, which only sous 1.4.0 or later reads, or `allowEmpty`, which only sous 1.5.0 or later
+reads (see [Declare the variables a recipe needs](repositories-authoring.md#declare-the-variables-a-recipe-needs)).
 
 `--create-manifest` creates `sous.repo.yaml` at the project root, listing the project's recipe paths, when there
 is none, without asking. `--publish-dependencies` also publishes the project's own recipes that a published

@@ -20,6 +20,9 @@
  *   asked instead (`DefinedVariable.unanswerable`). Its default does not apply either, and each
  *   recipe holding that version sees the name empty in its own scope, unless the holder defines
  *   the name itself. A build reports them and carries on.
+ * - `emptyAnswers`: every variable set to an empty value its definition does not allow
+ *   (`allowEmpty`). The ladder passes such a value over, so the variable counts as unanswered and
+ *   its default applies. A build warns about them and carries on.
  * - `secrets`: every name some definition declares secret.
  *
  * A definition's `default` is the answer of last resort. Values are laid in as stored: nothing
@@ -30,13 +33,13 @@
 
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";
 import { recipeKey } from "./definitions.js";
-import type { Ladder } from "./ladder.js";
+import { describeSource, type Ladder } from "./ladder.js";
 import { canonicalBoolean } from "./validate.js";
-import type { DefinedVariable, RecipeAnswers, RecipeAnswersAnswers } from "./types.js";
+import type { DefinedVariable, EmptyAnswer, RecipeAnswers, RecipeAnswersAnswers, ResolvedAnswer } from "./types.js";
 
 /** The answers of a project that defines no variables. */
 export function noRecipeAnswers(): RecipeAnswers {
-    return { merged: {}, byRecipe: {}, unanswered: [], unanswerable: [], secrets: new Set() };
+    return { merged: {}, byRecipe: {}, unanswered: [], unanswerable: [], emptyAnswers: [], secrets: new Set() };
 }
 
 /**
@@ -44,12 +47,11 @@ export function noRecipeAnswers(): RecipeAnswers {
  * answer is given in its one form, `"true"` or `"false"`, whatever word stored it (`yes`, `off`),
  * so Liquid can see it as a boolean (ADR 0038).
  */
-export function answerFor(variable: DefinedVariable, ladder: Pick<Ladder, "resolve">): string | undefined {
+export function answerFor(variable: DefinedVariable, resolved: ResolvedAnswer | undefined): string | undefined {
     if (variable.unanswerable !== undefined) {
         return undefined;
     }
 
-    const resolved = ladder.resolve(variable);
     const fallback = variable.definition.default;
     const value = resolved !== undefined ? resolved.value : fallback === undefined ? undefined : String(fallback);
 
@@ -66,16 +68,23 @@ export function booleanNames(variables: readonly DefinedVariable[]): string[] {
 }
 
 /** Resolves every definition through the ladder, in the views a build needs. */
-export function computeAnswers(variables: readonly DefinedVariable[], ladder: Pick<Ladder, "resolve">): RecipeAnswers {
+export function computeAnswers(variables: readonly DefinedVariable[], ladder: Pick<Ladder, "diagnose">): RecipeAnswers {
     const merged: Record<string, string> = {};
     const byRecipe: Record<string, Record<string, string>> = {};
     const unanswered: DefinedVariable[] = [];
     const unanswerable: DefinedVariable[] = [];
+    const emptyAnswers: EmptyAnswer[] = [];
     const secrets = new Set<string>();
 
     for (const variable of variables) {
         const name = variable.definition.name;
-        const value = answerFor(variable, ladder);
+        const diagnosis = ladder.diagnose(variable);
+        const value = answerFor(variable, diagnosis.resolved);
+        const ignored = diagnosis.ignoredEmpty?.[0];
+
+        if (ignored !== undefined && !emptyAnswers.some((entry) => entry.variable.definition.name === name)) {
+            emptyAnswers.push({ variable, source: ignored, where: describeSource(ignored) });
+        }
 
         if (variable.definition.secret) {
             secrets.add(name);
@@ -117,7 +126,7 @@ export function computeAnswers(variables: readonly DefinedVariable[], ladder: Pi
         }
     }
 
-    return { merged, byRecipe, unanswered, unanswerable, secrets };
+    return { merged, byRecipe, unanswered, unanswerable, emptyAnswers, secrets };
 }
 
 /** A recipe's own scope: the merged answers with its own laid over. */

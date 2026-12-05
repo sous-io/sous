@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { handle } from "../src/init.js";
 import { IGNORE_BLOCK_END, IGNORE_BLOCK_START } from "@sous-io/sous-plugin-host";
 import { MEMORIES_SOURCE_RELATIVE_PATH, STARTER_MEMORY_RELATIVE_PATH } from "../src/templates.js";
-import { fakeGitRunner, fakePnpm, fakeProcesses, initContext } from "./helpers.js";
+import { fakeGitRunner, fakePnpm, initContext } from "./helpers.js";
 
 let tmp: string;
 let projectRoot: string;
@@ -584,28 +584,29 @@ describe("init and the git hooks", () => {
     /** A context whose git repository's top is the project root, with a pnpm stand-in. */
     function gitContext(options: { answers?: unknown[]; top?: string } = {}) {
         const git = fakeGitRunner({ top: options.top ?? projectRoot });
-        const processes = fakeProcesses();
-        const context = initContext({ answers: options.answers ?? [], managers: [fakePnpm], services: { "git.runner": git.runner, "host.processes": processes.processes } });
+        const context = initContext({ answers: options.answers ?? [], managers: [fakePnpm], services: { "git.runner": git.runner } });
 
-        return { ...context, ran: processes.ran };
+        return { ...context, commands: git.commands };
     }
 
     beforeEach(() => {
         fs.mkdirSync(path.join(projectRoot, ".git"));
     });
 
-    /** With a .git folder, init asks before writing anything; a yes installs post-checkout, then builds. */
+    /** With a .git folder, init asks before writing anything; a yes writes the hooks, the script and the settings layer, then builds. */
     it("should ask whether to install the hooks when there is a .git folder", async () => {
-        const { ctx, recorded } = gitContext({ answers: [true, false] });
+        const { ctx, recorded, commands } = gitContext({ answers: [true] });
         const result = (await handle({ directory: projectRoot }, ctx)).toPlain();
 
-        expect(recorded.asked).toEqual([
-            "Install git hooks, so each new worktree and each checked-out branch gets Sous's output?",
-            "Also install post-merge and post-rewrite, so the same runs after a pull and a rebase?",
-        ]);
-        expect(result.hooks).toMatchObject({ installed: true, via: "git", hooks: ["post-checkout"] });
-        expect(fs.existsSync(path.join(projectRoot, ".git/hooks/post-checkout"))).toBe(true);
-        expect(recorded.runs.map((run) => run.intent)).toEqual(["init.hooks", "build"]);
+        expect(recorded.asked).toEqual(["Install git hooks, so each new worktree, clone and checked-out branch gets its dependencies and Sous's output?"]);
+        expect(result.hooks).toMatchObject({ installed: true, parts: "all", hooksFolder: ".githooks", hooks: ["post-checkout", "post-merge", "post-rewrite"], hooksPathSet: true });
+
+        for (const file of [".githooks/post-checkout", "scripts/init-new-worktree.mjs", ".sous/conf.d/300-worktree-setup.jsonc"]) {
+            expect(fs.existsSync(path.join(projectRoot, file)), file).toBe(true);
+        }
+
+        expect(commands).toContainEqual(["config", "core.hooksPath", ".githooks"]);
+        expect(recorded.runs.map((run) => run.intent)).toEqual(["build"]);
     });
 
     /** With no terminal and no flag, the error names --hooks, --no-hooks and --yes, and nothing is written. */
@@ -634,35 +635,37 @@ describe("init and the git hooks", () => {
         expect(bare.recorded.asked).toEqual([]);
     });
 
-    /**
-     * With a package.json, --yes installs the hooks without the pull hooks and runs the install,
-     * whose script runs sous build, so init skips its own build.
-     */
-    it("should skip its own build when the install it ran builds", async () => {
+    /** With a package.json, --yes adds the after-install call to the prepare script, and init still builds by itself. */
+    it("should add the after-install call to the package script, and build", async () => {
         fs.writeFileSync(path.join(projectRoot, "package.json"), '{ "name": "my-app" }\n');
 
-        const { ctx, recorded, ran } = gitContext();
-        const outputs = await handle({ directory: projectRoot, yes: true }, ctx);
-        const result = outputs.toPlain();
+        const { ctx, recorded } = gitContext();
+        const result = (await handle({ directory: projectRoot, yes: true }, ctx)).toPlain();
+        const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"));
 
-        expect(result.hooks).toMatchObject({ installed: true, via: "husky", hooks: ["post-checkout"], install: { outcome: "ran" } });
-        expect(ran).toEqual([{ command: "pnpm", args: ["install"] }]);
-        expect(recorded.runs.map((run) => run.intent)).toEqual(["init.hooks"]);
-        expect(result.build).toBeUndefined();
-        expect(outputs.last()?.summary).toMatch(/^The first build ran in 'pnpm install', through the "prepare" script\./);
-        expect(JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8")).devDependencies).toEqual({ "@sous-io/sous": "0.1.1", husky: "^9.1.7" });
+        expect(result.hooks).toMatchObject({ installed: true, manager: "pnpm", buildCommand: "pnpm exec sous build", script: { name: "prepare", text: "node scripts/init-new-worktree.mjs after-install" } });
+        expect(pkg.scripts).toEqual({ prepare: "node scripts/init-new-worktree.mjs after-install" });
+        expect(pkg.devDependencies).toEqual({ "@sous-io/sous": "0.1.1" });
+        expect(recorded.runs.map((run) => run.intent)).toEqual(["build"]);
     });
 
-    /** Declining the install leaves the build to init, as before. */
-    it("should build by itself when the install is declined", async () => {
-        fs.writeFileSync(path.join(projectRoot, "package.json"), '{ "name": "my-app" }\n');
+    /** --install no longer does anything, and says so. */
+    it("should warn that --install does nothing", async () => {
+        const { ctx, recorded } = gitContext();
 
-        const { ctx, recorded, ran } = gitContext();
-        const result = (await handle({ directory: projectRoot, hooks: true, pullHooks: false, install: false }, ctx)).toPlain();
+        await handle({ directory: projectRoot, hooks: true, install: true, noBuild: true }, ctx);
 
-        expect(result.hooks).toMatchObject({ installed: true, install: { outcome: "skipped" } });
-        expect(ran).toEqual([]);
-        expect(recorded.runs.map((run) => run.intent)).toEqual(["init.hooks", "build"]);
+        expect(recorded.reporter.at("warning").join("\n")).toContain("--install no longer does anything");
+    });
+
+    /** --worktree-script on a new project writes the script, and no hooks. */
+    it("should write only the script under --worktree-script", async () => {
+        const { ctx } = gitContext();
+        const result = (await handle({ directory: projectRoot, worktreeScript: true, noBuild: true }, ctx)).toPlain();
+
+        expect(result.hooks).toMatchObject({ installed: true, parts: "script", hooks: [] });
+        expect(fs.existsSync(path.join(projectRoot, "scripts/init-new-worktree.mjs"))).toBe(true);
+        expect(fs.existsSync(path.join(projectRoot, ".githooks"))).toBe(false);
     });
 
     /** Below the top of the repository, init says why it installed no hooks and goes on. */
@@ -670,8 +673,71 @@ describe("init and the git hooks", () => {
         const { ctx, recorded } = gitContext({ top: tmp });
         const result = (await handle({ directory: projectRoot, hooks: true, noBuild: true }, ctx)).toPlain();
 
-        expect(result.hooks).toMatchObject({ installed: false, manual: [expect.stringContaining("post-checkout hook"), expect.stringContaining('(cd "my-app" && sous build)')] });
+        expect(result.hooks).toMatchObject({ installed: false, reason: expect.stringContaining("but this project's .sous/ is in my-app/") });
         expect(recorded.reporter.at("warning").join("\n")).toContain("Sous did not install the git hooks.");
         expect(fs.existsSync(path.join(sousDir, "sous.config.jsonc"))).toBe(true);
+    });
+});
+
+describe("init on a project already set up", () => {
+    /** A context whose git repository's top is the project root, answering the prompts in order. */
+    function gitContext(answers?: unknown[]) {
+        const git = fakeGitRunner({ top: projectRoot });
+
+        return initContext({ ...(answers === undefined ? {} : { answers }), managers: [fakePnpm], services: { "git.runner": git.runner } });
+    }
+
+    beforeEach(() => {
+        fs.mkdirSync(path.join(projectRoot, ".git"));
+        fs.mkdirSync(sousDir, { recursive: true });
+        fs.writeFileSync(path.join(sousDir, "sous.config.jsonc"), '{ "name": "Mine" }\n');
+    });
+
+    /** Plain init refuses, and its message names --hooks and --worktree-script. */
+    it("should refuse plain init, naming the flags", async () => {
+        const error = await handle({ directory: projectRoot }, gitContext().ctx).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConfigError);
+        expect((error as ConfigError).details.join("\n")).toContain("'sous init --hooks' (or '--worktree-script')");
+    });
+
+    /** --hooks writes the setup, leaves .sous/ alone (apart from its own conf.d layer) and does not build. */
+    it("should write the setup and leave the config alone under --hooks", async () => {
+        const { ctx, recorded } = gitContext();
+        const outputs = await handle({ directory: projectRoot, hooks: true }, ctx);
+
+        expect(outputs.toPlain().hooks).toMatchObject({ installed: true, parts: "all" });
+        expect(fs.readFileSync(path.join(sousDir, "sous.config.jsonc"), "utf8")).toBe('{ "name": "Mine" }\n');
+        expect(fs.readdirSync(sousDir).sort()).toEqual(["conf.d", "sous.config.jsonc"]);
+        expect(recorded.runs).toEqual([]);
+        expect(outputs.last()?.summary).toContain("was already set up for sous, so .sous/ was left as it is");
+    });
+
+    /**
+     * Without --overwrite an existing file is kept; with it, each one is asked about, and --yes
+     * replaces them all. With no terminal, --overwrite fails naming --yes.
+     */
+    it("should keep existing files, and replace them under --overwrite as answered", async () => {
+        const script = path.join(projectRoot, "scripts/init-new-worktree.mjs");
+
+        fs.mkdirSync(path.dirname(script), { recursive: true });
+        fs.writeFileSync(script, "// mine\n");
+
+        expect((await handle({ directory: projectRoot, worktreeScript: true }, gitContext().ctx)).toPlain().kept).toEqual([script]);
+        expect(fs.readFileSync(script, "utf8")).toBe("// mine\n");
+
+        const refused = await handle({ directory: projectRoot, worktreeScript: true, overwrite: true }, gitContext().ctx).catch((caught: unknown) => caught);
+
+        expect(refused).toBeInstanceOf(NonInteractiveError);
+        expect((refused as NonInteractiveError).answeredBy).toContain("--yes");
+
+        const declined = gitContext([false]);
+
+        await handle({ directory: projectRoot, worktreeScript: true, overwrite: true }, declined.ctx);
+        expect(declined.recorded.asked).toEqual(["Replace scripts/init-new-worktree.mjs? It already exists, and differs from the file sous would write."]);
+        expect(fs.readFileSync(script, "utf8")).toBe("// mine\n");
+
+        await handle({ directory: projectRoot, worktreeScript: true, overwrite: true, yes: true }, gitContext().ctx);
+        expect(fs.readFileSync(script, "utf8")).toContain("PACKAGE_MANAGER");
     });
 });

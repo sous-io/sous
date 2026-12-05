@@ -130,7 +130,7 @@ export const authoringPlugin: PluginDefinition = definePlugin({
                     "sous repo init --for-project",
                     "sous repo init --for-project --in-sous-directory --workflow --no-example --no-readme",
                 ],
-                flags: { yes: { short: "y", aliases: ["force"] } },
+                flags: { yes: { short: "y", aliases: ["force"] }, install: { hidden: true } },
             },
             agent: { usage: "Call this to scaffold a new recipe repository, or to let an existing project publish its own recipes." },
             load: async () => (await import("./scaffold/scaffold.js")).handleInit,

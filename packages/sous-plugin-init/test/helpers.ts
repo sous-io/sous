@@ -18,8 +18,10 @@ import type { InitHooksInput } from "../src/types.js";
 export interface FakeGitOptions {
     /** The top of the repository `rev-parse --show-toplevel` names; `undefined` for "not a repository". */
     top?: string;
-    /** What `rev-parse --git-path hooks` prints. Default `.git/hooks`. */
+    /** What `git config core.hooksPath` prints; `undefined` for "not set". */
     hooksPath?: string;
+    /** The paths `git ls-files` lists. Default: every path it is asked about. */
+    tracked?: readonly string[];
 }
 
 /** A stand-in `git.runner` for the hook commands, recording each command. */
@@ -34,8 +36,12 @@ export function fakeGitRunner(options: FakeGitOptions): { runner: unknown; comma
                 return options.top === undefined ? { args, exitCode: 128, stdout: "", stderr: "fatal: not a git repository", durationMs: 0 } : ok(args, `${options.top}\n`);
             }
 
-            if (args[0] === "rev-parse" && args[1] === "--git-path") {
-                return ok(args, `${options.hooksPath ?? ".git/hooks"}\n`);
+            if (args[0] === "config" && args[1] === "core.hooksPath" && args.length === 2) {
+                return options.hooksPath === undefined ? { args, exitCode: 1, stdout: "", stderr: "", durationMs: 0 } : ok(args, `${options.hooksPath}\n`);
+            }
+
+            if (args[0] === "ls-files" && options.tracked !== undefined) {
+                return ok(args, options.tracked.join("\n"));
             }
 
             if (args[0] === "rev-parse") {
@@ -58,22 +64,6 @@ export const fakePnpm = {
     installCommand: ({ cwd }: { cwd: string }) => ({ command: "pnpm", args: ["install"], cwd }),
     afterInstallScript: "prepare",
 };
-
-/** A stand-in `host.processes` whose interactive runs exit with `exitCode`, recording each. */
-export function fakeProcesses(exitCode = 0): { processes: unknown; ran: Array<{ command: string; args: readonly string[] }> } {
-    const ran: Array<{ command: string; args: readonly string[] }> = [];
-
-    return {
-        ran,
-        processes: {
-            runInteractive: async (command: string, args: readonly string[]) => {
-                ran.push({ command, args });
-
-                return { exitCode, signal: null, durationMs: 0 };
-            },
-        },
-    };
-}
 
 /** The names a config is found under, as the real loader tries them. */
 const MAIN_NAMES = ["sous.config.ts", "sous.config.mts", "sous.config.js", "sous.config.mjs", "sous.config.jsonc", "sous.config.json", "sous.config.yaml", "sous.config.yml"];

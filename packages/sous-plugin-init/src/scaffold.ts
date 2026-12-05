@@ -107,7 +107,10 @@ export function assertNoExistingConfig(ctx: Context, root: string): void {
 
     if (existing !== undefined) {
         throw new ConfigError(`${root} is already set up for sous.`, {
-            details: [`${existing} exists, and sous will not overwrite it.`, "Edit that config instead, or run 'sous init' in another directory."],
+            details: [
+                `${existing} exists, and sous will not overwrite it.`,
+                "Edit that config instead, or run 'sous init' in another directory. 'sous init --hooks' (or '--worktree-script') adds the worktree setup to this project and leaves .sous/ alone.",
+            ],
         });
     }
 }

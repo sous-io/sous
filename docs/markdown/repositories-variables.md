@@ -37,6 +37,7 @@ Answers are shared by name, so when several recipes, or several versions of one 
 the same name, sous asks **one** question, built from the strictest combination of every definition:
 
 - secret when any definition is secret, `scope: local` when any is local, and required when any is required;
+- an empty answer allowed only when every definition sets `allowEmpty: true`;
 - only the values every definition accepts: the `enum` options they share, the highest `min` and `minLength`,
   the lowest `max` and `maxLength`, and every `pattern`;
 - the first definition's prompt, description and example, with the question naming the other recipes
@@ -77,7 +78,7 @@ definition's `priority` says to:
 |--------------|--------------------------------|------------------|
 | Has a default that fits | Not asked; the default is used | Asked, offering the default |
 | Has no default, and is required | Asked | Asked |
-| Has no default, and is optional (`required: false`) | Not asked; left unanswered | Asked; an empty answer is accepted |
+| Has no default, and is optional (`required: false`) | Not asked; left unanswered | Asked; Enter with nothing typed leaves it unanswered |
 
 A default used this way is not stored as an answer: the build reads the definition's default, so a later
 version of the recipe may change it. The run lists every default it used, and how to choose your own value:
@@ -129,6 +130,10 @@ default, or the value already in scope.
 Where should task files be stored? (.sous/tasks)
 ```
 
+Enter with nothing typed on a question with no default and no value in scope depends on the definition:
+`allowEmpty: true` stores an empty answer (`NAME=""`); otherwise an optional question is skipped and nothing
+is saved, and a required one is asked again. See [Empty answers](#empty-answers).
+
 An `enum` question lists its options by number and takes the number of the one you pick; a `boolean`
 question takes yes or no, with the default capitalized in `[Y/n]` or `[y/N]`. An answer that does not fit
 the definition is refused with the reason, and the question is asked again.
@@ -159,6 +164,30 @@ Every run ends with a report in up to four parts: `Answers already in scope:`, `
 When optional variables are left unanswered, the report ends with how to answer them: `sous vars ask <name>`,
 or `sous vars ask --all`.
 
+## Empty answers
+
+An empty answer is `NAME=` or `NAME=""` in an env file, `--answer name=`, an empty value in an answers file,
+or a value of only spaces. It is a valid answer only when the definition sets `allowEmpty: true`, for an
+optional and a required variable alike; without it, sous treats an empty value as no answer at all:
+
+- Given up front (`--answer`, `--answers-file`), it is refused before anything is written, naming the
+  variable.
+- At a prompt, Enter with nothing typed skips an optional question and saves nothing.
+- Already stored, it is passed over as if the name were not set: a less specific name on
+  [the ladder](#how-sous-finds-an-answer-the-ladder) may answer instead, else the default applies, else the
+  variable is unanswered. A build warns about it and carries on:
+
+```text
+1 recipe variable is set to an empty value, which it does not allow, so sous treats it as unanswered:
+  - teamName (asked by acme/jira), set empty by the shared scope name SOUS_VAR_TEAM_NAME, from the .env file
+Run 'sous vars ask teamName' to answer it, or remove the empty value.
+```
+
+`sous vars list` shows such a variable as unanswered (or using its default), naming the empty name, and the
+ladder table of `sous vars show` marks that name as ignored. A template tells "not answered" from "empty"
+with `== blank`, which is true for both; a variable that allows an empty answer and needs to tell them apart
+compares with `== nil` (unanswered) and `== ""` (answered empty).
+
 ## Where answers are stored
 
 Answers live in your project's env files, and nowhere else:
@@ -182,7 +211,8 @@ Comments are output only; sous never reads one back, and editing the value line 
 
 ## How sous finds an answer: the ladder
 
-For each variable, sous tries these names in order; the first one holding a value wins.
+For each variable, sous tries these names in order; the first one holding a value wins. An empty value
+counts only for a variable with `allowEmpty: true` (see [Empty answers](#empty-answers)).
 
 | Rung | Name | Example | When it applies |
 |------|------|---------|-----------------|

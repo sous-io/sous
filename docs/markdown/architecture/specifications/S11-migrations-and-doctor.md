@@ -175,7 +175,7 @@ the closing line.
 | 200 | The lockfile agrees with the subscriptions | doctor, through `recipes.lock` and `recipes.resolver` | write the lockfile the subscriptions make, keeping every pin their ranges allow; none while a recipe's dependencies cannot be read |
 | 300 | Required recipe variables have answers | doctor, through `vars.list` | `vars.ask` |
 | 400 | Every migration for this version has run | migrations | run them (asks no confirmation of its own) |
-| 500 | The git hooks are installed, when the project was set up with them | the git hooks stream | install them |
+| 500 | The project's git hooks are on in this clone (`.githooks/` tracked, `core.hooksPath` pointing there) | the git hooks stream | set `core.hooksPath` |
 | 600 | `check` handlers | the handlers stream | none |
 | 700 | Assertions, without writing | the editor stream | none |
 | 800 | The files sous wrote are present and unchanged | doctor, through `compiler.state` | build |
@@ -263,6 +263,12 @@ as that plugin's). Plugins type it with declaration merging on `SousExtensions`.
 an error naming both.
 
 ## Changes
+
+### 2026-12-05: The git hooks check reports only hooks that are off
+
+The check at 500 now reports only a project whose hooks are committed in `.githooks/` while this clone's
+`core.hooksPath` does not point there, and its fix only sets that setting; it never writes a hook file,
+and a project without hooks gets no message. Luke's ruling, recorded in S14 ("Changes", 2026-12-05).
 
 ### 2026-12-03: The move off `sous-recipes`
 

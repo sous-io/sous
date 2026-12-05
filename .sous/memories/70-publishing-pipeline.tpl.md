@@ -11,3 +11,8 @@ publishes only `core/sous-skills`, from `.sous/recipes/core/sous-skills/`, which
 live. That recipe must have exactly the package's version; `pnpm version:sync` puts them back in step
 after a version is set by hand. The package carries a copy at `recipes/core/sous-skills/`, copied in
 at pack time (`packages/sous/scripts/pack-files.mjs`).
+
+Before merging, check for a release still running (`gh run list -R sous-io/sous --workflow
+publish.yml --limit 3`) and wait for it: its version job pushes a release commit to `main`, and a
+merge that lands meanwhile makes that push fail. The general rule for coordinating with other
+sessions is in the "Outward Actions" memory.

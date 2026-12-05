@@ -2,6 +2,11 @@
 
 **Status:** Accepted, 2026-11-18.
 
+!> **Superseded in part by [ADR 0047](0047-worktree-setup.md) (2026-12-05):** `sous init hooks` no longer
+installs Husky. It writes a generated `scripts/init-new-worktree.mjs`, hooks in a tracked `.githooks/` folder
+that run it, `core.hooksPath`, an after-install package script and a Claude Code `SessionStart` hook. ADR 0047
+lists each superseded line.
+
 This record supersedes part of [ADR 0024](0024-init-imports-agent-files.md): the source that compiled into both
 `CLAUDE.md` and `AGENTS.md` (`.sous/memories/instructions.tpl.md`), the starter memory under
 `.sous/memories/project/`, the root `.gitignore` lines `/CLAUDE.md` and `/AGENTS.md`, and the root instruction

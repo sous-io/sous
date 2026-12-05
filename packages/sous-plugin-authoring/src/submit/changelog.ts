@@ -355,10 +355,11 @@ export function compareVariables(recipe: string, before: readonly VariableDefini
 
 /**
  * Whether a changed definition accepts less than it did: a different type, a newly required answer,
- * or a rule that rejects something the old one accepted. A changed pattern counts.
+ * an empty answer no longer allowed, or a rule that rejects something the old one accepted. A
+ * changed pattern counts.
  */
 export function isTightened(before: VariableDefinition, after: VariableDefinition): boolean {
-    if (before.type !== after.type || (!before.required && after.required)) {
+    if (before.type !== after.type || (!before.required && after.required) || (before.allowEmpty === true && after.allowEmpty !== true)) {
         return true;
     }
 

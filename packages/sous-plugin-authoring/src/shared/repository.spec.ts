@@ -501,8 +501,8 @@ describe("checkManifestFeatures()", () => {
     });
 
     /** The features are listed with the first sous that reads each. */
-    it("should list recommends from 1.2.0 and priority from 1.4.0", () => {
-        expect(MANIFEST_FEATURES.map((feature) => feature.since)).toEqual(["1.2.0", "1.4.0"]);
+    it("should list recommends from 1.2.0, priority from 1.4.0 and allowEmpty from 1.5.0", () => {
+        expect(MANIFEST_FEATURES.map((feature) => feature.since)).toEqual(["1.2.0", "1.4.0", "1.5.0"]);
         expect(manifestFeatureWarning("core/user", MANIFEST_FEATURES[0]!)).toBe(
             "'core/user' uses 'recommends', which only sous 1.2.0 or later can read. A subscriber on an older sous cannot read this recipe's manifest at all, so every subscriber needs sous 1.2.0 or later.",
         );

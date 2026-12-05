@@ -136,3 +136,29 @@ describe("describeSource()", () => {
         expect(describeSource({ rung: "bare", envName: "MEMORY_ROOT", file: "shared" })).toBe("the declared name MEMORY_ROOT, from the .env file");
     });
 });
+
+describe("Ladder.diagnose() with empty values (gh-320)", () => {
+    /**
+     * An empty value answers only a definition with `allowEmpty: true`. For any other it is passed
+     * over, a less specific name may answer instead, and the diagnosis lists the empty one.
+     *
+     * ladder({ shared: { SOUS_VAR_MISC_STUFF_API_URL: "", SOUS_VAR_API_URL: "https://x" } }).diagnose(apiUrl);
+     * // -> resolved from SOUS_VAR_API_URL; ignoredEmpty: [SOUS_VAR_MISC_STUFF_API_URL in .env]
+     */
+    it("should pass over an empty value the definition does not allow, and list it", () => {
+        const subject = ladder({ shared: { SOUS_VAR_MISC_STUFF_API_URL: "", SOUS_VAR_API_URL: "https://x" } });
+        const diagnosis = subject.diagnose(variable({ required: false }));
+
+        expect(diagnosis.resolved?.source.envName).toBe("SOUS_VAR_API_URL");
+        expect(diagnosis.ignoredEmpty).toEqual([{ rung: "recipe", envName: "SOUS_VAR_MISC_STUFF_API_URL", file: "shared" }]);
+        expect(ladder({ shared: { SOUS_VAR_API_URL: "  " } }).resolve(variable())).toBeUndefined();
+    });
+
+    /** A definition that allows an empty answer is answered by it, and nothing is listed. */
+    it("should take an empty value when the definition allows it", () => {
+        const diagnosis = ladder({ shared: { SOUS_VAR_API_URL: "" } }).diagnose(variable({ required: false, allowEmpty: true }));
+
+        expect(diagnosis.resolved?.value).toBe("");
+        expect(diagnosis).not.toHaveProperty("ignoredEmpty");
+    });
+});

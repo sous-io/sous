@@ -1,4 +1,5 @@
 - [Overview](/)
+- [For agents](for-agents.md)
 - [Design principles](design-principles.md)
 - [Skill categories](skill-categories.md)
 - [Command reference](commands.md)
@@ -90,3 +91,5 @@
   - [0044: A recipe can recommend other recipes, and sous asks before subscribing to them](adrs/0044-recipe-recommendations.md)
   - [0045: `core` comes from `sous`, and `the-pantry` replaces `sous-recipes`](adrs/0045-core-in-sous-and-the-pantry.md)
   - [0046: A variable with a default is not asked at subscribe or update, unless its priority is high](adrs/0046-variable-priority.md)
+  - [0047: One generated script sets up every new checkout, and Husky is dropped](adrs/0047-worktree-setup.md)
+  - [0048: An empty answer is valid only when its variable sets `allowEmpty: true`](adrs/0048-allow-empty.md)

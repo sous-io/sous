@@ -58,7 +58,7 @@ function ladderFor(ctx: Context): Ladder {
 
 /** One variable as a listing shows it. */
 export function listingOf(variable: DefinedVariable, ladder: Ladder, hidden: string): VariableListing {
-    const resolved = ladder.resolve(variable);
+    const { resolved, ignoredEmpty } = ladder.diagnose(variable);
     // A build takes the default when nothing answers, so the listing shows it in use (gh-229).
     const fallback = resolved === undefined && variable.unanswerable === undefined ? variable.definition.default : undefined;
 
@@ -67,6 +67,7 @@ export function listingOf(variable: DefinedVariable, ladder: Ladder, hidden: str
         answered: resolved !== undefined,
         ...(resolved === undefined ? {} : { value: displayValue(resolved.value, variable.definition.secret, hidden), source: resolved.source }),
         ...(fallback === undefined ? {} : { value: displayValue(String(fallback), variable.definition.secret, hidden), usesDefault: true }),
+        ...(ignoredEmpty?.[0] === undefined ? {} : { ignoredEmpty: ignoredEmpty[0] }),
         storedAs: resolved?.source.envName ?? ladder.bareName(variable),
         storeIn: answerFileFor(variable.definition),
     };

@@ -293,6 +293,15 @@ variables:
   default, for example a placeholder such as `my-team` that every project is expected to replace. Only
   sous 1.4.0 or later reads it: `sous repo release` warns about each recipe that uses it, because sous 1.2.0
   or later but older than 1.4.0 ignores it, and a sous older than 1.2.0 cannot read the manifest at all.
+- **`allowEmpty: true`** makes an empty answer (`NAME=""`) valid. Without it an empty answer is not valid, for
+  an optional variable too: it is refused when given up front, Enter with nothing typed skips an optional
+  question, and an empty value already stored counts as no answer (see
+  [Empty answers](repositories-variables.md#empty-answers)). Set it only when "deliberately empty" means
+  something different from "not answered", for example a prefix that may be blank. Only sous 1.5.0 or later
+  reads it, and `sous repo release` warns about each recipe that uses it; an older sous ignores it and accepts
+  an empty answer for an optional variable only. Taking it away is a tightening, so it is a major bump.
+- **A variable needs no `default`.** Without one, every template, hook and plugin that uses it must handle the
+  missing value; the `about-sous-recipes` skill holds the rules and examples.
 - **`secret: true`** hides the value everywhere sous prints it, and **`scope`** picks the file the answer is
   written to: `shared` for the committed `.sous/.env`, `local` for the gitignored `.sous/.env.local`. A secret
   is always stored locally, so a secret declared `shared` is rejected.

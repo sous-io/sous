@@ -12,7 +12,7 @@
       "version": "1.1.1"
     },
     "communication/agent-conduct": {
-      "hash": "sha256-4600e2d8c83f530fd64cb42c32713d46813e3dc4d44e567cc8c9fc4d927d4bd1",
+      "hash": "sha256-7d137d98a0b0182806bbc038c6eaed9f044609ecb7623d8a832af53e9b3183e5",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
@@ -24,20 +24,19 @@
         "workflow/sources-of-truth",
         "workflow/task-files"
       ],
-      "version": "1.3.2"
+      "version": "1.4.1"
     },
     "communication/control-flow": {
-      "hash": "sha256-323cb35310ec04ef3ba623f83239f0f512ca39b513a9fac67675f716b4e50bad",
+      "hash": "sha256-84066982112c0ee434c392712eb00a328c93bbc8bd9aeb424a594cd72d395b33",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "omakase/house",
         "workflow/agent-memory",
         "workflow/autonomous-work",
-        "workflow/sources-of-truth",
-        "workflow/task-files"
+        "workflow/sources-of-truth"
       ],
-      "version": "1.2.2"
+      "version": "1.3.0"
     },
     "communication/plain-speech": {
       "hash": "sha256-c00d8ea8e1bfef9959a3fd96400d993358f6db1a42ab35a8d4552a4dc5063a8e",
@@ -60,13 +59,13 @@
       "version": "1.0.1"
     },
     "omakase/house": {
-      "hash": "sha256-1edbbf36e1c1942970646deb93cef11986f9ef1a463cb0648e0ad93175f73e6e",
+      "hash": "sha256-2d9fb5f907af47cc03fc138d579de1f12155b493b0f036eda86574630160719f",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "project"
       ],
-      "version": "1.1.1"
+      "version": "1.2.0"
     },
     "reasoning/evidence-and-verification": {
       "hash": "sha256-a25bf70e30a53f10cd507c895b32b0d1ae0b175e3eaf2c10bad8cb22ce9da274",
@@ -96,43 +95,44 @@
       "version": "1.0.2"
     },
     "workflow/agent-memory": {
-      "hash": "sha256-8cfaa668895895f8ec7334dd38340a85b6328bce61b26883ed85b75ccbb7c36c",
+      "hash": "sha256-ccf08b56e8ae9c771eb7835224f0b84da51aa46afcdb8d864ad151b9c50c9626",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "omakase/house"
       ],
-      "version": "1.1.2"
+      "version": "1.1.3"
     },
     "workflow/autonomous-work": {
-      "hash": "sha256-26bfcacdbac8b47fa0b22922313b706b7dd20b2be47e0394c4c43d7c27d15b93",
+      "hash": "sha256-e6b28383c2b9c6877209c09ba96574d9d90bdf06715821adc2758baf93f9e997",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
-        "omakase/house"
+        "omakase/house",
+        "workflow/task-files"
       ],
-      "version": "1.2.3"
+      "version": "1.3.0"
     },
     "workflow/github-projects": {
-      "hash": "sha256-15752ea96d6f7c188d7ea8d4eb9bfbd3b9dbd0eeb7da76debdf383cb4c12d22f",
+      "hash": "sha256-1a9b862ea18f6a839059a990b4a0dd8f4255f5b8fc36f53f27b6df13a6c00789",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "project"
       ],
-      "version": "1.1.5"
+      "version": "1.1.6"
     },
     "workflow/sources-of-truth": {
-      "hash": "sha256-e7ae4494938dbc58f2cb9f3bd2e738092cb632b01631b6cf79e913a604c8f289",
+      "hash": "sha256-92d9f2d84249b39341a340cceeb1f457a6c3637fd39103e4738b87561c5c2680",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "omakase/house"
       ],
-      "version": "1.0.2"
+      "version": "1.1.0"
     },
     "workflow/sub-agent-delegation": {
-      "hash": "sha256-e7b07b5b8af492e00b50f83eb3c2d1094557b0b0ad711a577b9a7ffbc3bdf4a9",
+      "hash": "sha256-2e8289192b5b7c97a72cfd078c75a548572c2d55cb9886f3eb2d622215e237d3",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
@@ -144,16 +144,25 @@
         "workflow/sources-of-truth",
         "workflow/task-files"
       ],
-      "version": "1.1.5"
+      "version": "1.1.6"
     },
     "workflow/task-files": {
-      "hash": "sha256-de77f55ccc6f66371f5df58396f7dd6d2b6322e95b52ace82746135d99f83965",
+      "hash": "sha256-ae099db468e48425a2742acabff7ab7243b56785adafe99765f5bf3283ef52f9",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "omakase/house"
       ],
-      "version": "1.1.1"
+      "version": "2.0.0"
+    },
+    "workflow/worktrees": {
+      "hash": "sha256-45b7c05b62d4104b8df4373fd00461b1330acefc38e9d7223ce4e59df1607d03",
+      "kind": "subscribes",
+      "repo": "the-pantry",
+      "requestedBy": [
+        "omakase/house"
+      ],
+      "version": "1.0.0"
     }
   },
   "repos": {

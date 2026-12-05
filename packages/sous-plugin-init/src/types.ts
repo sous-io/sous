@@ -12,7 +12,9 @@ import type { BuildResult } from "@sous-io/sous-plugin-build/types";
 export type PackageJsonOutcome =
     | { readonly kind: "already-declared"; readonly section: "dependencies" | "devDependencies"; readonly range: string }
     | { readonly kind: "added"; readonly section: "devDependencies"; readonly range: string }
-    | { readonly kind: "no-package-json" };
+    | { readonly kind: "no-package-json" }
+    /** A project already set up, given only the worktree setup: the dependency was not looked at. */
+    | { readonly kind: "left-alone" };
 
 /** `init`. */
 export interface InitInput {
@@ -31,13 +33,21 @@ export interface InitInput {
     dryRun?: boolean;
     noBuild?: boolean;
     /**
-     * Installs the git hooks (`--hooks`) or not (`--no-hooks`). Left out, init asks when the
-     * project has a `.git` folder, and `yes` installs them.
+     * Installs the git hooks, the worktree script and the Claude Code settings edits (`--hooks`) or
+     * not (`--no-hooks`). Left out, init asks when the project has a `.git` folder, and `yes`
+     * installs them. On a project already set up, it installs them and leaves `.sous/` alone.
      */
     hooks?: boolean;
-    /** Also installs the hooks that run after a pull and a rebase (`--pull-hooks`); passed to `init.hooks`. */
+    /**
+     * Writes only `scripts/init-new-worktree.mjs` (`--worktree-script`). On a project already set
+     * up, it writes the script and leaves `.sous/` alone.
+     */
+    worktreeScript?: boolean;
+    /** Leaves out the hooks that run after a pull and a rebase (`--no-pull-hooks`); passed to `init.hooks`. */
     pullHooks?: boolean;
-    /** Runs the package manager's install after installing the hooks (`--install`) or not (`--no-install`); passed to `init.hooks`. */
+    /** Replaces the hook and script files that already exist, asking before each one unless `yes` (`--overwrite`). */
+    overwrite?: boolean;
+    /** No longer does anything: the hooks need no install to turn on. Kept so old command lines still run. */
     install?: boolean;
 }
 
@@ -48,39 +58,50 @@ export type GitHookName = "post-checkout" | "post-merge" | "post-rewrite";
 export interface InitHooksInput {
     /** The project root, which holds `.sous/`. Default: the project sous found, else the working directory. */
     directory?: string;
-    /** Also installs `post-merge` and `post-rewrite`. Left out, it asks; `yes` leaves them out. */
+    /** Installs `post-merge` and `post-rewrite` too (the default); `false` leaves them out. */
     pullHooks?: boolean;
-    /** Runs the package manager's install at the end. Left out, it asks; `yes` runs it. */
-    install?: boolean;
-    /** Answers every question with its default: no pull hooks, run the install. */
+    /** Replaces the files that already exist, asking before each one unless `yes`. */
+    overwrite?: boolean;
+    /** Answers every question with yes: with `overwrite`, replaces every existing file without asking. */
     yes?: boolean;
     dryRun?: boolean;
+    /** No longer does anything: the hooks need no install to turn on. Kept so old command lines still run. */
+    install?: boolean;
 }
 
-/** One file `init.hooks` wrote, or in a dry run would write. */
+/** One file `init.hooks` wrote, kept, or in a dry run would write. */
 export interface HookFileChange {
     readonly file: string;
-    /** `created` for a new file, `added` when Sous's block went into an existing one, `updated` when the block was already there and changed. */
-    readonly change: "created" | "added" | "updated" | "unchanged";
+    /**
+     * `created` for a new file, `overwritten` when an existing one was replaced (`--overwrite`),
+     * `updated` when sous added to it (the package script), `kept` when it exists and was left as it
+     * is, `unchanged` when it already held exactly what sous would write.
+     */
+    readonly change: "created" | "overwritten" | "updated" | "kept" | "unchanged";
 }
+
+/** Which of the worktree setup's files to write: all of them, or only the script. */
+export type WorktreeSetupParts = "all" | "script";
 
 /** What `init.hooks` did. */
 export type InitHooksResult =
     | {
           readonly installed: true;
           readonly root: string;
-          /** `husky` with a `package.json`, `git` (the repository's hooks folder) without one. */
-          readonly via: "husky" | "git";
+          /** What was written: everything, or only the worktree script. */
+          readonly parts: WorktreeSetupParts;
+          /** The folder the hooks are in, relative to the project root; none when only the script was written. */
+          readonly hooksFolder?: string;
           readonly hooks: readonly GitHookName[];
+          /** Whether `core.hooksPath` was set (or, in a dry run, would be) to the hooks folder in this clone. */
+          readonly hooksPathSet: boolean;
           readonly files: readonly HookFileChange[];
-          /** The package manager, with a `package.json`. */
+          /** The package manager the script runs, with a `package.json`. */
           readonly manager?: string;
-          /** The command each hook runs. */
-          readonly hookCommand: string;
-          /** The package script that runs `sous build` after an install, and its text. */
-          readonly script?: { readonly name: "prepare" | "postinstall"; readonly text: string };
-          /** The package manager's install at the end: run, declined, failed, or not offered. */
-          readonly install: { readonly command: string; readonly outcome: "ran" | "failed" | "declined" | "skipped" | "planned"; readonly exitCode?: number } | undefined;
+          /** The command the script builds the agent files with. */
+          readonly buildCommand: string;
+          /** The package script that sets a checkout up after an install, and its text. */
+          readonly script?: { readonly name: string; readonly text: string };
           readonly dryRun: boolean;
       }
     | {

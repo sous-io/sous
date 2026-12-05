@@ -1,18 +1,11 @@
 /**
- * `sous doctor`'s check that the git hooks are installed, when the project was set up with them.
+ * `sous doctor`'s check that a project's git hooks are on in this clone.
  *
- * Nothing records that a project chose hooks, so the check reads what `sous init hooks` committed:
- *
- * - With Husky (a `package.json`): a file in `.husky/` holding Sous's marked block. The hooks are
- *   turned on in this clone when git's hooks folder is Husky's `.husky/_`, which Husky's own command
- *   sets when the package script runs it during an install. A fresh clone whose install has not run
- *   has the files and not the folder: that is the problem this check finds.
- * - Without a `package.json`: the hook lives in the repository's own hooks folder, which is never
- *   committed, so a clone that lacks it looks the same as a project that never had one. The check
- *   reports that it cannot tell, and changes nothing.
- *
- * The fix runs `init.hooks` with the install, which writes the same blocks again (unchanged) and
- * runs the package manager's install, turning Husky on.
+ * `sous init hooks` commits the hooks in `.githooks/`, but git runs them only once the clone's own
+ * `core.hooksPath` points there, and a clone does not copy that setting. The worktree script sets it
+ * on its first run (a fresh clone's first install runs it); until then the hooks are off. That is
+ * the only thing this check reports. A project without a `.githooks/` folder gets no message, and the
+ * fix only sets `core.hooksPath`: it never writes a hook file.
  */
 
 import fs from "node:fs";
@@ -20,19 +13,7 @@ import path from "node:path";
 import type { Context } from "@sous-io/sous-plugin-api";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
 import { DOCTOR_CHECK_ORDER, type DoctorCheckEntity, type DoctorCheckResult } from "@sous-io/sous-plugin-doctor";
-import { DEFAULT_HOOKS, HOOK_BLOCK_START, HUSKY_DIR, PULL_HOOKS } from "./hooks.js";
-import type { GitHookName, InitHooksResult } from "./types.js";
-
-/** The hooks whose file holds Sous's block, in a folder. */
-export function hooksWithBlock(folder: string): GitHookName[] {
-    return [...DEFAULT_HOOKS, ...PULL_HOOKS].filter((hook) => {
-        try {
-            return fs.readFileSync(path.join(folder, hook), "utf8").includes(HOOK_BLOCK_START);
-        } catch {
-            return false;
-        }
-    });
-}
+import { HOOKS_FOLDER } from "./hooks.js";
 
 /** The real path of a directory, or the path itself when it cannot be resolved. */
 function real(directory: string): string {
@@ -43,75 +24,50 @@ function real(directory: string): string {
     }
 }
 
-/** Git's hooks folder for this clone (`core.hooksPath` when set), or `undefined` outside a repository. */
-async function gitHooksFolder(ctx: Context, root: string): Promise<string | undefined> {
-    if (!ctx.services.has("git.runner")) {
-        return undefined;
-    }
-
-    const result = await (ctx.services.get("git.runner") as GitRunner).run(["rev-parse", "--git-path", "hooks"], { cwd: root, reject: false });
-
-    return result.exitCode === 0 && result.stdout.trim() !== "" ? path.resolve(root, result.stdout.trim()) : undefined;
+/** The git runner, when the git plugin is loaded. */
+function gitOf(ctx: Context): GitRunner | undefined {
+    return ctx.services.has("git.runner") ? (ctx.services.get("git.runner") as GitRunner) : undefined;
 }
 
 /** What the check finds. */
 export async function checkGitHooks(ctx: Context): Promise<DoctorCheckResult> {
     const root = ctx.project?.root;
+    const git = gitOf(ctx);
 
-    if (root === undefined) {
-        return { status: "skipped", summary: "There is no project here." };
+    if (root === undefined || git === undefined || !fs.statSync(path.join(root, HOOKS_FOLDER), { throwIfNoEntry: false })?.isDirectory()) {
+        return { status: "ok" };
     }
 
-    const husky = hooksWithBlock(path.join(root, HUSKY_DIR));
-    const folder = await gitHooksFolder(ctx, root);
+    const tracked = await git.run(["ls-files", "--", HOOKS_FOLDER], { cwd: root, reject: false });
 
-    if (folder === undefined) {
-        return husky.length === 0 ? { status: "ok", summary: "The project is not in a git repository, so it has no git hooks." } : { status: "skipped", summary: "Git cannot read this project's repository, so the hooks could not be checked." };
+    if (tracked.exitCode !== 0 || tracked.stdout.trim() === "") {
+        return { status: "ok" };
     }
 
-    if (husky.length > 0) {
-        const huskyFolder = path.join(root, HUSKY_DIR, "_");
+    const setting = (await git.run(["config", "core.hooksPath"], { cwd: root, reject: false })).stdout.trim();
 
-        if (real(folder) === real(huskyFolder) && fs.existsSync(huskyFolder)) {
-            return { status: "ok", summary: `The git hooks run through Husky: ${husky.join(", ")}.` };
-        }
-
-        return {
-            status: "problem",
-            summary: `The project was set up with git hooks (${husky.join(", ")} in ${HUSKY_DIR}/), but they are not turned on in this clone.`,
-            details: [`Git runs the hooks in ${folder}; Husky's are in ${huskyFolder}, which its command sets up during the package manager's install.`],
-            fix: "Install the git hooks and run the package manager's install",
-            hint: "Run 'sous init hooks --install'.",
-        };
+    if (setting !== "" && real(path.resolve(root, setting)) === real(path.join(root, HOOKS_FOLDER))) {
+        return { status: "ok" };
     }
 
-    const own = hooksWithBlock(folder);
-
-    if (own.length > 0) {
-        return { status: "ok", summary: `The git hooks are installed: ${own.join(", ")}.` };
-    }
-
-    return { status: "ok", summary: "No git hooks from 'sous init hooks' were found. A project without a package.json keeps them outside git, so a new clone cannot tell; 'sous init hooks' installs them." };
+    return {
+        status: "problem",
+        summary: `This project has git hooks in ${HOOKS_FOLDER}/, but they are off in this clone.`,
+        details: [setting === "" ? "Git's core.hooksPath setting is not set in this clone, so git runs no hooks from the project." : `Git's core.hooksPath setting names ${setting}, so git runs the hooks there instead.`],
+        fix: `Point git at ${HOOKS_FOLDER}/ in this clone`,
+        hint: `Run 'git config core.hooksPath ${HOOKS_FOLDER}'.`,
+    };
 }
 
 /** The check, at its reserved place. */
 export const gitHooksCheck: DoctorCheckEntity = {
     id: "git-hooks",
     order: DOCTOR_CHECK_ORDER.gitHooks,
-    description: "The git hooks are installed, when the project was set up with them",
+    description: "The project's git hooks are on in this clone",
     check: (ctx) => checkGitHooks(ctx),
     async fix(ctx) {
-        const root = ctx.project!.root;
-        const pullHooks = hooksWithBlock(path.join(root, HUSKY_DIR)).some((hook) => (PULL_HOOKS as readonly string[]).includes(hook));
-        const result = (await ctx.run("init.hooks", { directory: root, install: true, pullHooks })).toPlain() as unknown as InitHooksResult;
+        await gitOf(ctx)!.run(["config", "core.hooksPath", HOOKS_FOLDER], { cwd: ctx.project!.root });
 
-        if (!result.installed) {
-            return { summary: `The git hooks were not installed: ${result.reason}`, details: [...result.manual] };
-        }
-
-        return {
-            summary: result.install?.outcome === "ran" ? `The git hooks are installed, and '${result.install.command}' ran.` : "The git hooks are written.",
-            details: result.files.map((file) => `${file.file}: ${file.change}`),
-        };
+        return { summary: `Git runs the hooks in ${HOOKS_FOLDER}/ in this clone.` };
     },
 };

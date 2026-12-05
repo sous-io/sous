@@ -466,6 +466,9 @@ opt-out outlives it. Like any switched-off subscription, `core` keeps its pin in
 `sous subscription add core` clears the opt-out again. If you remove `core`, make sure
 something else tells your agents not to edit generated files.
 
+To keep the `core` skills but leave out its one memory (the short note, loaded in every session, that
+points agents at them), list it under `recipes.memories.exclude` instead: `exclude: ["core/sous-skills"]`.
+
 ## Switch a subscription off
 
 A subscription stays in the config with `enabled: false`, so the opt-out is visible. A switched-off

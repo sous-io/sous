@@ -242,8 +242,9 @@ The rules for the list:
   asks before each fix, and `--dry-run` changes nothing (S11).
 - **C103.** A user can upgrade sous itself (`sous upgrade`) and update the project's recipes
   (`sous update`), and use the short command aliases (`ns`, `sub`, `rc`, `cfg`, `ls`, `rm`; S11).
-- **C104.** A user can install git hooks that build Sous's output in each new worktree
-  (`sous init hooks`, or `sous init --hooks`, `--pull-hooks`; S14).
+- **C104.** A user can set a project up so each new checkout (a worktree, a clone, a branch checkout, a
+  pull, a rebase) gets its dependencies and Sous's output, through a generated script, git hooks and a
+  Claude Code `SessionStart` hook (`sous init hooks`, `sous init --hooks`, `sous init --worktree-script`; S14).
 - **C105.** A user's project gets a commented JSONC config, a memories source and a starter memory
   from `sous init`, and no build writes a root instruction file (S14).
 - **C106.** A user can move each harness's memories file (`memoriesOutputPath`) or switch it off,
@@ -255,6 +256,10 @@ The rules for the list:
   memories (S16).
 
 ## Changes
+
+### 2026-12-05: New checkouts
+
+C104 names the worktree setup that replaced the Husky hooks (S14, "Changes", 2026-12-05).
 
 ### 2026-12-03: The project's own recipes
 

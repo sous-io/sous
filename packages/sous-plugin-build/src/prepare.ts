@@ -145,7 +145,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     }
 
     const skipped = active.skipped();
-    const { unanswered, unanswerable } = ctx.services.get("recipe-answers.answers").get();
+    const { unanswered, unanswerable, emptyAnswers } = ctx.services.get("recipe-answers.answers").get();
     const followsSous = builtInPins(subscriptions, current);
     // 5. A retired recipe skipped on this machine is not built here, so nothing is said about it.
     const notBuilt = new Set(skipped.map((recipe) => recipe.key));
@@ -159,6 +159,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         skipped,
         unanswered,
         unanswerable,
+        ...(emptyAnswers === undefined || emptyAnswers.length === 0 ? {} : { emptyAnswers }),
         ...(followsSous.length === 0 ? {} : { followsSous }),
         ...(retired.length === 0 ? {} : { retired }),
     };

@@ -141,6 +141,16 @@ export const MANIFEST_FEATURES: readonly ManifestFeature[] = [
             return index === -1 ? undefined : `variables[${index}] ('${manifest.variables![index]!.name}') priority`;
         },
     },
+    {
+        uses: "gives a variable 'allowEmpty'",
+        since: "1.5.0",
+        whenDropped: "ignores 'allowEmpty' and accepts an empty answer for an optional variable, and never for a required one, as that sous always has",
+        where: (manifest) => {
+            const index = (manifest.variables ?? []).findIndex((definition) => definition.allowEmpty !== undefined);
+
+            return index === -1 ? undefined : `variables[${index}] ('${manifest.variables![index]!.name}') allowEmpty`;
+        },
+    },
 ];
 
 /**

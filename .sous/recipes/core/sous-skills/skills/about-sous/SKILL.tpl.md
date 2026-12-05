@@ -77,6 +77,11 @@ which is read-only build input: an edit there is lost and reaches nobody. Change
 
 YOU MUST load `about-sous-repos` before running these commands.
 
+`sous repo contribute` is ALWAYS the default way to change a recipe's file, because the steps a
+contribution needs are built into it. Open a pull request directly in the recipe's repository
+only when the user explicitly asks for one. When a sous command fails, report the failure to the
+user, with the command and its output, so sous can be fixed; NEVER work around it.
+
 ## Where Your Skills Live
 
 Skills for this project live at `{{ skillsRoot }}`. That is the source directory Sous
@@ -154,6 +159,25 @@ migrations, please run 'sous migrate' or 'sous doctor', first", listing each que
 `sous migrate --dry-run` to see what would run, ask the user each listed question, then run
 `sous migrate --answer <name>=<value>` with their answers. `--yes` takes every default without
 asking the user; use it only when the user agrees to the defaults.
+
+## New Checkouts
+
+In a project set up with `sous init hooks`, a new checkout gets its dependencies and agent files
+without anyone running sous. What is covered:
+
+- `git worktree add`, a branch checkout, a pull and a rebase: the hooks in `.githooks/` run
+  `scripts/init-new-worktree.mjs`, which copies the gitignored files listed at its top from the
+  main checkout, installs and builds when needed.
+- A fresh clone: its first install runs the script through the package script (`prepare`, or
+  `postinstall` for Yarn). Until then git runs none of the hooks.
+- A Claude Code session that starts in a checkout without the agent files: the `SessionStart`
+  hook in `.claude/settings.json` builds them in the background and says so at the start of the
+  session. Read the memories file once its log says the checkout is ready.
+
+Not covered: a cloud session or CI (an install with `CI` set builds nothing), a worktree created
+without checking files out (`git worktree add --no-checkout`), and a project without the hooks.
+When the agent files are missing and nothing is building them, run
+`node scripts/init-new-worktree.mjs`, or `sous build` in a project without the script.
 
 ## Sous's Own Documentation
 

@@ -12,6 +12,10 @@
  * 5. bare       the definition's own `env` name, or the shared form
  * ```
  *
+ * An empty value (`NAME=` or `NAME=""`) answers only a definition that allows one
+ * (`allowEmpty: true`). For any other it is passed over, as though the name were not set, and the
+ * diagnosis lists it under `ignoredEmpty`, so a report can say the variable is unanswered and why.
+ *
  * Within a rung the shell environment wins, then `.sous/.env.local`, then `.sous/.env`: the order
  * the env files are loaded in, so what the ladder reports is what a build sees. The three layers
  * are kept apart, so a report can say where an answer came from.
@@ -24,6 +28,7 @@ import type { Environment } from "@sous-io/sous-plugin-api";
 import type { EnvFileKind, EnvFileValues } from "@sous-io/sous-plugin-config-files/types";
 import type { VariablesNames } from "@sous-io/sous-plugin-variables/types";
 import { mappedNamesFor } from "./mappings.js";
+import { allowsEmpty, isEmptyAnswer } from "./validate.js";
 import type {
     AnswerDiagnosis,
     AnswerSource,
@@ -193,15 +198,25 @@ export class Ladder implements RecipeAnswersLadder {
             return { candidates };
         }
 
+        const ignoredEmpty: AnswerSource[] = [];
+        const withIgnored = (): Pick<AnswerDiagnosis, "ignoredEmpty"> => (ignoredEmpty.length === 0 ? {} : { ignoredEmpty });
+
         for (const candidate of candidates) {
             const hit = this.lookup(candidate.envName);
 
-            if (hit !== undefined) {
-                return { resolved: { value: hit.value, source: { ...candidate, file: hit.file } }, candidates };
+            if (hit === undefined) {
+                continue;
             }
+
+            if (isEmptyAnswer(hit.value) && !allowsEmpty(variable.definition)) {
+                ignoredEmpty.push({ ...candidate, file: hit.file });
+                continue;
+            }
+
+            return { resolved: { value: hit.value, source: { ...candidate, file: hit.file } }, candidates, ...withIgnored() };
         }
 
-        return { candidates };
+        return { candidates, ...withIgnored() };
     }
 
     /** Records a stored value, so later lookups in the same run see it. */

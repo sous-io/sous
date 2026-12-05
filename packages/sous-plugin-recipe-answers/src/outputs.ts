@@ -125,9 +125,13 @@ export function variableListOutput(listings: readonly VariableListing[], hidden:
                 listing.variable.unanswerable !== undefined
                     ? "not answerable alongside another version of this recipe"
                     : listing.usesDefault === true
-                      ? "its default; no answer is stored"
+                      ? listing.ignoredEmpty === undefined
+                          ? "its default; no answer is stored"
+                          : `its default; ${listing.ignoredEmpty.envName} is empty, which this variable does not allow`
                       : listing.source === undefined
-                        ? "nothing yet"
+                        ? listing.ignoredEmpty === undefined
+                            ? "nothing yet"
+                            : `nothing yet; ${listing.ignoredEmpty.envName} is empty, which this variable does not allow`
                         : `${rungLabel(listing.source.rung)}, ${sourceLabel(listing.source.file)}`,
         }));
 
@@ -155,11 +159,20 @@ export function variableDetailOutputs(detail: VariableDetail, hidden: string, so
     const resolved = detail.diagnosis.resolved;
     const key = recipeKey(variable.recipe);
 
-    const rows = detail.diagnosis.candidates.map((candidate) => ({
-        envName: candidate.envName,
-        rung: rungLabel(candidate.rung),
-        status: candidate.envName === resolved?.source.envName ? `answered it, from ${sourceLabel(resolved.source.file)}` : "not set",
-    }));
+    const rows = detail.diagnosis.candidates.map((candidate) => {
+        const empty = detail.diagnosis.ignoredEmpty?.find((source) => source.envName === candidate.envName);
+
+        return {
+            envName: candidate.envName,
+            rung: rungLabel(candidate.rung),
+            status:
+                candidate.envName === resolved?.source.envName
+                    ? `answered it, from ${sourceLabel(resolved.source.file)}`
+                    : empty !== undefined
+                      ? `empty, from ${sourceLabel(empty.file)}; ignored, since this variable does not allow an empty answer`
+                      : "not set",
+        };
+    });
 
     return withOneLabelWidth([
         new IntentOutput({

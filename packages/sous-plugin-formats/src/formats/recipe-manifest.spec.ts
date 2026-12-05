@@ -758,6 +758,30 @@ describe("recipe manifest variable definitions", () => {
   });
 
   /**
+   * `allowEmpty` says whether an empty answer is valid. Only a boolean is read,
+   * and nothing is filled in when it is left out, so it means false and a release
+   * copies it to the index only when written.
+   *
+   * withVariable({ ..., allowEmpty: true }).variables[0].allowEmpty;  // -> true
+   * withVariable({ ... }).variables[0].allowEmpty;                    // -> undefined
+   * withVariable({ ..., allowEmpty: "yes" });                         // -> ConfigError naming allowEmpty
+   */
+  it("should read allowEmpty as a boolean, leave it out when absent, and refuse anything else", () => {
+    for (const value of [true, false]) {
+      const { manifest, warnings } = parseWithWarnings(
+        withVariable({ name: "teamName", type: "string", prompt: "Team?", required: false, allowEmpty: value })
+      );
+      expect(manifest.variables?.[0]?.allowEmpty).toBe(value);
+      expect(warnings).toEqual([]);
+    }
+
+    const parsed = parseRecipeManifest(withVariable({ name: "teamName", type: "string", prompt: "Team?" }), SOURCE);
+    expect(parsed.variables?.[0]).not.toHaveProperty("allowEmpty");
+
+    expect(expectRejectMessage(withVariable({ name: "teamName", type: "string", prompt: "Team?", allowEmpty: "yes" }))).toContain("variables[0].allowEmpty:");
+  });
+
+  /**
    * A pattern that is not a compilable regular expression is rejected before it
    * can fail at question time.
    */

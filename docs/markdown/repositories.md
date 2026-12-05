@@ -242,7 +242,9 @@ Every project trusts two repositories without `sous repo add`:
   Nothing in it is subscribed until you subscribe to it.
 
 `core` is the exception. It holds the skills that teach an agent what sous is, why generated files
-must not be hand-edited and where the source of a managed file lives; without them an agent will
+must not be hand-edited and where the source of a managed file lives, and one memory, loaded in
+every session, that points the agent at them (`recipes.memories.exclude` leaves it out, as for any
+recipe; see [Consuming recipes](repositories-consuming.md)); without them an agent will
 cheerfully edit a compiled `CLAUDE.md`. So `core` is subscribed in every project, pinned to the
 sous CLI version you are running, and a copy ships inside the package and seeds the store on first
 run, so a fresh install needs no network at all.

@@ -26,9 +26,10 @@ describe("sous-plugin-init registration", () => {
 
         const schema = (init!.input as any)["~standard"].jsonSchema?.input({ target: "draft-2020-12" });
 
-        expect(Object.keys(schema.properties)).toEqual(["directory", "name", "yes", "moveIncludes", "copyIncludes", "leaveIncludes", "dryRun", "noBuild", "hooks", "pullHooks", "install"]);
-        // Left out, these three ask, so none has a default.
+        expect(Object.keys(schema.properties)).toEqual(["directory", "name", "yes", "moveIncludes", "copyIncludes", "leaveIncludes", "dryRun", "noBuild", "hooks", "worktreeScript", "pullHooks", "overwrite", "install"]);
+        // Left out, the hooks question is asked, so it has no default.
         expect([schema.properties.hooks.default, schema.properties.pullHooks.default, schema.properties.install.default]).toEqual([undefined, undefined, undefined]);
+        expect(init!.cli?.flags).toMatchObject({ install: { hidden: true } });
     });
 
     /** It should add `sous init hooks` as a command of its own, under init. */
@@ -41,7 +42,7 @@ describe("sous-plugin-init registration", () => {
 
         const schema = (hooks!.input as any)["~standard"].jsonSchema?.input({ target: "draft-2020-12" });
 
-        expect(Object.keys(schema.properties)).toEqual(["directory", "pullHooks", "install", "yes", "dryRun"]);
+        expect(Object.keys(schema.properties)).toEqual(["directory", "pullHooks", "overwrite", "yes", "dryRun", "install"]);
     });
 
     /** Its handler should load on demand. */

@@ -51,7 +51,7 @@ export default {
     await t.step("init --dry-run lists files and writes nothing", () => {
       const r = expectExit(t.sous(["init", "--dry-run"]));
       assert.equal(t.exists(".sous"), false);
-      assert.equal(t.exists(".husky"), false);
+      assert.equal(t.exists(".githooks"), false);
       expectIncludes(r.stdout + r.stderr, "sous.config.jsonc", "init --dry-run");
     });
 
@@ -76,7 +76,7 @@ export default {
         ".sous/conf.d/README.md",
         ".sous/sous.lock.json",
       ]) assert.ok(t.exists(file), `missing ${file}`);
-      for (const file of [".sous/sous.config.js", "AGENTS.md", ".husky"]) assert.equal(t.exists(file), false, `unexpected ${file}`);
+      for (const file of [".sous/sous.config.js", "AGENTS.md", ".githooks", "scripts/init-new-worktree.mjs"]) assert.equal(t.exists(file), false, `unexpected ${file}`);
       assert.ok(t.exists(SKILL), "core skills were not written");
       expectNotIncludes(r.stderr, "does not load", "init stderr");
       assert.match(t.read(".sous/MEMORIES.tpl.md"), /\n@memories\/\*\*\/\*\.md\n@#memories\/\*\*\/\*\.md\n$/);
@@ -206,28 +206,48 @@ export default {
       assert.doesNotMatch(r.stderr, NODE_WARNING);
     });
 
-    await t.step("init --hooks --no-install sets up Husky, the prepare script and post-checkout", () => {
-      const dir = t.project({ name: "hooked-proj", packageJson: { scripts: { prepare: "echo before" } } });
-      expectExit(t.sous(["init", "--hooks", "--no-pull-hooks", "--no-install", "--no-build"], { cwd: dir }));
+    await t.step("init --hooks sets up .githooks, the worktree script and the prepare script", () => {
+      const dir = t.project({ dir: "hooked-proj", name: "hooked-proj", packageJson: { scripts: { prepare: "echo before" } } });
+      expectExit(t.sous(["init", "--hooks", "--no-pull-hooks", "--no-build"], { cwd: dir }));
       const pkg = JSON.parse(t.read("package.json", dir));
-      assert.equal(pkg.scripts.prepare, "echo before && (husky && sous build || exit 0)");
-      assert.ok(pkg.devDependencies.husky, "husky was not added");
-      const hook = t.read(".husky/post-checkout", dir);
-      expectIncludes(hook, "# >>> sous managed: init hooks", ".husky/post-checkout");
-      expectIncludes(hook, "npm install || echo", ".husky/post-checkout");
-      assert.equal(t.exists(".husky/post-merge", dir), false);
+      assert.equal(pkg.scripts.prepare, "echo before && node scripts/init-new-worktree.mjs after-install");
+      assert.equal(pkg.devDependencies.husky, undefined, "husky was added");
+      expectIncludes(t.read(".githooks/post-checkout", dir), 'node scripts/init-new-worktree.mjs post-checkout "$@"', ".githooks/post-checkout");
+      assert.equal(t.exists(".githooks/post-merge", dir), false);
+      expectIncludes(t.read("scripts/init-new-worktree.mjs", dir), 'const PACKAGE_MANAGER = "npm";', "the worktree script");
+      expectIncludes(t.read(".sous/conf.d/300-worktree-setup.jsonc", dir), "hooks.SessionStart", "the settings layer");
+      assert.equal(t.sh("git config core.hooksPath", { cwd: dir }).stdout.trim(), ".githooks");
     });
 
-    await t.step("without a package.json, the post-checkout hook builds a new worktree", () => {
+    await t.step("init on a project already set up: --hooks keeps existing files, --overwrite --yes replaces them", () => {
+      const dir = `${t.root}/hooked-proj`;
+      const r = t.sous(["init"], { cwd: dir });
+      assert.notEqual(r.code, 0);
+      expectIncludes(r.stderr, "--worktree-script", "init stderr");
+      t.write(".githooks/post-checkout", "#!/bin/sh\n", dir);
+      expectExit(t.sous(["init", "--hooks", "--no-pull-hooks"], { cwd: dir }));
+      expectNotIncludes(t.read(".githooks/post-checkout", dir), "init-new-worktree", ".githooks/post-checkout");
+      const refused = t.sous(["init", "hooks", "--overwrite", "--no-pull-hooks"], { cwd: dir });
+      assert.notEqual(refused.code, 0);
+      expectIncludes(refused.stderr, "--yes", "init hooks --overwrite stderr");
+      expectExit(t.sous(["init", "hooks", "--overwrite", "--yes", "--no-pull-hooks"], { cwd: dir }));
+      expectIncludes(t.read(".githooks/post-checkout", dir), "init-new-worktree", ".githooks/post-checkout");
+    });
+
+    await t.step("without a package.json, the hooks build a new worktree and copy its gitignored files", () => {
       const dir = `${t.root}/plain-proj`;
       // The image points every repository's hooks at the read-only /e2e/hooks (the push allowlist);
-      // this project never pushes, so it gets git's own hooks folder back for sous to write in.
-      t.sh(`mkdir -p ${dir} && cd ${dir} && git init -q && git config user.email e2e@example.test && git config user.name e2e && git config core.hooksPath ${dir}/.git/hooks`);
+      // this project never pushes, and its hooks go to .githooks/, which init points git at.
+      t.sh(`mkdir -p ${dir} && cd ${dir} && git init -q && git config user.email e2e@example.test && git config user.name e2e`);
       expectExit(t.sous(["init", "--yes"], { cwd: dir }));
-      assert.ok(t.exists(".git/hooks/post-checkout", dir), "the hook was not written");
+      assert.ok(t.exists(".githooks/post-checkout", dir), "the hook was not written");
+      assert.equal(t.sh("git config core.hooksPath", { cwd: dir }).stdout.trim(), ".githooks");
+      expectIncludes(t.read(".claude/settings.json", dir), "init-new-worktree.mjs", ".claude/settings.json");
+      t.sh("echo ANSWER=1 >> .sous/.env.local", { cwd: dir });
       // `t.sh` runs a login shell, which resets PATH; the hook finds `sous` only on the PATH sous runs with.
       const added = t.sh(`export PATH="${process.env.PATH}" && git add -A && git commit -qm init && git worktree add -q ../plain-proj-wt`, { cwd: dir });
       assert.ok(t.exists(`${t.root}/plain-proj-wt/${SKILL}`), `the hook did not build the new worktree:\n${added.stdout}\n${added.stderr}`);
+      expectIncludes(t.read(`${t.root}/plain-proj-wt/.sous/.env.local`), "ANSWER=1", "the copied .env.local");
     });
   },
 };

@@ -45,6 +45,9 @@ importers:
       '@sous-io/sous-plugin-build':
         specifier: workspace:*
         version: link:../sous-plugin-build
+      '@sous-io/sous-plugin-bun':
+        specifier: workspace:*
+        version: link:../sous-plugin-bun
       '@sous-io/sous-plugin-claude-code':
         specifier: workspace:*
         version: link:../sous-plugin-claude-code
@@ -296,6 +299,22 @@ importers:
       '@types/semver':
         specifier: ^7.8.0
         version: 7.8.0
+
+  packages/sous-plugin-bun:
+    dependencies:
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-update':
+        specifier: workspace:*
+        version: link:../sous-plugin-update
+    devDependencies:
+      '@sous-io/sous-lib-core':
+        specifier: workspace:*
+        version: link:../sous-lib-core
 
   packages/sous-plugin-claude-code:
     dependencies:

@@ -1,0 +1,20 @@
+{
+    "permissions": {
+        "deny": ["AskUserQuestion", "EnterPlanMode"],
+        "additionalDirectories": ["~/worktrees"]
+    },
+    "hooks": {
+        "SessionStart": [
+            {
+                "matcher": "startup",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node \"$CLAUDE_PROJECT_DIR/scripts/init-new-worktree.mjs\" session-start",
+                        "timeout": 60
+                    }
+                ]
+            }
+        ]
+    }
+}

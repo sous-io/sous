@@ -6,7 +6,7 @@
  * definition:
  *
  * - `secret` when any definition is secret, `scope: local` when any is local, `required` when any is
- *   required, `priority: high` when any is high;
+ *   required, `priority: high` when any is high, `allowEmpty: true` only when every one allows it;
  * - only the values every definition accepts: the shared `enum` options, the highest `min` and
  *   `minLength`, the lowest `max` and `maxLength`, and every `pattern`;
  * - the first definition's prompt, description and example, and the first `default` that passes the
@@ -148,6 +148,7 @@ export function combineDefinitions(definers: readonly Definer[]): Combination {
     delete rest.default;
     delete rest.env;
     delete rest.priority;
+    delete rest.allowEmpty;
 
     const combined: AnswerDefinition = {
         ...rest,
@@ -156,6 +157,7 @@ export function combineDefinitions(definers: readonly Definer[]): Combination {
         scope: definers.some((entry) => entry.definition.scope === "local") ? "local" : "shared",
         required: definers.some((entry) => entry.definition.required),
         ...(definers.some((entry) => entry.definition.priority === VariablePriority.High) ? { priority: VariablePriority.High } : {}),
+        ...(definers.every((entry) => entry.definition.allowEmpty === true) ? { allowEmpty: true } : {}),
         ...(Object.keys(validate).length === 0 ? {} : { validate }),
         ...(patterns.length > 1 ? { patterns } : {}),
     };

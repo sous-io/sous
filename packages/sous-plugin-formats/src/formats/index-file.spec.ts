@@ -216,6 +216,28 @@ describe("parseIndexFile()", () => {
   });
 
   /**
+   * A recorded definition carries `allowEmpty` as its manifest wrote it, and the
+   * index refuses a value that is not a boolean, as the manifest does.
+   *
+   * parseIndexFile(indexWith({ allowEmpty: true }));   // -> variables[0].allowEmpty === true
+   * parseIndexFile(indexWith({ allowEmpty: "yes" }));  // -> throws, naming 'allowEmpty'
+   */
+  it("should read a recorded allowEmpty and refuse one that is not a boolean", () => {
+    const withAllowEmpty = (allowEmpty: unknown) => {
+      const index = validIndex() as Record<string, any>;
+      index.recipes["workflow/task-files"].versions["1.0.0"].variables = [
+        { name: "board", type: "string", prompt: "Which board?", description: "The board the task files link to.", example: "Sous", required: false, allowEmpty },
+      ];
+      return index;
+    };
+
+    const parsed = parseIndexFile(withAllowEmpty(true), SOURCE);
+    expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.variables![0]!.allowEmpty).toBe(true);
+
+    expect(expectRejectMessage(withAllowEmpty("yes"))).toContain("allowEmpty");
+  });
+
+  /**
    * Keeping unknown fields does not loosen the known ones: a field this sous
    * defines is still checked in full, next to a field it does not.
    */

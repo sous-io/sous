@@ -2279,3 +2279,53 @@ The built-in repositories are now `sous` (which publishes `core` and cannot be s
 - **New** in `sous-plugin-recipes/src/part-a/intents/outputs.spec.ts`: "should describe a question by its default and its priority". In `sous/test/integration/subscription-update.test.ts`: "variables with a default at subscribe and update (gh-191)".
 - **New** in `sous-plugin-authoring`: "should warn which sous reads a variable's priority" (`src/release/release.spec.ts`) and "checkManifestFeatures()" (`src/shared/repository.spec.ts`). The `recommends` warning keeps its text; it now comes from the one list of manifest features and the first sous that reads each.
 - **New** in `sous-plugin-formats`: `priority` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-recipe-answers`: "askForMissing() while subscribing or updating" and the defaults in `askSummary()` (`ask.spec.ts`), the combined priority (`combine.spec.ts`), a definitions file's priority (`definitions.spec.ts`), and "asking for a subscription or an update (gh-191)" (`test/plugin.test.ts`).
+
+### An empty answer is valid only with `allowEmpty: true` (sous-plugin-formats, sous-plugin-recipe-answers, sous-plugin-build, sous-plugin-authoring; gh-320)
+
+- **Changed** "should accept an empty answer to an optional variable" (`sous-plugin-recipe-answers/src/validate.spec.ts`) -> "should refuse an empty answer to an optional variable that does not allow it".
+  - **Before:** an optional variable accepted `""`.
+  - **Why:** the user ruled that an empty answer is valid only when the definition sets `allowEmpty: true` (gh-320, "Rulings made", item 1).
+- **Changed** "should list recommends from 1.2.0 and priority from 1.4.0" (`sous-plugin-authoring/src/shared/repository.spec.ts`) -> "should list recommends from 1.2.0, priority from 1.4.0 and allowEmpty from 1.5.0".
+  - **Why:** `allowEmpty` is a manifest feature only sous 1.5.0 or later reads.
+- **New** in `sous-plugin-formats`: `allowEmpty` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-authoring`: "should warn which sous reads a variable's allowEmpty" (`src/release/release.spec.ts`) and "should count taking allowEmpty away as tightening, and giving it as not" (`src/submit/changelog.spec.ts`). In `sous-plugin-recipe-answers`: empty answers in `validate.spec.ts`, `combine.spec.ts`, `ladder.spec.ts`, `answers.spec.ts`, `ask.spec.ts`, `preanswers.spec.ts` and `test/plugin.test.ts`. In `sous-plugin-build`: "reportEmptyAnswers()" (`src/report.spec.ts`).
+
+### The worktree setup replaces Husky (sous-plugin-init, sous; #323)
+
+`sous init hooks` writes a generated `scripts/init-new-worktree.mjs`, hooks in `.githooks/` that run it,
+`core.hooksPath`, an after-install package script and a Claude Code settings layer, instead of Husky and a marked
+block in each hook (ADR 0047).
+
+- **Replaced** every test in `sous-plugin-init/src/hooks.spec.ts` ("hookBlock()", "applyHookBlock()",
+  "composeScript()", "manualLines()") with "hookFile()", "composeAfterInstall()" and "settingsLayer()".
+  - **Why:** a hook is now a whole file that runs the script, written once; the package script gains the
+    script's call instead of Husky and `sous build`.
+- **Replaced** the tests in `sous-plugin-init/src/doctor-check.spec.ts` (Husky's hooks on and off, the fix running
+  `init.hooks --install`, a project without a `package.json`) with "should find the hooks on", "should report
+  hooks that are off, and fix it by setting core.hooksPath only", and two tests that a project without tracked
+  `.githooks/` gets no message.
+  - **Why:** the check now reports only tracked hooks that `core.hooksPath` does not point at, and its fix only
+    sets that setting (Luke's ruling, S14 "Changes", 2026-12-05).
+- **Replaced** `sous-plugin-init/test/init-hooks.test.ts` (Husky and the prepare script, the pull-hook and
+  install questions, `--no-install`, a failed install, the lines to add by hand) with tests of the files written
+  and `core.hooksPath`, `--no-pull-hooks`, the project's own hooks folder, the after-install call and the
+  generated script, a dry run, a second run, files kept, `--overwrite` asking per file, and `--overwrite`
+  without a terminal naming `--yes`.
+  - **Why:** the install and its questions are gone; existing files are kept unless `--overwrite`.
+- **Changed** the "init and the git hooks" tests in `sous-plugin-init/test/init.test.ts`: one question instead of
+  two, the three hooks and `.githooks/` instead of `post-checkout` in `.git/hooks/`, init always building (the
+  test "should skip its own build when the install it ran builds" became "should add the after-install call to
+  the package script, and build"; "should build by itself when the install is declined" became "should warn that
+  --install does nothing"), and the stop below the top of the repository naming no lines to add by hand. **New**
+  "should write only the script under --worktree-script" and the block "init on a project already set up".
+  - **Why:** init no longer runs an install, and `--hooks` and `--worktree-script` now work on a set-up project.
+- **Changed** `sous-plugin-init/test/index.test.ts`: the init input gains `worktreeScript` and `overwrite`, and
+  the `init.hooks` input gains `overwrite`, with `install` last and hidden.
+- **Changed** `sous-plugin-init/test/helpers.ts`: the stand-in git answers `config core.hooksPath` and `ls-files`;
+  the stand-in processes are gone.
+- **New** `sous-plugin-init/src/worktree-script.spec.ts` and `sous-plugin-init/test/worktree-script.test.ts` (the
+  script and hooks run for real in a temporary repository: a new worktree, files never overwritten nor copied
+  into the main checkout, builds only when inputs changed, a rebase and an amend, the session start, a fresh
+  clone's after-install).
+- **Changed** the e2e scenarios `e2e/scenarios/01-basics.mjs` ("init --hooks sets up .githooks, the script and the
+  prepare script") and `e2e/scenarios/08-update.mjs` (`init hooks --yes` per package manager checks the
+  after-install script and `core.hooksPath` is `.githooks`).
