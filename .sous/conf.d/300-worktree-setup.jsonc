@@ -1,0 +1,43 @@
+// Edits sous makes to Claude Code's project settings (.claude/settings.json) on every build.
+//
+// - A SessionStart hook: when a session starts in a checkout whose agent files are missing (a
+//   fresh clone, or a worktree git's hooks did not reach), scripts/init-new-worktree.mjs builds
+//   them in the background and tells the agent so.
+// - ~/worktrees as an additional directory, where agents create worktrees of their own, so
+//   Claude Code may read and edit there.
+//
+// `sous init hooks` wrote this file once; it belongs to the project now. Change or delete it as you
+// like: a build undoes an edit that is no longer declared here.
+{
+  "editor": {
+    "edits": [
+      {
+        "file": ".claude/settings.json",
+        "ensureIncludes": {
+          "path": "hooks.SessionStart",
+          "items": [
+            {
+              "matcher": "startup",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "node \"$CLAUDE_PROJECT_DIR/scripts/init-new-worktree.mjs\" session-start",
+                  "timeout": 60
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "file": ".claude/settings.json",
+        "ensureIncludes": {
+          "path": "permissions.additionalDirectories",
+          "items": [
+            "~/worktrees"
+          ]
+        }
+      }
+    ]
+  }
+}

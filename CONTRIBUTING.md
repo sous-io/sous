@@ -38,11 +38,14 @@ rebuild.
 That is optional for contributing, but it is the fastest way to confirm a change to the
 compiler or the shared prompts does what you expect.
 
-A new git worktree lacks the gitignored files sous needs, its dependencies and its agent files.
-Run `scripts/init-new-worktree.sh` from inside the worktree (or point your IDE's
-"after a worktree is created" command at it): it copies the gitignored files listed at its top
-from the main checkout, runs `pnpm install`, then `pnpm sous:build`. It reads the paths from Orca's
-`ORCA_WORKTREE_PATH` and `ORCA_ROOT_PATH` when they are set, and from git otherwise.
+A new worktree needs no manual step. The hooks in `.githooks/` run
+`scripts/init-new-worktree.mjs` after `git worktree add`, a branch checkout, a pull and a rebase:
+it copies the gitignored files listed at its top (`.sous/.env.local`) from the main checkout, runs
+`pnpm install` when the dependencies changed, then `pnpm sous:build` when the agent files' sources
+changed. A fresh clone needs only its first `pnpm install`, whose `prepare` script points git at
+`.githooks/` and builds the agent files. A Claude Code session started in a checkout without them
+builds them in the background (the SessionStart hook in `.claude/settings.json`). To set a checkout
+up by hand, run `node scripts/init-new-worktree.mjs`.
 
 ## Before you open a PR
 

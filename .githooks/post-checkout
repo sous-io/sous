@@ -1,0 +1,19 @@
+#!/bin/sh
+# Git runs this after a checkout (a branch checkout, a new worktree, a clone's first checkout). It runs scripts/init-new-worktree.mjs, which installs the
+# dependencies and builds the agent files when they need it. `sous init hooks` wrote this file once;
+# it belongs to the project now. It never stops git: when something fails, it says so and exits 0.
+
+[ -f scripts/init-new-worktree.mjs ] || exit 0
+
+# Find Node: on the PATH (Volta, asdf and mise put their shims there), else through nvm.
+if ! command -v node >/dev/null 2>&1 && [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
+  . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" >/dev/null 2>&1
+fi
+
+if command -v node >/dev/null 2>&1; then
+  node scripts/init-new-worktree.mjs post-checkout "$@" || true
+else
+  echo "Node was not found, so this checkout was not set up. Run 'node scripts/init-new-worktree.mjs' once Node is on the PATH." >&2
+fi
+
+exit 0
