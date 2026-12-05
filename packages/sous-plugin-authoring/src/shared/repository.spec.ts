@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { makeTmpDir, type TmpDir } from "../../test/support/git-repo.js";
 import { testTools } from "../../test/support/standins.js";
 import { errorsIn, hasErrors, warningsIn } from "./problems.js";
-import { checkContentKinds, findRepoRoot as findRoot, repositoryNameOf, validateRepo as validate, wellKnownEnvReason } from "./repository.js";
+import { checkContentKinds, checkManifestFeatures, findRepoRoot as findRoot, MANIFEST_FEATURES, manifestFeatureWarning, repositoryNameOf, validateRepo as validate, wellKnownEnvReason } from "./repository.js";
 
 const tools = testTools();
 const findRepoRoot = (dir: string) => findRoot(tools, dir);
@@ -474,4 +474,37 @@ describe("checkContentKinds()", () => {
   it("should accept registered kinds", () => {
     expect(checkContentKinds(kindTools, "/repo", [validated({ contents: [{ kind: "skills", include: ["skills/**"] }] })])).toEqual([]);
   });
+});
+
+describe("checkManifestFeatures()", () => {
+    /** A recipe as validation hands it over, with only the fields the check reads. */
+    const recipe = (manifest: Record<string, unknown>) =>
+        ({ key: "core/user", manifestPath: "/repo/recipes/core/user/sous.recipe.yaml", manifest }) as unknown as Parameters<typeof checkManifestFeatures>[1][number];
+
+    /**
+     * Each feature a recipe uses gets one warning, at the first place it is used; a recipe that
+     * uses none gets none.
+     *
+     * checkManifestFeatures("/repo", [recipe with recommends and two variables of high priority]);
+     * // -> warnings at "recipes/core/user/sous.recipe.yaml recommends" and "... variables[1] ('b') priority"
+     */
+    it("should warn once per feature a recipe uses, at the first place it uses it", () => {
+        const problems = checkManifestFeatures("/repo", [
+            recipe({ recommends: ["core/base"], variables: [{ name: "a" }, { name: "b", priority: "high" }, { name: "c", priority: "standard" }] }),
+            recipe({ variables: [{ name: "a" }] }),
+        ]);
+
+        expect(problems.map((problem) => [problem.level, problem.where])).toEqual([
+            ["warning", "recipes/core/user/sous.recipe.yaml recommends"],
+            ["warning", "recipes/core/user/sous.recipe.yaml variables[1] ('b') priority"],
+        ]);
+    });
+
+    /** The features are listed with the first sous that reads each. */
+    it("should list recommends from 1.2.0 and priority from 1.4.0", () => {
+        expect(MANIFEST_FEATURES.map((feature) => feature.since)).toEqual(["1.2.0", "1.4.0"]);
+        expect(manifestFeatureWarning("core/user", MANIFEST_FEATURES[0]!)).toBe(
+            "'core/user' uses 'recommends', which only sous 1.2.0 or later can read. A subscriber on an older sous cannot read this recipe's manifest at all, so every subscriber needs sous 1.2.0 or later.",
+        );
+    });
 });

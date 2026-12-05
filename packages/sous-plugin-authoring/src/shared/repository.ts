@@ -102,8 +102,85 @@ export const WELL_KNOWN_ENV_NAMES: readonly string[] = ["PATH", "HOME", "USER", 
 /** Prefixes treated the same way. `SOUS_VAR_` is exempt: every name sous derives starts with it. */
 export const WELL_KNOWN_ENV_PREFIXES: readonly string[] = ["AWS_", "SOUS_"];
 
-/** The first sous that reads a recipe manifest holding `recommends`; an older one refuses it. */
-export const RECOMMENDS_SINCE = "1.2.0";
+/**
+ * The first sous that drops a recipe manifest key it does not know, with a warning; an older one
+ * refuses the whole manifest.
+ */
+export const MANIFEST_UNKNOWN_KEYS_DROPPED_SINCE = "1.2.0";
+
+/** A recipe manifest feature an older sous cannot read, and what a release warns about it. */
+export interface ManifestFeature {
+    /** What the recipe does, after its key: "uses 'recommends'". */
+    readonly uses: string;
+    /** The first sous that reads it. */
+    readonly since: string;
+    /**
+     * What a sous that drops the feature (from `MANIFEST_UNKNOWN_KEYS_DROPPED_SINCE` up to `since`)
+     * does instead, ending a sentence that starts with that sous. Unset when `since` is
+     * `MANIFEST_UNKNOWN_KEYS_DROPPED_SINCE`, since no sous drops it.
+     */
+    readonly whenDropped?: string;
+    /** Where the recipe uses it, relative to its manifest; `undefined` when it does not. */
+    where(manifest: PublishableRecipeManifest): string | undefined;
+}
+
+/** Every recipe manifest feature a release warns about, with the first sous that reads it. */
+export const MANIFEST_FEATURES: readonly ManifestFeature[] = [
+    {
+        uses: "uses 'recommends'",
+        since: "1.2.0",
+        where: (manifest) => (manifest.recommends === undefined ? undefined : "recommends"),
+    },
+    {
+        uses: "gives a variable a 'priority'",
+        since: "1.4.0",
+        whenDropped: "ignores 'priority' and asks this recipe's variables as that sous always has",
+        where: (manifest) => {
+            const index = (manifest.variables ?? []).findIndex((definition) => definition.priority !== undefined);
+
+            return index === -1 ? undefined : `variables[${index}] ('${manifest.variables![index]!.name}') priority`;
+        },
+    },
+];
+
+/**
+ * The warning for a recipe that uses a manifest feature: which sous reads it, and what an older one
+ * does with the recipe.
+ *
+ * ```ts
+ * manifestFeatureWarning("core/user", recommends);
+ * // -> "'core/user' uses 'recommends', which only sous 1.2.0 or later can read. A subscriber on an older sous cannot
+ * //     read this recipe's manifest at all, so every subscriber needs sous 1.2.0 or later."
+ * ```
+ */
+export function manifestFeatureWarning(key: string, feature: ManifestFeature): string {
+    const unreadable = MANIFEST_UNKNOWN_KEYS_DROPPED_SINCE;
+
+    if (feature.whenDropped === undefined) {
+        return (
+            `'${key}' ${feature.uses}, which only sous ${feature.since} or later can read. A subscriber on an ` +
+            `older sous cannot read this recipe's manifest at all, so every subscriber needs sous ${feature.since} or later.`
+        );
+    }
+
+    return (
+        `'${key}' ${feature.uses}, which only sous ${feature.since} or later reads. A subscriber on a sous older than ${unreadable} ` +
+        `cannot read this recipe's manifest at all, and one on sous ${unreadable} or later but older than ${feature.since} ${feature.whenDropped}.`
+    );
+}
+
+/** One warning per recipe and manifest feature it uses that an older sous cannot read. */
+export function checkManifestFeatures(rootDir: string, recipes: readonly ValidatedRecipe[]): ReleaseProblem[] {
+    return recipes.flatMap((recipe) =>
+        MANIFEST_FEATURES.flatMap((feature): ReleaseProblem[] => {
+            const where = feature.where(recipe.manifest);
+
+            return where === undefined
+                ? []
+                : [{ level: "warning", recipe: recipe.key, where: `${relative(rootDir, recipe.manifestPath)} ${where}`, message: manifestFeatureWarning(recipe.key, feature) }];
+        }),
+    );
+}
 
 /**
  * A character a terminal acts on rather than shows: the C0 controls except tab and line feed, DEL,
@@ -189,6 +266,7 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
     problems.push(...described.problems);
     problems.push(...checkVariableEnvNames(tools, rootDir, recipes));
     problems.push(...checkContentKinds(tools, rootDir, recipes));
+    problems.push(...checkManifestFeatures(rootDir, recipes));
     problems.push(...checkRecommendations(rootDir, recipes));
 
     return {
@@ -370,8 +448,9 @@ export function toPosix(value: string): string {
 }
 
 /**
- * What a recipe's `recommends` list asks of its subscribers: a sous that can read it, and reasons a
- * terminal shows as written. Both are warnings; the release publishes the list as it is.
+ * The reasons in a recipe's `recommends` list, which a terminal shows as written: one too long or
+ * holding control characters is warned about, and published as it is. The sous a subscriber needs
+ * to read the list is `checkManifestFeatures`' warning.
  */
 export function checkRecommendations(rootDir: string, recipes: readonly ValidatedRecipe[]): ReleaseProblem[] {
     const problems: ReleaseProblem[] = [];
@@ -382,15 +461,6 @@ export function checkRecommendations(rootDir: string, recipes: readonly Validate
         }
 
         const where = `${relative(rootDir, recipe.manifestPath)} recommends`;
-
-        problems.push({
-            level: "warning",
-            recipe: recipe.key,
-            where,
-            message:
-                `'${recipe.key}' uses 'recommends', which only sous ${RECOMMENDS_SINCE} or later can read. A subscriber on an ` +
-                `older sous cannot read this recipe's manifest at all, so every subscriber needs sous ${RECOMMENDS_SINCE} or later.`,
-        });
 
         recommendationsOf(recipe.manifest).forEach((entry, index) => {
             if (entry.reason === undefined) {
