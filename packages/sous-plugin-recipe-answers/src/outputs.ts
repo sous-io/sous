@@ -6,7 +6,7 @@
 
 import path from "node:path";
 import { IntentOutput, type TableColumn, Table, VariableSet, type VariableEntry } from "@sous-io/sous-plugin-api";
-import { answeredBy, inheritedSameness, OPTIONAL_HINT, OPTIONAL_REASON, reportedOnce } from "./ask.js";
+import { answeredBy, DEFAULTS_HINT, inheritedSameness, OPTIONAL_HINT, OPTIONAL_REASON, reportedOnce } from "./ask.js";
 import { recipeKey, WORKING_COPY_LABEL } from "./definitions.js";
 import { describeSource, ENV_FILE_NAMES, RUNG_LABELS, SOURCE_LABELS } from "./ladder.js";
 import { displayValue } from "./sources.js";
@@ -283,6 +283,22 @@ export function askReportOutputs(report: VarsAskResult, hidden: string): IntentO
         if (report.skipped.some((entry) => entry.reason === OPTIONAL_REASON)) {
             outputs.push(new IntentOutput({ summary: OPTIONAL_HINT }));
         }
+    }
+
+    if (report.defaulted !== undefined && report.defaulted.length > 0) {
+        outputs.push(
+            new IntentOutput({
+                title: "Defaults used",
+                result: new VariableSet(
+                    reportedOnce(report.defaulted, (entry) => entry.value).map(({ entry, recipes, named }) => ({
+                        label: entry.variable.definition.name,
+                        value: entry.value,
+                        ...(named ? { detail: `used by ${recipes.join(", ")}` } : {}),
+                    })),
+                ),
+            }),
+            new IntentOutput({ summary: DEFAULTS_HINT }),
+        );
     }
 
     if (report.wouldAsk !== undefined && report.wouldAsk.length > 0) {

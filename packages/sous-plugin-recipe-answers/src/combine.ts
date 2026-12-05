@@ -6,7 +6,7 @@
  * definition:
  *
  * - `secret` when any definition is secret, `scope: local` when any is local, `required` when any is
- *   required;
+ *   required, `priority: high` when any is high;
  * - only the values every definition accepts: the shared `enum` options, the highest `min` and
  *   `minLength`, the lowest `max` and `maxLength`, and every `pattern`;
  * - the first definition's prompt, description and example, and the first `default` that passes the
@@ -20,6 +20,7 @@
  * definitions come from, only what each one is called in a message.
  */
 
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import type { VariableDefinition, VariableValidation } from "@sous-io/sous-plugin-formats/types";
 import type { AnswerDefinition } from "./types.js";
 import { validateAnswer } from "./validate.js";
@@ -146,6 +147,7 @@ export function combineDefinitions(definers: readonly Definer[]): Combination {
 
     delete rest.default;
     delete rest.env;
+    delete rest.priority;
 
     const combined: AnswerDefinition = {
         ...rest,
@@ -153,6 +155,7 @@ export function combineDefinitions(definers: readonly Definer[]): Combination {
         secret: definers.some((entry) => entry.definition.secret),
         scope: definers.some((entry) => entry.definition.scope === "local") ? "local" : "shared",
         required: definers.some((entry) => entry.definition.required),
+        ...(definers.some((entry) => entry.definition.priority === VariablePriority.High) ? { priority: VariablePriority.High } : {}),
         ...(Object.keys(validate).length === 0 ? {} : { validate }),
         ...(patterns.length > 1 ? { patterns } : {}),
     };

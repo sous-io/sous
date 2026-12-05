@@ -1,3 +1,4 @@
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import { describe, expect, it } from "vitest";
 import { definition } from "../test/stand-ins.js";
@@ -46,6 +47,20 @@ describe("combineDefinitions()", () => {
     it("should take secret, local and required from any definition", () => {
         expect(combined(pair({ required: false }, { secret: true, scope: "local", required: true }))).toMatchObject({ secret: true, scope: "local", required: true });
         expect(combined(pair({ scope: "local", required: false }, { required: false }))).toMatchObject({ secret: false, scope: "local", required: false });
+    });
+
+    /**
+     * The combination should be of high priority when any definition is, so a recipe that needs its
+     * question asked is not silenced by another that is content with its default; otherwise the
+     * priority is left out, which means standard.
+     *
+     * combineDefinitions(pair({}, { priority: "high" })).definition.priority;  // -> "high"
+     * combineDefinitions(pair({ priority: "standard" }, {})).definition;        // -> no priority
+     */
+    it("should be of high priority when any definition is", () => {
+        expect(combined(pair({}, { priority: VariablePriority.High })).priority).toBe(VariablePriority.High);
+        expect(combined(pair({ priority: VariablePriority.High }, { priority: VariablePriority.Standard })).priority).toBe(VariablePriority.High);
+        expect(combined(pair({ priority: VariablePriority.Standard }, {}))).not.toHaveProperty("priority");
     });
 
     /**

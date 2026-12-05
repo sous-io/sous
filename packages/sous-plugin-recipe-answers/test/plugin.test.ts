@@ -2,6 +2,7 @@ import { createEngine, type Engine } from "@sous-io/sous-lib-core";
 import { BufferedReporter, ReportEntryStyle, Table, VariableSet, NonInteractiveError, nonInteractivePrompter, scriptedPrompter, type ServiceContext } from "@sous-io/sous-plugin-api";
 import type { VariableSourceEntity } from "@sous-io/sous-plugin-variables/types";
 import { beforeEach, describe, expect, it } from "vitest";
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import recipeAnswersPlugin from "../src/index.js";
 import { activeRecipe, definition, MemoryEnv, pinnedRecipe, type StandIns, standInPlugins } from "./stand-ins.js";
 
@@ -471,5 +472,59 @@ describe("vars output (gh-204, gh-229)", () => {
 
         expect(styles.indexOf(ReportEntryStyle.VariableList)).toBeGreaterThanOrEqual(0);
         expect(styles.indexOf(ReportEntryStyle.VariableList)).toBeLessThan(styles.indexOf(ReportEntryStyle.Question));
+    });
+});
+
+describe("asking for a subscription or an update (gh-191)", () => {
+    /** taskDir has a default; teamName has a placeholder default and high priority. */
+    const recipes = () => [
+        activeRecipe("misc/stuff", [
+            definition({ name: "taskDir", type: "path", default: "docs/tasks" }),
+            definition({ name: "teamName", default: "my-team", priority: VariablePriority.High }),
+        ]),
+    ];
+
+    /**
+     * At a terminal, a subscription asks only the high priority variable, and its report lists the
+     * default it used under "Defaults used", then names 'sous vars ask' as the way to change it. The
+     * machine data carries the same list.
+     *
+     * vars.ask { within: ["misc/stuff"] } at a terminal answering "platform"
+     * // -> asked: teamName only; "Defaults used": taskDir docs/tasks; data.defaulted: [taskDir]
+     */
+    it("should ask only the high priority variable, and list the default it used", async () => {
+        const { engine, standIns } = await engineOver(recipes());
+        const prompter = scriptedPrompter(["platform"]);
+        const outputs = await engine.handle.submit({ intent: "vars.ask", input: { within: ["misc/stuff"] } }, { prompter });
+        const shown = outputs.toArray();
+        const defaults = shown.find((output) => output.title === "Defaults used");
+
+        expect(prompter.asked).toHaveLength(1);
+        expect(standIns.env.files.shared).toEqual({ SOUS_VAR_TEAM_NAME: "platform" });
+        expect((defaults!.result as VariableSet).entries.map((entry) => [entry.label, entry.value])).toEqual([["taskDir", "docs/tasks"]]);
+        expect(shown.map((output) => output.summary ?? "")).toContain(
+            "A default is not stored as an answer, so a later version of its recipe may change it. To choose your own value, run 'sous vars ask <name>'.",
+        );
+        expect(outputs.toPlain().defaulted?.map((entry) => [entry.variable.key, entry.value])).toEqual([["misc/stuff.taskDir", "docs/tasks"]]);
+    });
+
+    /**
+     * `sous vars ask` with no name still asks the standard variable at a terminal, and naming it
+     * asks it once an answer is stored.
+     *
+     * vars.ask {} at a terminal                      // -> asks taskDir (teamName is required too)
+     * vars.ask { name: "taskDir" } after answering   // -> asks taskDir again
+     */
+    it("should leave plain vars ask asking every variable", async () => {
+        const { engine } = await engineOver(recipes());
+        const plain = scriptedPrompter(["docs/mine", "platform"]);
+
+        await engine.handle.submit({ intent: "vars.ask", input: {} }, { prompter: plain });
+        expect(plain.asked).toHaveLength(2);
+
+        const named = scriptedPrompter(["docs/other"]);
+
+        await engine.handle.submit({ intent: "vars.ask", input: { name: "taskDir" } }, { prompter: named });
+        expect(named.asked).toHaveLength(1);
     });
 });

@@ -256,6 +256,9 @@ async function askOnce(input: VarsAskInput, ctx: Context, store: AnswerStore, de
         answered: [...given.stored, ...report.answered],
         inherited: report.inherited.map(({ variable, resolved }) => ({ variable, resolved: variable.definition.secret ? { ...resolved, value: hidden } : resolved })),
         skipped: report.skipped,
+        ...(report.defaulted.length === 0
+            ? {}
+            : { defaulted: report.defaulted.map((variable) => ({ variable, value: displayValue(String(variable.definition.default), variable.definition.secret, hidden) })) }),
         ...(report.wouldAsk.length === 0 ? {} : { wouldAsk: report.wouldAsk }),
         dryRun,
     };
@@ -264,7 +267,10 @@ async function askOnce(input: VarsAskInput, ctx: Context, store: AnswerStore, de
         ctx.configChanged();
     }
 
-    const entries = result.answered.length > 0 || result.inherited.length > 0 || result.skipped.length > 0 || report.wouldAsk.length > 0 ? askReportOutputs(result, hidden) : [];
+    const entries =
+        result.answered.length > 0 || result.inherited.length > 0 || result.skipped.length > 0 || report.defaulted.length > 0 || report.wouldAsk.length > 0
+            ? askReportOutputs(result, hidden)
+            : [];
 
     return { outputs: new IntentOutputs([new IntentOutput({ title: "Answering variables" }), ...entries]).withData(result) };
 }

@@ -262,9 +262,11 @@ export interface VarsAskInput extends ProvidedAnswerInputs {
     /** Only these variables, by name or ref. */
     var?: string[];
     /**
-     * Only the variables of these recipes (`namespace/recipe`), asked as a plain run asks them (what
-     * is required and unanswered), not as naming them would (everything). `subscription.add` asks
-     * this way for the recipes it installed, as before 1.0.
+     * Only the variables of these recipes (`namespace/recipe`), asked as `subscription.add` and
+     * `update` ask for the recipes they installed: what nothing answers and is required, except that
+     * a default that fits answers a variable of standard priority, and a variable of high priority
+     * (`VariablePriority.High`) is asked even when it has a default or is optional. Naming the
+     * recipes instead would ask everything.
      */
     within?: string[];
     acceptFirst?: boolean;
@@ -301,6 +303,11 @@ export interface VarsAskResult {
     /** Variables already answered, left as they were. */
     readonly inherited: ReadonlyArray<{ readonly variable: DefinedVariable; readonly resolved: ResolvedAnswer }>;
     readonly skipped: ReadonlyArray<{ readonly variable: DefinedVariable; readonly reason: string }>;
+    /**
+     * Variables nothing answers whose default this run used, with the default (the hidden marker
+     * for a secret); nothing is stored for them. Present when there are any.
+     */
+    readonly defaulted?: ReadonlyArray<{ readonly variable: DefinedVariable; readonly value: string }>;
     /** On a dry run with no terminal: the variables a terminal would be asked about. */
     readonly wouldAsk?: ReadonlyArray<{ readonly variable: DefinedVariable; readonly current?: string }>;
     readonly dryRun: boolean;
@@ -400,8 +407,9 @@ export interface HeldAnswers {
  */
 export interface RecipeAnswersAsking {
     /**
-     * Asks, through `ctx`'s prompter, what `vars.ask --within` asks: every required question of the
-     * `within` recipes that nothing answers, after the answers given up front. `variables` are the
+     * Asks, through `ctx`'s prompter, what `vars.ask --within` asks: the questions of the `within`
+     * recipes that nothing answers and no default of standard priority settles, after the answers
+     * given up front. `variables` are the
      * definitions to ask from, which may belong to recipes that are not active yet; pass the active
      * recipes' definitions too, so shared names are settled as `vars.ask` settles them. Throws as
      * `vars.ask` does when a question cannot be asked (no terminal). Writes nothing.

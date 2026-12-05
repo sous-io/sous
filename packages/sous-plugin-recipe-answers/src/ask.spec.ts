@@ -2,6 +2,7 @@ import { BufferedReporter, NonInteractiveError, nonInteractivePrompter, nullRepo
 import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
 import { describe, expect, it } from "vitest";
 import { activeRecipe, definition, ladder, pinnedRecipe, silentPrompter, variable } from "../test/stand-ins.js";
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import { type AnswerStore, askForMissing, askLeadIn, type AskRun, askSummary, nonInteractiveError, recipeOpeningLine, storeGivenAnswers } from "./ask.js";
 import { definitionsFromRecipes } from "./definitions.js";
 import type { Ladder } from "./ladder.js";
@@ -172,13 +173,14 @@ describe("askForMissing()", () => {
      * build does, instead of failing (core/sous-skills' skillsRoot).
      *
      * askForMissing([skillsRoot required, default "prompts/skills"], emptyLadder, {}, noTerminal);
-     * // -> skipped: "no answer yet, so its default is used: prompts/skills"; nothing stored
+     * // -> defaulted: [skillsRoot]; nothing skipped, nothing stored
      */
     it("should use a required variable's default without a terminal", async () => {
         const { run: io, store } = run();
         const report = await askForMissing([variable({ name: "skillsRoot", default: "prompts/skills" })], ladder(), {}, io);
 
-        expect(report.skipped.map((entry) => entry.reason)).toEqual(["no answer yet, so its default is used: prompts/skills"]);
+        expect(report.defaulted.map((entry) => entry.definition.name)).toEqual(["skillsRoot"]);
+        expect(report.skipped).toEqual([]);
         expect(store.answers).toEqual([]);
     });
 
@@ -415,7 +417,7 @@ describe("askForMissing()", () => {
     it("should skip variables answered up front", async () => {
         const report = await askForMissing([variable()], ladder(), { skip: new Set(["misc/stuff.apiUrl"]) }, run().run);
 
-        expect(report).toEqual({ answered: [], inherited: [], skipped: [], wouldAsk: [] });
+        expect(report).toEqual({ answered: [], inherited: [], skipped: [], defaulted: [], wouldAsk: [] });
     });
 
     /**
@@ -434,6 +436,149 @@ describe("askForMissing()", () => {
         });
         expect(store.mappings).toEqual([["SOUS_VAR_MISC_STUFF_API_URL", "sous-recipes:misc/stuff/apiUrl"]]);
         expect(store.answers).toEqual([["shared", "SOUS_VAR_MISC_STUFF_API_URL", "https://mine.example.com"]]);
+    });
+});
+
+/** A terminal that answers in order and records, per question, the answer Enter alone would accept. */
+function offeringPrompter(answers: unknown[]): Prompter & { readonly asked: string[]; readonly offered: Array<string | undefined> } {
+    const scripted = scriptedPrompter(answers);
+    const offered: Array<string | undefined> = [];
+
+    return {
+        ...scripted,
+        asked: scripted.asked,
+        offered,
+        askValue: (question) => {
+            offered.push(question.default);
+
+            return scripted.askValue(question);
+        },
+    };
+}
+
+describe("askForMissing() while subscribing or updating", () => {
+    /** The recipes a subscription installed, as `within` names them. */
+    const within = new Set(["misc/stuff"]);
+
+    /**
+     * A variable with a default that fits and standard priority is not asked: its default answers
+     * it, and nothing is stored, at a terminal or without one.
+     *
+     * askForMissing([taskDir, default "docs/tasks"], emptyLadder, { within }, terminal);
+     * // -> nothing asked; defaulted: [taskDir]; nothing stored
+     */
+    it("should use the default of a standard variable, at a terminal or without one", async () => {
+        for (const prompter of [scriptedPrompter([]), silentPrompter]) {
+            const { run: io, store } = run(prompter);
+            const report = await askForMissing([variable({ name: "taskDir", default: "docs/tasks" })], ladder(), { within }, io);
+
+            expect(report.defaulted.map((entry) => entry.definition.name)).toEqual(["taskDir"]);
+            expect(report.answered).toEqual([]);
+            expect(store.answers).toEqual([]);
+        }
+    });
+
+    /**
+     * An optional variable with a default and standard priority takes its default too, and is
+     * listed with the defaults rather than as left unanswered.
+     */
+    it("should list an optional variable's default as used", async () => {
+        const report = await askForMissing([variable({ name: "taskDir", required: false, default: "docs/tasks" })], ladder(), { within }, run(scriptedPrompter([])).run);
+
+        expect(report.defaulted).toHaveLength(1);
+        expect(report.skipped).toEqual([]);
+    });
+
+    /**
+     * A variable of high priority is asked even though it has a default, which is offered as the
+     * answer.
+     *
+     * askForMissing([teamName, default "my-team", priority high], emptyLadder, { within }, terminal);
+     * // -> asked once, offering "my-team"
+     */
+    it("should ask a high priority variable with a default, offering the default", async () => {
+        const prompter = offeringPrompter(["platform"]);
+        const { run: io, store } = run(prompter);
+        const report = await askForMissing([variable({ name: "teamName", default: "my-team", priority: VariablePriority.High })], ladder(), { within }, io);
+
+        expect(prompter.asked).toEqual(["Which API?"]);
+        expect(prompter.offered).toEqual(["my-team"]);
+        expect(report.defaulted).toEqual([]);
+        expect(store.answers).toEqual([["shared", "SOUS_VAR_TEAM_NAME", "platform"]]);
+    });
+
+    /** A variable of high priority is asked even when it is optional. */
+    it("should ask a high priority variable that is optional", async () => {
+        const prompter = scriptedPrompter(["platform"]);
+        const report = await askForMissing([variable({ name: "teamName", required: false, priority: VariablePriority.High })], ladder(), { within }, run(prompter).run);
+
+        expect(prompter.asked).toEqual(["Which API?"]);
+        expect(report.answered).toHaveLength(1);
+    });
+
+    /**
+     * Without a terminal, a high priority variable takes its default when it has one, and an
+     * optional one without a default is left unanswered: neither fails the run.
+     */
+    it("should not fail without a terminal for a high priority variable that has a default or is optional", async () => {
+        const report = await askForMissing(
+            [
+                variable({ name: "teamName", default: "my-team", priority: VariablePriority.High }),
+                variable({ name: "teamSize", type: "number", required: false, priority: VariablePriority.High }),
+            ],
+            ladder(),
+            { within },
+            run().run,
+        );
+
+        expect(report.defaulted.map((entry) => entry.definition.name)).toEqual(["teamName"]);
+        expect(report.skipped).toEqual([{ variable: expect.objectContaining({ key: "misc/stuff.teamSize" }), reason: "no answer yet, and this variable is optional" }]);
+    });
+
+    /** A required variable with no default is asked as before, and fails without a terminal. */
+    it("should ask a required variable with no default as before", async () => {
+        const prompter = scriptedPrompter(["https://typed.example.com"]);
+
+        await askForMissing([variable()], ladder(), { within }, run(prompter).run);
+        expect(prompter.asked).toEqual(["Which API?"]);
+
+        await expect(askForMissing([variable()], ladder(), { within }, run().run)).rejects.toBeInstanceOf(NonInteractiveError);
+    });
+
+    /** An answer already in scope is kept, whatever the priority. */
+    it("should keep an answer already in scope for a high priority variable", async () => {
+        const report = await askForMissing(
+            [variable({ name: "teamName", default: "my-team", priority: VariablePriority.High })],
+            ladder({ shared: { SOUS_VAR_TEAM_NAME: "platform" } }),
+            { within },
+            run(scriptedPrompter([])).run,
+        );
+
+        expect(report.inherited).toHaveLength(1);
+    });
+
+    /**
+     * Plain `sous vars ask` reads no priority: a required variable with a default is offered at a
+     * terminal, an optional high one is left, and naming either or `--all` asks it.
+     */
+    it("should leave a plain run as it was, and ask any of them when named or with --all", async () => {
+        const standard = variable({ name: "taskDir", default: "docs/tasks" });
+        const high = variable({ name: "teamName", required: false, priority: VariablePriority.High });
+
+        const plain = scriptedPrompter(["docs/tasks"]);
+        const plainReport = await askForMissing([standard, high], ladder(), {}, run(plain).run);
+
+        expect(plain.asked).toHaveLength(1);
+        expect(plainReport.answered.map((entry) => entry.variable.definition.name)).toEqual(["taskDir"]);
+        expect(plainReport.skipped.map((entry) => entry.variable.definition.name)).toEqual(["teamName"]);
+
+        const named = scriptedPrompter(["docs/mine"]);
+        await askForMissing([standard, high], ladder(), { only: new Set([standard.key]) }, run(named).run);
+        expect(named.asked).toHaveLength(1);
+
+        const all = scriptedPrompter(["docs/mine", "platform"]);
+        await askForMissing([standard, high], ladder(), { reask: true }, run(all).run);
+        expect(all.asked).toHaveLength(2);
     });
 });
 
@@ -461,6 +606,17 @@ describe("askSummary()", () => {
             "Left unanswered:",
             "  extra  no answer yet, and this variable is optional",
             "To answer an optional variable, run 'sous vars ask <name>'. 'sous vars ask --all' asks every variable, including the ones already answered.",
+        ]);
+    });
+
+    /** It should list the defaults used, and say how to change one. */
+    it("should list the defaults used and name 'sous vars ask'", () => {
+        const lines = askSummary({ inherited: [], answered: [], skipped: [], defaulted: [{ variable: variable({ name: "taskDir" }), value: "docs/tasks" }], dryRun: false }, "(hidden)");
+
+        expect(lines).toEqual([
+            "Defaults used:",
+            "  taskDir  docs/tasks",
+            "A default is not stored as an answer, so a later version of its recipe may change it. To choose your own value, run 'sous vars ask <name>'.",
         ]);
     });
 

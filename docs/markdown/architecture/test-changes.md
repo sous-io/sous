@@ -2266,3 +2266,12 @@ The built-in repositories are now `sous` (which publishes `core` and cannot be s
   .gitattributes and keep the other lines".
   - **Why:** `sous repo init` writes a `.gitattributes` block (`* text=auto eol=lf`), because sous hashes recipe
     files byte for byte and a CRLF checkout would change every hash.
+
+### A variable with a default is not asked at subscribe or update, unless its priority is high (sous-plugin-formats, sous-plugin-recipe-answers, sous-plugin-recipes, sous-plugin-authoring; gh-191)
+
+- **Changed** "should use a required variable's default without a terminal" (`sous-plugin-recipe-answers/src/ask.spec.ts`): the variable is now in `report.defaulted`, and `report.skipped` is empty.
+  - **Before:** the variable was in `report.skipped` with the reason "no answer yet, so its default is used: prompts/skills".
+  - **Why:** every run that uses a default (a subscription, an update, or any run without a terminal) now lists it under "Defaults used", with the command that changes it, instead of as left unanswered.
+- **Changed** "should skip variables answered up front" (same file): the expected report has `defaulted: []`.
+  - **Why:** the report has a `defaulted` list.
+- **New** in `sous-plugin-formats`: `priority` in `recipe-manifest.spec.ts` and `index-file.spec.ts`. In `sous-plugin-recipe-answers`: "askForMissing() while subscribing or updating" and the defaults in `askSummary()` (`ask.spec.ts`), the combined priority (`combine.spec.ts`), a definitions file's priority (`definitions.spec.ts`), and "asking for a subscription or an update (gh-191)" (`test/plugin.test.ts`).

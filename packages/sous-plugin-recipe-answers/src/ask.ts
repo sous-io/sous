@@ -21,6 +21,7 @@
 
 import { LogLevel, NonInteractiveError, type Prompter, type Reporter } from "@sous-io/sous-plugin-api";
 import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
+import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import { recipeKey } from "./definitions.js";
 import { describeSource, ENV_FILE_NAMES, type Ladder, RUNG_LABELS } from "./ladder.js";
@@ -67,7 +68,11 @@ export interface AskRun {
 export interface AskOptions {
     /** Only these variables, by key; they are asked even when answered or optional. */
     only?: ReadonlySet<string>;
-    /** Only the variables of these recipes (`namespace/recipe`), asked as an unnamed run asks. */
+    /**
+     * Only the variables of these recipes (`namespace/recipe`), asked as `sous subscription add`
+     * and `sous update` ask: what nothing answers, except that a default that fits answers a
+     * variable of standard priority, and a variable of high priority is asked even when optional.
+     */
     within?: ReadonlySet<string>;
     /** Variables an answer was given for up front, by key: neither asked nor reported here. */
     skip?: ReadonlySet<string>;
@@ -80,6 +85,8 @@ export interface AskReport {
     answered: AnsweredVariable[];
     inherited: Array<{ variable: DefinedVariable; resolved: ResolvedAnswer }>;
     skipped: Array<{ variable: DefinedVariable; reason: string }>;
+    /** Variables nothing answers whose default is used; nothing is stored for them. */
+    defaulted: DefinedVariable[];
     /** On a dry run with no terminal: what a terminal would be asked. */
     wouldAsk: Array<{ variable: DefinedVariable; current?: string }>;
 }
@@ -92,6 +99,9 @@ export const OPTIONAL_REASON = "no answer yet, and this variable is optional";
  * again what is answered too, so the sentence says so.
  */
 export const OPTIONAL_HINT = "To answer an optional variable, run 'sous vars ask <name>'. 'sous vars ask --all' asks every variable, including the ones already answered.";
+
+/** What a report says after listing the defaults a run used: that they are not stored, and how to change one. */
+export const DEFAULTS_HINT = "A default is not stored as an answer, so a later version of its recipe may change it. To choose your own value, run 'sous vars ask <name>'.";
 
 /** One question to ask, and the value Enter alone would accept. */
 interface PlannedQuestion {
@@ -326,7 +336,7 @@ export async function storeGivenAnswers(applicable: readonly ApplicableAnswer[],
  * each recipe needs first.
  */
 export async function askForMissing(variables: readonly DefinedVariable[], ladder: Ladder, options: AskOptions, run: AskRun): Promise<AskReport> {
-    const report: AskReport = { answered: [], inherited: [], skipped: [], wouldAsk: [] };
+    const report: AskReport = { answered: [], inherited: [], skipped: [], defaulted: [], wouldAsk: [] };
     let announced = false;
     const announce = (): void => {
         if (!announced) {
@@ -340,6 +350,8 @@ export async function askForMissing(variables: readonly DefinedVariable[], ladde
     /** Names an earlier question in this run will write. */
     const plannedNames = new Set<string>();
     const named = options.only !== undefined;
+    /** Asked as `sous subscription add` and `sous update` ask (`AskOptions.within`). */
+    const subscribing = options.within !== undefined;
 
     for (const variable of variables) {
         if (options.only !== undefined && !options.only.has(variable.key)) continue;
@@ -374,17 +386,36 @@ export async function askForMissing(variables: readonly DefinedVariable[], ladde
         }
 
         const invalid = existing !== undefined && validity?.ok === false;
-        const mustAsk = invalid || (existing === undefined && definition.required) || options.reask === true || named;
+        // Named or re-asked variables need an answer of their own, whatever their default.
+        const askedAnyway = options.reask === true || named;
+        const unanswered = existing === undefined && !askedAnyway;
+        // Priority is read only while subscribing or updating; a plain run asks as it always has.
+        const high = subscribing && definition.priority === VariablePriority.High;
+        const defaultFits = definition.default !== undefined && check(variable, String(definition.default)).ok;
+
+        // While subscribing or updating, a default that fits answers a variable of standard priority,
+        // as it does in a build.
+        if (unanswered && subscribing && !high && defaultFits) {
+            report.defaulted.push(variable);
+            continue;
+        }
+
+        const mustAsk = invalid || (existing === undefined && (definition.required || high)) || askedAnyway;
 
         if (!mustAsk) {
             report.skipped.push({ variable, reason: OPTIONAL_REASON });
             continue;
         }
 
-        // Without a terminal, a default that fits answers a required variable, as it does in a build.
-        // Named or re-asked variables still need an answer of their own.
-        if (!run.prompter.interactive && existing === undefined && !named && options.reask !== true && definition.default !== undefined && check(variable, String(definition.default)).ok) {
-            report.skipped.push({ variable, reason: definition.secret ? "no answer yet, so its default is used" : `no answer yet, so its default is used: ${String(definition.default)}` });
+        // Without a terminal, a default that fits answers the variable, as it does in a build, and an
+        // optional variable is left unanswered even when its priority is high.
+        if (!run.prompter.interactive && unanswered && defaultFits) {
+            report.defaulted.push(variable);
+            continue;
+        }
+
+        if (!run.prompter.interactive && unanswered && !definition.required) {
+            report.skipped.push({ variable, reason: OPTIONAL_REASON });
             continue;
         }
 
@@ -705,6 +736,16 @@ export function askSummary(result: VarsAskResult, hidden: string): string[] {
         }
 
         lines.push("");
+    }
+
+    if (result.defaulted !== undefined && result.defaulted.length > 0) {
+        lines.push("Defaults used:");
+
+        for (const { entry, recipes, named } of reportedOnce(result.defaulted, (defaulted) => defaulted.value)) {
+            lines.push(`  ${entry.variable.definition.name}  ${entry.value}${named ? `  (used by ${recipes.join(", ")})` : ""}`);
+        }
+
+        lines.push(DEFAULTS_HINT, "");
     }
 
     if (result.wouldAsk !== undefined && result.wouldAsk.length > 0) {
