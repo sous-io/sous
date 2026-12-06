@@ -104,14 +104,14 @@
       "version": "1.2.0"
     },
     "workflow/autonomous-work": {
-      "hash": "sha256-a7a6e7a4ff073abcc465e697f35630eb7dca77a24a643578c9401ba7598b4055",
+      "hash": "sha256-40f28ced5339d43630357401395600728a2bd928f0124cd9cdd7c5ea17b450dd",
       "kind": "subscribes",
       "repo": "the-pantry",
       "requestedBy": [
         "omakase/house",
         "workflow/task-files"
       ],
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
     "workflow/github-projects": {
       "hash": "sha256-3c0c349db6f76532283c63e4e927f87d7ccccecd60fd6445567034119f224c6b",
