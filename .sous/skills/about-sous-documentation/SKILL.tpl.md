@@ -45,7 +45,8 @@ core recipe). Load the reference that matches the work:
 - [references/core-recipe.md](references/core-recipe.md): the rules for
   `.sous/recipes/core/sous-skills/`, the recipe shipped to every sous user.
 - [references/decision-records.md](references/decision-records.md): how ADRs
-  in `docs/markdown/adrs/` are written.
+  in `docs/markdown/adrs/` are written, where they live, and how to find
+  the ADR that replaced another.
 
 ## Local preview
 

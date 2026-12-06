@@ -532,7 +532,7 @@ target or a recipe's target would also write, the other target's output for that
 so two targets never write one file in turn. A plugin's target yields silently, because yielding is
 what it is for: a project that builds its own `CLAUDE.md` replaces the Claude Code memory target's.
 A recipe's output yields with a warning, so a project skill that shadows a recipe skill of the same
-name is never silent ([ADR 0024](../../adrs/0024-init-imports-agent-files.md)).
+name is never silent (ADR 0024).
 
 ```text
 /home/luke/code/acme/.claude/skills/review/SKILL.md is written by this project's own target, so the copy from the recipe workflow/review is not written.
@@ -694,7 +694,7 @@ Actions workflow, GitLab its own), so nothing host-specific lives outside the ho
 
 After the scaffold, `repo.init` runs `init` in the same directory, passing its answers through, so a
 recipe repository is also a sous project; a directory that already holds a sous config keeps it, and
-`init` is not run ([ADR 0024](../../adrs/0024-init-imports-agent-files.md)).
+`init` is not run (ADR 0024).
 
 The scaffold never replaces a file that exists unless `--overwrite` is given: a whole file is
 skipped and named, and `.gitignore` (and, with `--for-project`, `README.md`) gets a named block

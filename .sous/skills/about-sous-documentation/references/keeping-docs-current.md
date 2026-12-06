@@ -20,6 +20,12 @@ Run `pnpm features:list`. It prints JSON listing every command with its flags an
 every config key. A command, flag or key that no page mentions is a gap; a page that mentions one
 the list lacks is stale. Never keep your own list of features in a document; the code is the list.
 
+## The Sidebar
+
+`docs/markdown/_sidebar.md` lists the pages users read. Decision records (`adrs/`) and the
+architecture pages (`architecture/`) are for people changing sous and are NEVER listed there.
+A link to an ADR, anywhere, is the bare number ("ADR 0053"), never a path.
+
 ## Architecture Documents
 
 `docs/markdown/architecture/` follows the same rules, plus its own "Standing alone" rule: its files

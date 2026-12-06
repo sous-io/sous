@@ -22,6 +22,7 @@ pages exist:
 - `markdown/`: the documentation section; markdown files rendered live in the
   browser by docsify. A page changes in the same change as the behavior it
   describes (law L9); the `about-sous-documentation` skill holds the rules.
+  The `adrs/` and `architecture/` folders are not listed in the sidebar.
 
 ### Hard constraints
 

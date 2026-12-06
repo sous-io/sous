@@ -5,7 +5,9 @@
   `https://sous.io/markdown/#/<page-name>` (the filename minus
   `.md`); docsify fetches and renders the markdown in the browser.
 - Publishing a page = commit the `.md` file and add one line to
-  `docs/markdown/_sidebar.md`. No build step, no HTML edits.
+  `docs/markdown/_sidebar.md`. No build step, no HTML edits. The exceptions are
+  the ADRs (`adrs/`) and `architecture/`: they are for people changing sous,
+  are NEVER listed in the sidebar, and are reached by file path or search.
 - `_sidebar.md` must stay a TIGHT markdown list (no blank lines between
   items). Non-link items (`- **Section**`) render as section labels.
 - Deep links: every page is `#/<name>`, every heading gets
