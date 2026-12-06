@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous-plugin-settings",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Changing and showing the settings plugins register: sous set, sous get and sous unset, and the setting entity.",
   "type": "module",
   "license": "Apache-2.0",
