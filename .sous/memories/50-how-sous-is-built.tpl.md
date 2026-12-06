@@ -26,6 +26,8 @@ Rules for working here:
 
 - The laws and goals (`docs/markdown/architecture/`) are loaded into this memory; where an ADR, an
   issue or any other document disagrees with them, they win.
+- One package per concern, even a small one; a sub-concern lives in its parent's package until another
+  package uses it on its own, then moves to a package both can depend on (ADR 0069).
 - A plugin talks to another plugin only through that plugin's `types.ts`, never by importing its
   source. Core and sous-plugin-api never name a plugin.
 - A new command is a new intent in a plugin, not code in the CLI.
