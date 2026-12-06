@@ -37,6 +37,9 @@ Rules for working here:
   offer the user a later change for them. The user, 2026-11-15: "when we make any significant
   change to shit like this, we will find and update the associated documentation, immediately.
   Why would fucking wait, ever?"
+- The core recipes (`.sous/recipes/core/`) describe every feature sous has, and every release keeps
+  them in step (law L9). Memories stay very light and skills light; detail goes in skill reference
+  files, at any depth.
 
 ## Build, Run and Test
 

@@ -50,6 +50,15 @@ changes only by an explicit ruling from Luke, recorded under "Changes" with its 
   >   -- **Luke Chavers** in an agent session (2026-11-16)
 
   Where following it looks impractical, the opening rule of this file applies: stop and ask Luke.
+- **L9.** The core recipes (`.sous/recipes/core/`) describe every feature sous has, at all times.
+  Every release of sous ships them updated to match what it does: everything an agent needs to
+  operate sous well, every feature included. Memories stay very light and skills stay light; the
+  detail goes in a skill's reference files, which may hold any amount, nested to any depth. A change
+  that adds, changes or removes a feature updates the core recipes in the same change.
+
+  > "It is VITAL that those recipes maintain parity with Sous' actual features."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-05)
 
 ## Changes
 
@@ -60,3 +69,16 @@ changes only by an explicit ruling from Luke, recorded under "Changes" with its 
   the engine does: plugins add config, then intents act on it. Code written before this date that
   reads a declaration's source directly is brought in line when it is next refactored; the first
   such change is named "manifests as config" and moves a manifest's entries into the config.
+- **2026-12-05: L9 added**, by Luke's ruling:
+
+  > "The recipes at `.sous/recipes/core` should be updated, as appropriate, with every new release
+  > of Sous. Those recipes should tell agents everything they need to know about operating Sous
+  > effectively and efficiently and should describe ALL of its features (though much of the content
+  > will exist via reference docs). Memory files should remain _very_ light, skills should remain
+  > light as well, but we can put _any_ amount of information in skill reference docs with any
+  > heirarchical depth."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-05)
+
+  Reason: projects that use sous learn how to operate it only from these recipes, so a feature they
+  do not describe is a feature those projects' agents cannot use.
