@@ -40,7 +40,7 @@ import { activeRecipeSchema, lockRebuildInputSchema, lockShowInputSchema, repoGc
 export { CONTRIBUTORS, PartBRuntime };
 
 /** Registers part B. */
-export async function registerPartB(sous: Sous): Promise<void> {
+export async function registerPartB(sous: Sous): Promise<PartBRuntime> {
     const runtime = new PartBRuntime(sous);
     const seeder = new CoreSeeder(runtime);
 
@@ -101,6 +101,8 @@ export async function registerPartB(sous: Sous): Promise<void> {
             sous.reporter.warning(`Sous could not write the recipe plugin types into ${project.sousDir}/types: ${error instanceof Error ? error.message : String(error)}`);
         }
     });
+
+    return runtime;
 }
 
 /** The services part B provides. */
@@ -132,29 +134,30 @@ function registerServices(sous: Sous, runtime: PartBRuntime): void {
         { lifetime: "config" },
     );
 
-    // A singleton keyed by short name: it reads the config in force at each call, so the
-    // `recipes.fetch` contributor and every chain share one cache.
+    // One per config, reading the repositories that config trusts: a "what if" config that trusts
+    // a repository the files do not yet (`subscription add`) can read its index (#347). Every
+    // config shares the process's one cache on disk (`runtime.indexCore()`).
     sous.services.add(
         "recipes.index-cache",
-        () => {
+        (config, ctx) => {
             const core = runtime.indexCore();
 
             installPackagedOverlay(runtime);
 
             return new IndexCacheService(core, {
-                trusted: () => trustedRepos({ services: sous.services, config: sous.engine.config }),
+                trusted: () => trustedRepos({ services: ctx.services, config: ctx.config }),
                 identity: (url) => runtime.tryIdentity(url) ?? url,
-                freshnessSeconds: () => sous.engine.config.get<Partial<StoreSettings>>("store")?.freshnessSeconds ?? DEFAULT_FRESHNESS_SECONDS,
+                freshnessSeconds: () => config.get<Partial<StoreSettings>>("store")?.freshnessSeconds ?? DEFAULT_FRESHNESS_SECONDS,
                 linkedPath: (repo) => {
                     try {
-                        return sous.services.get("recipes.links").get(repo)?.path;
+                        return ctx.services.get("recipes.links").get(repo)?.path;
                     } catch {
                         return undefined;
                     }
                 },
             });
         },
-        { lifetime: "singleton" },
+        { lifetime: "config" },
     );
 
     sous.services.add(

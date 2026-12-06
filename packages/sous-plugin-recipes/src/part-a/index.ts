@@ -24,6 +24,7 @@ import { RecipesVersionsService, versionSettingsInputOf } from "./version-settin
 import type { StoreKey } from "../types.js";
 import { splitRecipeKey } from "./catalog.js";
 import { lockedVersions } from "../part-b/lock/lockfile-ops.js";
+import type { IndexCacheCore } from "../part-b/index-cache/index-cache.js";
 
 /** The entity kinds sous-plugin-recipes defines, when part B has not defined them already. */
 export function defineEntityKinds(sous: Sous): void {
@@ -39,8 +40,17 @@ export function defineEntityKinds(sous: Sous): void {
     }
 }
 
+/** What part A uses of part B directly, rather than through a service. */
+export interface PartBAccess {
+    /**
+     * The process's one index cache on disk, usable while the config is built, unlike the
+     * `recipes.index-cache` service, which is made for each config.
+     */
+    indexCore(): IndexCacheCore;
+}
+
 /** Registers part A. */
-export function registerPartA(sous: Sous): void {
+export function registerPartA(sous: Sous, partB: PartBAccess): void {
     for (const key of configKeys()) {
         sous.entities.add("config-key", key);
     }
@@ -83,18 +93,17 @@ export function registerPartA(sous: Sous): void {
                 stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0]) => entries().stringify(entry),
                 warn: (message: string) => sous.reporter.warning(message),
             };
-            const cache = () => (ctx.services.has("recipes.index-cache") ? ctx.services.get("recipes.index-cache") : undefined);
             const real = new RecipeStore({
                 ...common,
                 root: ctx.services.get("host.sous-home").paths(ctx.env).store,
                 ensureRoot: (root) => storeDirectories(sous).ensureKnown("store", root),
                 maxBytes: () => config.get("store")?.maxBytes ?? DEFAULT_STORE_MAX_BYTES,
                 pinned: () => pinnedStoreKeys(ctx.services),
-                writable: () => cache()?.inDryRun() !== true,
+                writable: () => !partB.indexCore().inDryRun(),
             });
 
-            // A dry run downloads to a temporary store and leaves this one as it was (`recipes.index-cache`).
-            return new DryRunAwareStore(real, () => cache()?.dryRunDirectory(), (root) => new RecipeStore({ ...common, root }));
+            // A dry run downloads to a temporary store and leaves this one as it was (`index-cache/dry-run.ts`).
+            return new DryRunAwareStore(real, () => partB.indexCore().dryRunDirectory(), (root) => new RecipeStore({ ...common, root }));
         },
         { lifetime: "singleton" },
     );

@@ -30,9 +30,9 @@ export const recipesPlugin: PluginDefinition = definePlugin({
 
     async register(sous) {
         // Part B first, so the entity kinds it defines win; part A defines any it left out.
-        await registerPartB(sous);
+        const partB = await registerPartB(sous);
         defineEntityKinds(sous);
-        registerPartA(sous);
+        registerPartA(sous, { indexCore: () => partB.indexCore() });
     },
 });
 

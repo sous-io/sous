@@ -1337,7 +1337,11 @@ export interface EnsuredRecipe {
     readonly downloaded: boolean;
 }
 
-/** Cached repository indexes, and when to look upstream. */
+/**
+ * Cached repository indexes, and when to look upstream. Each config has its own, which reads the
+ * repositories that config trusts; every one shares the one cache on disk. Not usable while the
+ * config is built.
+ */
 export interface RecipesIndexCache {
     /**
      * Reads a repository's index upstream right now, writing nothing to the cache. Throws when upstream cannot be read.

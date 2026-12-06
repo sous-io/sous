@@ -698,7 +698,7 @@ export function hashText(text: string): ContentHash {
     return `sha256-${createHash("sha256").update(text).digest("hex")}`;
 }
 
-/** What the service reads on every call: the config in force now. */
+/** What the service reads on every call: the config it was made for, which may be a "what if" config. */
 export interface IndexCacheServiceSource {
     /** The trusted, enabled repositories by short name. */
     trusted(): Record<string, RepoEntry>;
