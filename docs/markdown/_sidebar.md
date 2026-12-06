@@ -101,3 +101,4 @@
   - [0053: sous build --latest and --update, sous update always builds, and CI holds pins](adrs/0053-build-latest-and-update.md)
   - [0054: Changes to the laws](adrs/0054-changes-to-the-laws.md)
   - [0055: Docs hold only the current state, the laws load in every session, and audits check both](adrs/0055-docs-hold-only-the-current-state.md)
+  - [0056: Law L10, the code is its own documentation](adrs/0056-the-code-is-its-own-documentation.md)

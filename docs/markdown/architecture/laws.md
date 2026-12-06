@@ -70,3 +70,13 @@ an ADR.
   > of being kept up-to-date."
   >
   >   -- **Luke Chavers** in an agent session (2026-12-05)
+- **L10.** The code is its own documentation. It is written to be read: plain names, small
+  functions, and a doc-block on everything another module uses, so a reader can skip the body. An
+  inline comment appears only where the code cannot say something itself, most often why. No
+  document describes the internals again. Where the code is unclear, the fix is clearer code, never
+  a description elsewhere.
+
+  > "I don't think describing it all, again, externally, is a good approach for anything except
+  > creating stale docs and/or tons of work for agents."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-05)
