@@ -5,7 +5,7 @@
  * owner of what it checks (`recipes.lock`, `recipes.resolver`, `vars.list`, `compiler.state`)
  * and skips itself when that owner is not loaded.
  *
- * The other checks spec 24 lists are added by the plugins that own them, at the orders in
+ * The other checks are added by the plugins that own them, at the orders in
  * `DOCTOR_CHECK_ORDER`: pending migrations (the migrations plugin), git hooks, `check` handlers
  * and assertions.
  */

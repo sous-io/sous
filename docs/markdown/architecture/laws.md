@@ -1,21 +1,24 @@
-# Laws of the Sous Refactor
+# Laws
 
-Laws are rules that every change in the refactor follows. A change either breaks a law or it does
-not; there is no weighing. No agent breaks a law for any reason. If the work cannot go on without
+Laws are rules that every change to sous follows. A change either breaks a law or it does not;
+there is no weighing. No agent breaks a law for any reason. If the work cannot go on without
 breaking one, stop and ask Luke.
 
-**Ranking:** laws, then [goals](goals.md), then [specifications](specifications/README.md), then
-everything else (GitHub issues, ADRs, task files, notes outside `docs/markdown/architecture/`). Where any of those
-disagrees with a law, the law wins and the other is wrong.
+**Ranking:** laws, then goals ([docs/markdown/architecture/goals.md](goals.md)), then everything
+else (GitHub issues, ADRs, task files, notes outside `docs/markdown/architecture/`). Where any of
+those disagrees with a law, the law wins and the other is wrong.
 
-**Standing alone:** the files in `docs/markdown/architecture/` are the source of truth for the refactor. They never
-cite anything outside `docs/markdown/architecture/`; whatever they rely on is copied in. Outside writings point here,
-never the other way.
+**Standing alone:** the files in `docs/markdown/architecture/` are the source of truth for how sous
+is built. They never cite anything outside `docs/markdown/architecture/`; whatever they rely on is
+copied in. Outside writings point here, never the other way.
 
-**Status:** Accepted on 2026-10-29. From now on, a law
-changes only by an explicit ruling from Luke, recorded under "Changes" with its reason.
+**Exceptions:** an exception Luke has granted to a law is listed in
+[docs/markdown/architecture/law-exceptions.md](law-exceptions.md). A change it covers does not
+break that law. Read it only when checking whether something breaks a law.
 
-## Laws
+**Changing a law:** a law changes only by an explicit ruling from Luke, recorded with its reason in
+an ADR.
+
 
 - **L1.** Every concern has exactly one owner. Code that needs a concern uses its owner, and never
   reimplements the concern or reaches into the owner's data. Owners collaborate freely, and a
@@ -50,13 +53,29 @@ changes only by an explicit ruling from Luke, recorded under "Changes" with its 
   >   -- **Luke Chavers** in an agent session (2026-11-16)
 
   Where following it looks impractical, the opening rule of this file applies: stop and ask Luke.
+- **L9.** The core recipes (`.sous/recipes/core/`) and the documentation (`docs/markdown/`)
+  describe every feature sous has, as it is now. Every release of sous ships both in step with
+  what it does: the core recipes tell agents in other projects everything they need to operate
+  sous well, and the documentation tells people. In the core recipes, memories stay very light and
+  skills stay light; the detail goes in a skill's reference files, which may hold any amount,
+  nested to any depth. A change that adds, changes or removes a feature updates both in the same
+  change.
 
-## Changes
+  > "It is VITAL that those recipes maintain parity with Sous' actual features."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-05)
 
-- **2026-11-16: L8 added**, by Luke's ruling. Reason: a recipe manifest states what a recipe wants
-  to exist in a project, yet its `contents` list was read from the manifest by a service and never
-  became config values, so it had no key paths, no record of who set each value and no expression
-  evaluation. Luke wants manifests, and everything like them added later, to work as the rest of
-  the engine does: plugins add config, then intents act on it. Code written before this date that
-  reads a declaration's source directly is brought in line when it is next refactored; the first
-  such change is named "manifests as config" and moves a manifest's entries into the config.
+  > "we should tweak L9 to say that the appropriate `/docs/markdown` documents have the same burden
+  > of being kept up-to-date."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-05)
+- **L10.** The code is its own documentation. It is written to be read: plain names, small
+  functions, and a doc-block on everything another module uses, so a reader can skip the body. An
+  inline comment appears only where the code cannot say something itself, most often why. No
+  document describes the internals again. Where the code is unclear, the fix is clearer code, never
+  a description elsewhere.
+
+  > "I don't think describing it all, again, externally, is a good approach for anything except
+  > creating stale docs and/or tons of work for agents."
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-05)

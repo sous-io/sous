@@ -1,6 +1,6 @@
 /**
- * The chain style for plugins (spec 07, "Style 2: method chaining") and `expect` (spec 08, "In a
- * plugin: the `expect` style").
+ * The chain style for plugins (method chaining over `editor(config)`) and `expect`, the chain
+ * form of an assertion.
  *
  * THE CHAIN RECORDS; IT DOES NOT RUN. Each call appends one entry to `editor.edits`, the same entry
  * the object style or a recipe's manifest would write. Nothing is read or written until the
@@ -29,7 +29,7 @@ import { addSelectDocument } from "./operations-comments.js";
 import type { EditPosition } from "./types.js";
 import type { RelocateOperations } from "./operations-relocate.js";
 
-/** The settings of every entry a file handle records (spec 12). */
+/** The settings of every entry a file handle records (`once`, `rollback`, `backupOnRemoval`, ...). */
 export interface FileSettings {
     once?: boolean;
     rollback?: boolean;

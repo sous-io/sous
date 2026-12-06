@@ -360,7 +360,12 @@ export class IntentOutputs<T extends object = PlainObject> implements Iterable<I
         return this.#outputs[this.#outputs.length - 1];
     }
 
-    /** The last output's plain object (`{}` with none). Never an array. */
+    /**
+     * The last output's plain object (`{}` with none). Never an array.
+     *
+     * Ruling by Luke Chavers (2026-10-30): "`toPlain()` means "to plain object", so no, it never
+     * returns an array. If multiple exist, return the last."
+     */
     toPlain(): T {
         return (this.last()?.toPlain() ?? {}) as T;
     }

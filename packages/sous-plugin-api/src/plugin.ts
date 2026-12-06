@@ -19,9 +19,18 @@ export interface PluginDefinition {
     version?: string;
     /** One sentence saying what it adds. */
     description?: string;
-    /** Plugins this one needs, with semver ranges. Sous stops before any intent runs when one is missing. */
+    /**
+     * Plugins this one needs, with semver ranges. Sous stops before any intent runs when one is
+     * missing, or loaded at a version outside its range, and names it. A plugin may also bring in
+     * other plugins as its own dependencies (`sous.plugins.add`); users can set their options or
+     * disable them by name, like any other plugin.
+     *
+     * Ruling by Luke Chavers (2026-10-25): "I think its also appropriate for plugins to declare
+     * dependency on other plugins, with a version, and also be able to say "my config processing
+     * should always come after x plugin" (or before)."
+     */
     dependsOn?: Readonly<Record<string, string>>;
-    /** The default `before` of every contributor it adds. */
+    /** The default `before` of every contributor it adds; `ContributorDefinition.applyOrder` says how it combines with the number. */
     before?: readonly string[];
     /** The default `after` of every contributor it adds. */
     after?: readonly string[];
@@ -108,7 +117,12 @@ export interface ServiceRegistry extends ServiceReader {
     wrap<N extends ServiceName>(name: N, wrapper: ServiceWrapper<ServiceType<N>>): void;
     /**
      * Replaces a service. Two plugins replacing one is an error, unless the config picks one
-     * (`services.replace."<name>": "<plugin>"`); sous then warns on every run.
+     * (`services.replace."<name>": "<plugin>"`); sous then warns on every run that the other
+     * plugin may not work as expected.
+     *
+     * The config's pick is an escape hatch for an edge case, and it has a cost. Ruling by Luke
+     * Chavers (2026-10-28): "sure, its an edge case, but we give the user an escape hatch. I would
+     * only say, though, that doing that will likely have unintended side-effects."
      */
     replace<N extends ServiceName>(name: N, factory: ServiceFactory<ServiceType<N>>, options?: ServiceOptions): void;
 }

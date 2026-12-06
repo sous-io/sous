@@ -7,7 +7,7 @@ const parse = (text: string | undefined) => JSON.parse(text ?? "null");
 
 describe("resolveOperation()", () => {
     /**
-     * Every shorthand and alias in spec 07's tables resolves to its core operation with the option
+     * Every shorthand and alias (`ALIASES` in operations.ts) resolves to its core operation with the option
      * set, so the two entries below mean the same thing.
      *
      * resolveOperation("ensureFirst", { path: "a", item: "x" });

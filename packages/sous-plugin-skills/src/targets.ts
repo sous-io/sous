@@ -111,7 +111,7 @@ function compilationTarget(
 
 /**
  * One output for one destination: the destination's transform, and its harness, so the merge of
- * the per-harness config builds takes the output from that harness's build (S8, "The Merge").
+ * the per-harness config builds takes the output from that harness's build.
  *
  * ```ts
  * outputFor({ dir: "${projectRoot}/.claude/skills", target: "claude-code", harness: "claude-code" }, { destinationDir: "${projectRoot}/.claude/skills" });

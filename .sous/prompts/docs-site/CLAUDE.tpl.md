@@ -20,8 +20,9 @@ pages exist:
 - `index.html`: a GSAP-driven animated presentation introducing Sous, with
   movie-player controls.
 - `markdown/`: the documentation section; markdown files rendered live in the
-  browser by docsify. Reference content is written incrementally and directed
-  by hand; do not add or restructure pages unprompted.
+  browser by docsify. A page changes in the same change as the behavior it
+  describes (law L9); the `about-sous-documentation` skill holds the rules.
+  The `adrs/` and `architecture/` folders are not listed in the sidebar.
 
 ### Hard constraints
 
@@ -186,4 +187,3 @@ would otherwise own. All CDN pins and `$docsify` config live in
   `.sous/memories/` and the subscribed recipes' memories, this one from
   `.sous/prompts/docs-site/`.
 
-@${sousDir}/prompts/memories/sources-of-truth.md

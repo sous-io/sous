@@ -48,7 +48,7 @@ export interface Memory {
 export interface MemoryTargetEntity {
     /** `claude-code`, `codex`. The compilation target it becomes is `memories/<id>`. */
     id: string;
-    /** The `harness` entity that reads the file. Its output is marked with it (S8, "The Merge"). */
+    /** The `harness` entity that reads the file. Its output is marked with it, so the merged config takes it from that harness's build. */
     harness?: string;
     /**
      * The file to write. May hold `${projectRoot}` and other config variables; a relative path is

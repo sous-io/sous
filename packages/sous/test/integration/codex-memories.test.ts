@@ -3,7 +3,7 @@
  * that turns Codex on gets `AGENTS.override.md` at its root, holding the project's own
  * `AGENTS.md` first and then the memories, written by the target marked for the `codex` harness.
  * An `AGENTS.override.md` that Sous did not write is backed up under `.sous/backups/`, warned
- * about, and overwritten (spec 16).
+ * about, and overwritten.
  *
  * The recipe comes from a local fixture repository read through the `local` provider, with
  * `SOUS_HOME` inside the test's temporary directory and a `fetch` that throws, so nothing here

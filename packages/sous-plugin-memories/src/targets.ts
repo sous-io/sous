@@ -3,7 +3,7 @@
  * compiled from the memories source into the target's `outputPath`.
  *
  * The source is the project's `.sous/MEMORIES.tpl.md` when it exists. Otherwise it is the default,
- * the two lines spec 15 names, read as if written in a file inside `.sous/`:
+ * these two lines, read as if written in a file inside `.sous/`:
  *
  * ```markdown
  * @memories/**\/*.md      <- the project's own files under .sous/memories/
@@ -13,6 +13,10 @@
  * The default is written out as the include lines it stands for: the project's files as one glob
  * line, and the recipes' memories as one line per memory, in selection order, so a memory a
  * manifest gives inline (`{ $inline, path }`), which no file holds, is written in place.
+ *
+ * With no source file, no file to prepend, no project memories and no recipe memories, no target
+ * is added. Ruling by Luke Chavers (2026-11-17): "A glob that matches nothing should simply do
+ * nothing."
  *
  * A target's `prependWith` file, when it exists, is included before the source. A file that
  * compiles to nothing is not written, and a copy an earlier build wrote is removed (the
@@ -36,7 +40,7 @@ export const MEMORIES_SOURCE = "MEMORIES.tpl.md";
 /** The project's own memories folder, inside `.sous/`. */
 export const PROJECT_MEMORIES_DIR = "memories";
 
-/** The default source, as spec 15 names it: what `sous init` writes into `.sous/MEMORIES.tpl.md`. */
+/** The default source: what `sous init` writes into `.sous/MEMORIES.tpl.md`. */
 export const DEFAULT_SOURCE_LINES = ["@memories/**/*.md", "@#memories/**/*.md"] as const;
 
 /** The transform that leaves out a memories file that compiled to nothing. */

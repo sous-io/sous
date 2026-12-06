@@ -268,7 +268,7 @@ describe("applyEdits()", () => {
     });
 
     /**
-     * Starter files and folders (spec 12): folders are created level by level; a rollback removes
+     * Starter files and folders: folders are created level by level; a rollback removes
      * the starter file (backed up) and the folders Sous created that are empty, deepest first, and
      * leaves a folder with content in it.
      */
@@ -530,7 +530,7 @@ describe("silenceCovers()", () => {
 describe("failureReport()", () => {
     /**
      * The failure names the file and path, what the declarer expects, its message, and the edits
-     * that touched the value in order (spec 08's wording).
+     * that touched the value in order.
      */
     it("should show the history of the value", () => {
         const text = failureReport(

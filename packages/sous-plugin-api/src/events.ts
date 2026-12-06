@@ -22,7 +22,11 @@ export interface EventBase {
     readonly propagationStopped: boolean;
 }
 
-/** A custom event, fired with `emit`. */
+/**
+ * A custom event, fired with `emit`. Its name is `<plugin>.<past tense>` (`diagrams.rendered`):
+ * the past tense keeps it apart from an intent of the same stem (`diagrams.render`) and from that
+ * intent's own `before`, `after` and `error` events.
+ */
 export interface CustomEvent<P = unknown> extends EventBase {
     readonly kind: "custom";
     payload: P;

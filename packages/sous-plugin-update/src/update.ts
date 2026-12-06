@@ -164,8 +164,8 @@ async function buildProject(plan: PlannedUpdate, directory: string | undefined, 
 const USAGE_EXIT_CODE = 2;
 
 /**
- * Runs the newly installed project copy's pending migrations, before its build (spec 19: "Sous's
- * upgrade command runs the pending migrations after it installs the new version"). The new copy
+ * Runs the newly installed project copy's pending migrations, after installing it and before its
+ * build. The new copy
  * runs them because only it has the migrations of the new version. It gets the terminal, so it
  * asks its own questions; `--yes` and `--answer` are passed on, and without a terminal or either
  * of them it lists what is waiting and changes nothing, which is not a failure.

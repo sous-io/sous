@@ -15,8 +15,7 @@ Node 22 is expected (see `.nvmrc`), and `package.json` requires `>=22`. Sous is 
 a small engine (`packages/sous-lib-core`), the plugin interface (`packages/sous-plugin-api`), one package per
 built-in plugin (`packages/sous-plugin-*`), and `packages/sous`, the published `@sous-io/sous`, which
 esbuild bundles into one file. Read the [laws](docs/markdown/architecture/laws.md),
-[goals](docs/markdown/architecture/goals.md) and
-[specifications](docs/markdown/architecture/specifications/README.md) before changing how sous
+[goals](docs/markdown/architecture/goals.md) before changing how sous
 is built; they rank above every other document.
 
 - `pnpm test` runs every package's tests, including the end-to-end tests in

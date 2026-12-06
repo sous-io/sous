@@ -82,6 +82,19 @@ const { rendered } = await ctx.run("diagrams.render", { only: "intro" });
 
 `SousServices`, `SousEvents`, `SousEntities` and `SousConfig` work the same way, for `sous.services.get(name)`, event payloads, entity kinds and config keys.
 
+## Depending on sous
+
+List this package in `dependencies`, and `@sous-io/sous` in `peerDependencies`, so the package manager warns when the project's sous is older than the plugin expects. Name other plugins you need in `dependsOn`, as above.
+
+```jsonc
+{
+    "dependencies": { "@sous-io/sous-plugin-api": "^2.3.0" },
+    "peerDependencies": { "@sous-io/sous": "^2.3.0" }
+}
+```
+
+Sous passes everything a plugin uses into `register(sous)` and each `ctx`, so a plugin imports only types and `definePlugin` from this package. A second copy of it in a project therefore does no harm.
+
 ## Where things are
 
 - `src/plugin.ts`: `definePlugin` and the `sous` object `register` receives (everything a plugin can add).

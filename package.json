@@ -20,6 +20,7 @@
     "sous:build:update": "./bin/sous build --update --rebuild --yes",
     "claude": "./bin/sous launch claude-code",
     "schema:build": "tsx scripts/build-schema.mts",
+    "features:list": "tsx scripts/list-features.mts",
     "version:sync": "tsx scripts/sync-core-version.mts",
     "e2e": "node e2e/run.mjs",
     "prepare": "node scripts/init-new-worktree.mjs after-install"

@@ -1,5 +1,5 @@
 /**
- * The operations (spec 07, "The Operations"; spec 12, "Every operation defines `up` and `down`").
+ * The operations. Every one defines `up` and `down`, so whatever Sous does to a file it can undo.
  * Each is defined ONCE here, with its parameters, its `order`, `up`, `down` and the automatic
  * assertion that goes with it. The manifest form, the object style and the chain are all made from
  * these definitions, and every shorthand or alias is a name for one of them with some options set.
@@ -10,6 +10,12 @@
  * - `down` undoes it from that record: a value is restored, an item Sous added is removed.
  * - An operation that cannot be carried out (`ensureIncludes` on a value that is not a list)
  *   throws `EditNotPossible`; the editor skips it with a warning, and its assertion then fails.
+ * - The operations that delete or move keys and list items (`delete`, `deleteKeys`,
+ *   `keepOnlyKeys`, the sorts and moves) leave blank lines where they are: a blank line belongs to
+ *   the place between entries, never to an entry, so a deleted key goes back between the same
+ *   blank lines and sorting back restores the text exactly. The rule, and the entry blocks it
+ *   rests on, are stated in `@sous-io/sous-lib-documents` (`jsonc-text.ts`, and `DocNode.move` and
+ *   `restoreEntrySource` in `node.ts`). (The agent's choice; Luke Chavers has not yet reviewed it.)
  */
 
 import {
@@ -710,7 +716,7 @@ function define(definition: Omit<OperationDefinition, "params" | "normalize"> & 
     }));
 }
 
-// --- Files and folders (spec 12) ---------------------------------------------------------------
+// --- Files and folders -------------------------------------------------------------------------
 
 define({
     name: "ensureFileExists",

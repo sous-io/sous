@@ -3,7 +3,7 @@ import type { PluginDefinition } from "./plugin.js";
 import type { EntityKind, EntityType } from "./registry.js";
 import type { SousSchema } from "./schema.js";
 
-/** Options for defining an entity kind. */
+/** Options for defining an entity kind. A kind's name has no plugin prefix: `harness`, `skill-target`. */
 export interface EntityKindOptions {
     /** What the kind is, for `plugins show`. */
     description?: string;

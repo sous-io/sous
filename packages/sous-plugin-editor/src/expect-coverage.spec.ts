@@ -39,13 +39,13 @@ function outcomes(result: { assertions: Array<{ check: string; path: string; pas
 
 describe("expect(...) through editor.apply", () => {
     /**
-     * Every form spec 08 shows records the `assert` entry it stands for, and `editor.apply` runs
+     * Every form of `expect` records the `assert` entry it stands for, and `editor.apply` runs
      * it: these all hold, so the result is ok and nothing is reported.
      *
      * expect( settings.at("permissions.allow") ).to.include("Bash(acme-commit.sh:*)");
      * // -> { file, assert: { path: "permissions.allow", includes: "Bash(acme-commit.sh:*)" } }
      */
-    it("should record each form of spec 08 as its entry, and run it", async () => {
+    it("should record each form of `expect` as its entry, and run it", async () => {
         const contribute = (config: ConfigBuilder) => {
             const settings = editor(config).file(".claude/settings.json");
             const overrideFile = editor(config).file("AGENTS.override.md");

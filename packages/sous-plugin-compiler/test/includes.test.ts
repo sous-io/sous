@@ -403,7 +403,7 @@ describe("include globs and the # sigil", () => {
     });
 });
 
-/** Includes that follow Claude Code's imports (spec 17, "Decisions"). */
+/** Includes that follow Claude Code's imports. */
 describe("includes anywhere in Markdown text", () => {
     /** A name inside a line is replaced where it stands by the file's text, trimmed. */
     it("should put a file named inside a line in its place, trimmed", async () => {

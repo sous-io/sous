@@ -18,7 +18,7 @@ function recording(log: string[], version: string, extra: Partial<MigrationDefin
     };
 }
 
-/** The memories question from spec 19, as a test fixture. */
+/** The question of the memories migration (where the memories file goes), as a test fixture. */
 const whereQuestion = {
     id: "memories.location",
     message: "Where should the memories file be written?",

@@ -581,7 +581,10 @@ export class Engine {
     /**
      * One full config build per harness: every harness the build with no harness registered, and
      * every harness a harness build registers in turn, each built once. A build starts as soon as
-     * the build that registered its harness has finished, so builds run side by side. Resolves when
+     * the build that registered its harness has finished, so builds run side by side. It never
+     * starts earlier, while that build is still running its passes: a harness registered in pass 1
+     * can disappear by pass 3 (its plugin is switched off), and a build started for it would be
+     * wasted. Resolves when
      * every one has finished; the first that fails fails them all.
      */
     private async buildHarnesses(

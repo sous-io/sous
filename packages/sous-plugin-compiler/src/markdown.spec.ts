@@ -1,8 +1,8 @@
 /**
- * Where an `@` reference may stand in Markdown. The cases are the rows of spec 17's comparison
- * tables ("Where the Two Differ"), each run against Claude Code 2.1.326: a row Claude Code imports
- * must give the path here, and a row it does not import must give nothing. Two rows where Claude Code
- * imports despite an apparent escape are tested as departures, at the end.
+ * Where an `@` reference may stand in Markdown. Each case was run against Claude Code 2.1.326: a
+ * case Claude Code imports must give the path here, and a case it does not import must give
+ * nothing. Two cases where Claude Code imports despite an apparent escape are tested as
+ * departures, at the end.
  */
 
 import { describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ function imports(text: string): string[] {
         .filter((found): found is string => found !== undefined);
 }
 
-describe("the position of a reference (spec 17, rows Claude Code imports)", () => {
+describe("the position of a reference (the positions Claude Code imports from)", () => {
     it("should find a reference after two or three spaces", () => {
         expect(imports("  @x.md\n")).toEqual(["x.md"]);
         expect(imports("   @x.md\n")).toEqual(["x.md"]);
@@ -55,7 +55,7 @@ describe("the position of a reference (spec 17, rows Claude Code imports)", () =
     });
 });
 
-describe("text that is not a reference in either (spec 17)", () => {
+describe("text that is not a reference in either", () => {
     /** The `@` does not follow whitespace or the start of a text. */
     it("should find nothing when the @ follows a quote, a bracket, a colon or a letter", () => {
         for (const text of ["(@x.md)", "\"@x.md\"", "'@x.md'", "see:@x.md", "text@x.md"]) {
@@ -71,7 +71,7 @@ describe("text that is not a reference in either (spec 17)", () => {
     });
 });
 
-describe("file types and path forms (spec 17)", () => {
+describe("file types and path forms", () => {
     it("should read the path as Claude Code does", () => {
         expect(imports("@README\n")).toEqual(["README"]);
         expect(imports("@x.txt\n@x.json\n@x.sh\n@X.MD\n")).toEqual(["x.txt", "x.json", "x.sh", "X.MD"]);
@@ -111,7 +111,7 @@ describe("file types and path forms (spec 17)", () => {
     });
 });
 
-describe("escapes (spec 17)", () => {
+describe("escapes", () => {
     it("should skip code spans of any backtick count", () => {
         expect(imports("Use `@x.md` here\n")).toEqual([]);
         expect(imports("Use ``@x.md`` here\n")).toEqual([]);
@@ -187,7 +187,7 @@ describe("escapes (spec 17)", () => {
 /**
  * Claude Code scans the raw text of a tight list item as well as its parts, so in a list item it
  * imports a reference inside a code span with spaces in it, or inside an inline comment. Sous
- * honours both escapes instead (see S10, "Where Sous Departs From Claude Code").
+ * honours both escapes instead: matching there would put a file's text inside a code span or a comment.
  */
 describe("departures from Claude Code", () => {
     it("should not take a reference from a code span or comment inside a list item", () => {

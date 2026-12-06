@@ -185,7 +185,8 @@ export type ContentKind = "skills" | "memories" | "prompts" | "config" | (string
 /**
  * An object holding a config expression key (`$if`, `$elseif`, `$else`, `$expr`, each optionally
  * qualified) or `$file`. In a manifest it is evaluated when a subscriber's config is built
- * (specification S12), so the manifest itself holds it as written.
+ * (the manifest's declarations enter the config as values), so the manifest itself holds it as
+ * written.
  */
 export type ManifestExpression = { readonly [key: `$${string}`]: unknown };
 
@@ -215,7 +216,7 @@ export interface RecipeContent extends Extensions {
 }
 
 /**
- * One declared edit to a document file, as a manifest writes it (spec of the editor): `file` and
+ * One declared edit to a document file, as a manifest writes it: `file` and
  * one or more operation keys, or a file-less operation. The editor plugin checks the operations.
  */
 export type RecipeEdit = Readonly<Record<string, unknown>>;

@@ -4,7 +4,9 @@ description: >
   YOU MUST load this skill when creating or editing documentation pages for
   the sous website (docs/markdown/), deciding where a new doc page belongs,
   using the docs formatting palette (callouts, term fences, code blocks,
-  logo images), or answering where a doc will appear online.
+  logo images), answering where a doc will appear online, keeping docs
+  current after a change, writing or editing an ADR, or changing the content
+  of the core recipe (.sous/recipes/core/).
 user-invocable: false
 ---
 
@@ -34,8 +36,17 @@ before changing anything; it holds the site's rules and pitfalls.
 
 ## Current state
 
-Reference content in `docs/markdown/` is written incrementally and directed
-by hand; do not write or restructure documentation pages unprompted.
+Docs are updated in the same change as the behavior they describe, never
+later (law L9 in `docs/markdown/architecture/laws.md` says the same of the
+core recipe). Load the reference that matches the work:
+
+- [references/keeping-docs-current.md](references/keeping-docs-current.md):
+  what `docs/markdown/` must and must not contain.
+- [references/core-recipe.md](references/core-recipe.md): the rules for
+  `.sous/recipes/core/sous-skills/`, the recipe shipped to every sous user.
+- [references/decision-records.md](references/decision-records.md): how ADRs
+  in `docs/markdown/adrs/` are written, where they live, and how to find
+  the ADR that replaced another.
 
 ## Local preview
 

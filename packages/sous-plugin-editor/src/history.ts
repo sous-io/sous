@@ -2,8 +2,8 @@
  * The history: a JSON file in `.sous/` (git-ignored, one per project) recording every entry the
  * editor applied, who declared it, and what each operation's `up` reported so its `down` can undo
  * it; and the files and folders Sous created because they were missing. Paths inside the project
- * are written relative to its root; outside files keep their absolute path (spec 07, "Files Outside
- * the Project": each project keeps its own record, even of an outside file).
+ * are written relative to its root; outside files keep their absolute path. Each project keeps its
+ * own record, even of an outside file.
  */
 
 import fs from "node:fs";

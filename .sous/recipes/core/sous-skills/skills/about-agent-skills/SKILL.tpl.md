@@ -192,8 +192,12 @@ The rules:
 - **Decide in the template.** When a step depends on a setting the project answers, branch on it
   in the `.tpl.` file, so the compiled skill gives one instruction instead of asking the agent to
   look the setting up. YOU MUST load `about-liquid-templates` for how.
-- **Tiers, never models.** Name a sub-agent's model by tier ("the next tier down from the main
-  session"), never by product or provider.
+- **Tiers, with an example model.** Name a sub-agent's model by its tier (top, mid, fast or light)
+  AND give an example model, because a tier name alone does not tell an agent which model to pick:
+  "a mid-tier agent{% if midTierModel != blank %} (such as {{ midTierModel }}){% endif %}". In a
+  `.tpl.` file, take the example from the variable the `workflow/sub-agent-delegation` recipe
+  declares, as in `a mid-tier agent (such as {% raw %}{{ midTierModel }}{% endraw %})`, and list that
+  recipe under `depends`.
 - **Public by default.** A skill published in a recipe repository is public: its examples use
   fictional people and projects, and it names no real colleague, private project or private URL.
 - **Plain text.** No em-dashes (use semicolons, commas or parentheses), no emojis, and complete

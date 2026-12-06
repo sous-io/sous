@@ -303,7 +303,7 @@ or from recipes in repositories you trust. The `plugins` config key decides whic
   dependencies and `load`) or `"scan"`, which also looks for installed plugins.
 
 `sous plugins show` lists every plugin and what it adds. How plugins work is in
-[the engine's design](docs/markdown/architecture/specifications/S1-engine.md).
+the code of `packages/sous-plugin-api` and its README.
 
 ## Locating the config
 

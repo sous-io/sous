@@ -1,5 +1,9 @@
 /**
- * The content kinds Claude Code's part of sous owns and responds to (specs 01 and 11):
+ * The content kinds Claude Code's part of sous owns and responds to. Only this plugin consumes
+ * them, so a group of either kind produces outputs for Claude Code alone, with no harness condition
+ * in the recipe. The kinds are named for the harness. Luke Chavers (2026-11-17), before choosing
+ * `claude-code-plugin`: "perhaps we should just scope the 'kind' to the harness or harness family.
+ * `kind: claude-plugin`."
  *
  * - `claude-code-plugin`: a Claude Code plugin folder. Each folder directly under the fixed part of
  *   an `include` pattern is one plugin, written to Claude Code's skills directory under the name
@@ -20,8 +24,17 @@
  *
  * A file whose name holds `.tpl.` is rendered as a template (and loses `.tpl.` from its name);
  * any other file is written as it is. Every output is marked with the harness `claude-code`, so only
- * Claude Code's config build supplies it (S8). Inline content (`{ $inline, path }`) is written from
+ * Claude Code's config build supplies it. Inline content (`{ $inline, path }`) is written from
  * a `content` target.
+ *
+ * Rejected by Luke Chavers, not to be built:
+ *
+ * - a `harness` key on a `contents` group;
+ * - a second group in its own folder for the first way of shipping a plugin (listed among `skills`
+ *   with an `exclude` carrying `harness.id != 'claude-code'`), which works unchanged;
+ * - a shorter spelling turned into the harness condition;
+ * - a notice when a plugin brings hooks: "trust is trust. we dont need a notice.";
+ * - a check that the plugin loaded.
  */
 
 import path from "node:path";

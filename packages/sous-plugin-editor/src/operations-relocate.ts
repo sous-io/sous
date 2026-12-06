@@ -1,5 +1,5 @@
 /**
- * The operations that put a value or a list item in another place (spec 07, "The Operations").
+ * The operations that put a value or a list item in another place.
  * Each is defined once here, the way `operations.ts` defines the others, and `operations.ts`
  * registers them with {@link registerRelocateOperations}.
  *

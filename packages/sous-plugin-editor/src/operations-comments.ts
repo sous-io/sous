@@ -1,6 +1,5 @@
 /**
- * The comment operations of spec 07 ("The Operations": `setCommentBefore`, `setCommentAfter`,
- * `removeComment`), defined once each like the operations in `operations.ts`, which registers them.
+ * The comment operations (`setCommentBefore`, `setCommentAfter`, `removeComment`), defined once each like the operations in `operations.ts`, which registers them.
  *
  * A comment belongs to a key or a list item: the comment lines directly above it ("before") and
  * the comment ending its line ("after"). The library (`@sous-io/sous-lib-documents`, `comments.ts`)
@@ -19,7 +18,7 @@
  * `up` records the comment exactly as it was written (`source`), and `down` puts those bytes
  * back, so removing the declaration leaves the file as it was before Sous first acted.
  *
- * Also here: spec 07's `selectDocument`, a YAML file holding several documents. It is the
+ * Also here: `selectDocument`, for a YAML file holding several documents. It is the
  * `document: <index>` parameter every operation takes beside `path` ({@link inDocument}), and
  * the chain's `selectDocument(index)` ({@link addSelectDocument}).
  *
@@ -191,7 +190,19 @@ function removeCommentOperation(): OperationDraft {
  *
  * `operations.ts` wraps every operation it defines with this: the parameter is checked, `up` and
  * `down` are given the node in that document, and no automatic assertion is implied (an
- * assertion reads the whole file, which a stream of several documents is not).
+ * assertion reads the whole file, which a stream of several documents is not). The text
+ * operations (`ensureLine`, `replaceText` and the rest) take `document` only with a `path`: at the
+ * root they edit the whole file's text, which one document is not.
+ *
+ * Why a parameter and not an operation that selects for the others: what an operation needs is
+ * inside its object, including where it acts (`path`), and an entry-level default was rejected.
+ * An operation that only selected would change nothing itself, so it would have no `up` and
+ * `down` of its own, and its effect on the others would depend on order, which breaks the undo
+ * (run in reverse, the others would undo before the selection).
+ *
+ * A file with one document is document 0; an index past the last document skips the edit with a
+ * warning; an operation without `document` on a file holding several skips the file, as any file
+ * Sous cannot parse.
  */
 export function inDocument(definition: OperationDefinition): OperationDefinition {
     return {

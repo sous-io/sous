@@ -235,7 +235,7 @@ A subscriber is offered the missing plugin when they subscribe. When npm cannot 
 name, and a recipe that needs one lists that recipe under `subscribes` (never `depends`, whose plugins are
 never loaded). See
 [Subscribe to a recipe](repositories-consuming.md#subscribe-to-a-recipe). How a plugin is written is in
-[the engine specification](architecture/specifications/S1-engine.md), under "Plugins".
+[the `@sous-io/sous-plugin-api` README](https://github.com/sous-io/sous/blob/main/packages/sous-plugin-api/README.md).
 
 ## Declare the variables a recipe needs
 

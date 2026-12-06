@@ -1,6 +1,6 @@
 /**
  * Files a recipe gives to one harness only, through a manifest condition on `harness.id`, end to
- * end through the real CLI with Claude Code and Codex both on (#267, spec S8 "The Merge").
+ * end through the real CLI with Claude Code and Codex both on (#267).
  *
  * The recipe excludes its `skplug` skill for every harness except Claude Code, and includes one
  * memory for Claude Code only. Neither is in the build with no harness, so each must come from

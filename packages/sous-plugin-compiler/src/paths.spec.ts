@@ -1,7 +1,7 @@
 /**
  * The compiler's path helpers. The `destinationDir` cases are ported from today's
  * `src/lib/markdown-compiler.spec.ts`; `inferGlobBase` is `host.globs.staticBase` now. The
- * reference rules follow Claude Code's own (spec 17, "The Two Rules").
+ * reference rules follow Claude Code's own.
  */
 
 import { describe, expect, it } from "vitest";

@@ -299,7 +299,13 @@ function closingOf(result: DoctorResult): string {
     return `${problems}${waiting === undefined ? "" : `, and ${waiting}`}.${dryRun}`;
 }
 
-/** The outputs of `doctor`: every check and what became of it, then one sentence. */
+/**
+ * The outputs of `doctor`: every check and what became of it, then one sentence.
+ *
+ * Only a remaining `problem` ends the command with exit code 1. `warning`, `pending` and `skipped`
+ * do not change the exit code: a migration waiting for an answer is not a failure. Luke Chavers
+ * rejected failing the command for it, because that would break scripts that call `sous doctor`.
+ */
 export function doctorOutputs(result: DoctorResult): IntentOutputs<DoctorResult> {
     const closing = closingOf(result);
     const outputs = new IntentOutputs<DoctorResult>([

@@ -1,5 +1,5 @@
 /**
- * Applying the master list (spec 07, spec 08, spec 12). For every file the declared entries and
+ * Applying the master list. For every file the declared entries and
  * the history name, in one pass over the document:
  *
  * 1. Undo the entries no longer declared (only after a config build that succeeded), last applied
@@ -649,7 +649,7 @@ export async function applyEdits(
     return { ok, dryRun, files, directories, assertions, applied, undone };
 }
 
-/** The failure, with the history of the value (spec 08, "What a failure shows"). */
+/** The failure, with the history of the value: the file and path, what the declarer expects, its message, and the edits that touched the value, in order. */
 export function failureReport(
     file: string,
     assertion: Pick<PendingAssertion, "path" | "check" | "arg" | "not" | "declarer" | "message" | "automatic">,

@@ -1,6 +1,6 @@
 /**
  * What a handler receives as `sous`: the full context a plugin receives, plus the helpers of
- * spec S13 (`sous.report`, `sous.utils.*`, `sous.editor.file`, `sous.vars.get`, ...). A handler
+ * handlers (`sous.report`, `sous.utils.*`, `sous.editor.file`, `sous.vars.get`, ...). A handler
  * never prints: what it reports is collected here, and the runner hands it to the command.
  */
 

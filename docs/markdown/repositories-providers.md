@@ -433,7 +433,7 @@ changes and the CI workflow `sous repo init` writes. Nothing else in sous knows 
 also add a way of reading to an existing provider, for example for a host with its own sign-in.
 
 ?> The exact interface a provider plugin implements is not published yet; it is settled as sous 1.0
-lands. The plugin design is in [the engine specification](architecture/specifications/S1-engine.md).
+lands.
 
 ## Where to go next
 

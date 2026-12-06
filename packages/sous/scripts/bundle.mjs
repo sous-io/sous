@@ -1,4 +1,4 @@
-// Bundles the published package (S3, "The bundler"): one ES module with core and every built-in
+// Bundles the published package: one ES module with core and every built-in
 // plugin inside, and @sous-io/sous-plugin-api outside, so plugins share sous's copy of it.
 //
 // Two files come out: `sous.js`, the bundle, and `bin.js`, the command, a few lines that turn on

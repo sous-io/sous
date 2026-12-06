@@ -323,8 +323,92 @@ A subscription switched off on a Mac only:
 On a Mac, `enabled` is `false`. Elsewhere the condition is false and there is no `$else`, so the key
 is dropped and the subscription stays on. An expression may appear at any depth, including inside
 arrays. An object mixing a reserved key with any other key is an error, so a typo such as `"$iff"`
-never passes through as config. The full rules are in
-[the design of config expressions](architecture/specifications/S5-config-expressions.md).
+written beside `"$if"` stops the load instead of passing through as config.
+
+`$if` chooses between values; `$expr` computes one, and an object holding `$expr` holds no other
+reserved key:
+
+```jsonc
+{
+    "label": { "$expr": "host.platform | upcase" }
+}
+```
+
+On Linux, `label` is `"LINUX"`.
+
+### The forms of a condition
+
+Each `$if` or `$elseif` key holds one or more branches. A branch is a condition and the value it
+gives when the condition is true. Every key below holds one branch:
+
+```jsonc
+{
+    "a": { "$if": "host.platform != 'win32'" },
+    "b": { "$if": { "expr": "host.platform != 'win32'" } },
+    "c": { "$if": { "expr": "host.platform != 'win32'", "then": "bar" } },
+    "d": { "$if": { "$expr": "host.platform != 'win32'", "$then": "bar" } },
+    "e": { "$if": { "expr:liquid": "host.platform != 'win32'", "then": "bar" } }
+}
+```
+
+- `a` and `b` are the condition alone, as a string and as a block. A true condition with no `then`
+  gives `true`.
+- `c` is the condition and its value.
+- `d` is `c` with the optional `$`: inside a block, `$expr` and `expr` mean the same, as do `$then`
+  and `then`. A block holding both spellings of one key, or any other key, is an error.
+- `e` names the expression's language after a colon; `liquid` is the default.
+
+A key may also hold an array of branches, in any of those forms, tried in array order. An item with
+no `expr` is a fallback: it gives its `then` when no branch before it matched. It is allowed only as
+the last item of the last key in the chain, and never together with `$else`.
+
+```jsonc
+{
+    "shell": {
+        "$if": [
+            { "expr": "host.platform == 'win32'", "then": "pwsh" },
+            { "expr": "host.platform == 'darwin'", "then": "zsh" }
+        ],
+        "$else": "bash"
+    }
+}
+```
+
+### Which branch wins
+
+JSON allows a key only once, so a name after a colon (`$if:<name>`, `$elseif:<name>`) lets one
+object hold several `$if` or `$elseif` keys. Sous tries the branches in this order, and the first
+whose condition is true gives the value; no later condition is evaluated:
+
+1. `$if`, then every `$if:<name>` in name order.
+2. `$elseif`, then every `$elseif:<name>` in name order.
+3. Inside a key holding an array, the array's order.
+4. `$else`, when nothing before it matched. With no `$else`, the key is dropped.
+
+The order the keys are written in the file does not matter. After `$if:` and `$elseif:` the text is
+always a name, never a language, and an empty name (`"$if:"`) is an error.
+
+!> Names sort bytewise, as `conf.d/` file names do (see
+[Load order](config-layers.md#load-order-and-why-your-files-win)), so `$if:10` comes BEFORE `$if:2`.
+Zero-pad numbered names: `$if:02`, `$if:10`.
+
+### What counts as true
+
+A condition is true or false by Liquid's rules, as in a template's `{% if %}`: only `false`, `null`
+and a missing value are false. The empty string `""`, the number `0` and the text `"false"` are all
+true.
+
+!> An environment variable always holds text, so `SKIP_BROWSER=false` makes `"$if": "env.SKIP_BROWSER"`
+TRUE. Compare the text instead: `"$if": "env.SKIP_BROWSER != 'true'"`. The same goes for a variable
+whose value is the text `"false"` rather than the value `false`.
+
+```jsonc
+{
+    "enabled": {
+        "$if": "env.SKIP_BROWSER != 'true'"
+    }
+}
+```
 
 ### Conditions on the harness
 
@@ -362,8 +446,7 @@ the merged config keeps `false`:
 ```
 
 `sous config show --harness codex` prints the `codex` build itself. With no harness registered,
-sous builds the config once, as before. The design is in
-[One config build per harness](architecture/specifications/S8-per-harness-config-builds.md).
+sous builds the config once.
 
 ### Values from a file: `$file`
 
@@ -452,9 +535,23 @@ Two more keys settle what plugins do:
 - `budgets` changes how long a step may take before sous reports that it is slow (at the `debug`
   level, so only with `--debug`); a budget set to `false` turns that report off. `--timings` on any
   command prints how long every step took.
+- `limits` (`object = {}`) changes when sous decides that plugins are stuck in a loop and stops
+  with an error naming what kept repeating. Each key is a positive whole number; a key left out, or
+  set to `0` or less, keeps its default:
+  - `configPasses` (`10`): passes one stage of the config build may take before the config is said
+    not to settle.
+  - `rebuildsChanging` (`10`): rebuilds in a row that each produce a different config.
+  - `rebuildsRepeating` (`5`): rebuilds in a row that produce a config already seen, which means
+    plugins keep undoing each other's changes.
+  - `runDepth` (`32`): commands and steps nested inside each other.
+  - `sameIntentDepth` (`2`): one step calling itself again with the same input.
+  - `eventDepth` (`5`): an event sent again while its own listeners are still running.
+
+  Raise a limit only when a plugin is known to need it, for example
+  `"limits": { "rebuildsChanging": 20 }` for a plugin that settles its config over many rebuilds.
 
 `sous plugins show` lists every plugin and what it adds. Recipes may ship plugins too; see
-[where plugins come from](architecture/specifications/S1-engine.md#where-plugins-come-from).
+[Recipes that ship sous plugins](repositories-authoring.md#recipes-that-ship-sous-plugins).
 
 ## Declined recommendations
 

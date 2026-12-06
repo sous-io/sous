@@ -7,9 +7,20 @@ import type { JsonObject } from "@sous-io/sous-plugin-api";
 export interface Limits {
     /** Passes one config stage may take before the config is said not to settle. */
     configPasses: number;
-    /** Rebuilds in a row, each producing a new config. */
+    /**
+     * Rebuilds in a row, each producing a new config: the config settling down legitimately, so
+     * this limit is higher than {@link rebuildsRepeating}.
+     *
+     * Ruling by Luke Chavers (2026-10-28): "we may have a tolerance for 10 config rebuilds in a
+     * row if the config actually changes 10 times, but only 5 if the config hasnt changed, since
+     * that is likely unexpected recursion. We can also monitor recursion depth, etc."
+     */
     rebuildsChanging: number;
-    /** Rebuilds in a row that produce a config already seen in the streak (same hash). */
+    /**
+     * Rebuilds in a row that produce a config already seen in the streak (same hash): the config
+     * going in circles, or not changing at all, which is likely unexpected recursion. See
+     * {@link rebuildsChanging} for the ruling that sets the two limits apart.
+     */
     rebuildsRepeating: number;
     /** `ctx.run` calls nested inside each other. */
     runDepth: number;

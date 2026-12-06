@@ -1,21 +1,19 @@
-# Goals of the Sous Refactor
+# Goals
 
-Goals are what the refactor aims for. Every decision is weighed against them. Goals can pull against
-each other; when a specification trades one goal for another, it says so. A goal never permits
-breaking a [law](laws.md).
+Goals are what sous aims for. Every decision is weighed against them. Goals can pull against each
+other; when a decision trades one goal for another, its ADR says so. A goal never permits breaking a
+law ([docs/markdown/architecture/laws.md](laws.md)).
 
-**Ranking:** [laws](laws.md), then goals, then [specifications](specifications/README.md), then
-everything else (GitHub issues, ADRs, task files, notes outside `docs/markdown/architecture/`).
+**Ranking:** laws, then goals, then everything else (GitHub issues, ADRs, task files, notes outside
+`docs/markdown/architecture/`).
 
-**Standing alone:** the files in `docs/markdown/architecture/` are the source of truth for the refactor. They never
-cite anything outside `docs/markdown/architecture/`; whatever they rely on is copied in. Outside writings point here,
-never the other way.
+**Standing alone:** the files in `docs/markdown/architecture/` are the source of truth for how sous
+is built. They never cite anything outside `docs/markdown/architecture/`; whatever they rely on is
+copied in. Outside writings point here, never the other way.
 
-**Status:** Accepted on 2026-10-29. From now on, a goal
-changes only under strong pressure and by a ruling from Luke, recorded under "Changes" with its
-reason.
+**Changing a goal:** a goal changes only under strong pressure and by a ruling from Luke, recorded
+with its reason in an ADR.
 
-## Goals
 
 - **G1.** We want strong encapsulation. Every concern should be centralized as best as it can be.
 - **G2.** We want a plugin system.
@@ -41,15 +39,3 @@ reason.
   > desired state and how it was arrived at."
   >
   >   -- **Luke Chavers** in an agent session (2026-11-16)
-
-## Changes
-
-- **2026-11-16: G10 added**, by Luke's ruling. Reason: the build already works this way (plugins
-  add compilation targets to the config, and the compiler makes the project match them), and Luke
-  wants it written down and kept as an ideal:
-
-  > "'Config as desired state' is something we should document and maintain as a goal and ideal"
-  >
-  >   -- **Luke Chavers** in an agent session (2026-11-16)
-
-  Law L8 (declarations as config) is the rule that serves this goal.

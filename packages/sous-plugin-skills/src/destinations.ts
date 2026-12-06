@@ -14,7 +14,7 @@ export interface SkillDestination {
     readonly target?: string;
     /** The `compilation-transform` id of the target's transform, when it has one. */
     readonly transform?: string;
-    /** The skill target's harness; every output written here is marked with it (S8, "The Merge"). */
+    /** The skill target's harness; every output written here is marked with it so the merged config takes it from that harness's build. */
     readonly harness?: string;
 }
 
