@@ -708,7 +708,29 @@ describe("recipe manifest variable definitions", () => {
   });
 
   /**
-   * A secret variable scoped local, or left unset, is fine.
+   * A secret variable that leaves `scope` out is scoped local, so its answer
+   * stays out of the committed `.sous/.env`; a variable that is not a secret
+   * still defaults to shared.
+   *
+   * withVariable({ ..., secret: true }).variables[0].scope;  // -> "local"
+   * withVariable({ ... }).variables[0].scope;                // -> "shared"
+   */
+  it("should scope a secret variable with no scope as local", () => {
+    const secret = parseRecipeManifest(
+      withVariable({ name: "apiToken", type: "string", prompt: "?", secret: true }),
+      SOURCE
+    );
+    expect(secret.variables?.[0]?.scope).toBe("local");
+
+    const plain = parseRecipeManifest(
+      withVariable({ name: "teamName", type: "string", prompt: "?" }),
+      SOURCE
+    );
+    expect(plain.variables?.[0]?.scope).toBe("shared");
+  });
+
+  /**
+   * A secret variable scoped local is fine.
    */
   it("should accept a secret variable scoped local", () => {
     const parsed = parseRecipeManifest(

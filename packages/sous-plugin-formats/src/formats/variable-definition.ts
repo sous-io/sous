@@ -124,9 +124,11 @@ function variableDefinitionShape<Validate extends z.ZodType>(validate: Validate)
     /**
      * Which env file the answer is written to: 'shared' is `.sous/.env`, which is
      * committed and shared with the team; 'local' is `.sous/.env.local`, which is
-     * gitignored and machine-specific. Defaults to 'shared'.
+     * gitignored and machine-specific. Left out, it is filled in after the
+     * rules are checked: 'local' for a secret, 'shared' for anything else
+     * (`withDefaultScope`).
      */
-    scope: z.enum(VARIABLE_SCOPES).default("shared"),
+    scope: z.enum(VARIABLE_SCOPES).optional(),
     /**
      * Whether `sous subscription add` and `sous update` ask the variable even when it has a
      * default: 'high' asks it (optional or not), 'standard' lets its default answer. Left out, it
@@ -147,7 +149,7 @@ function variableDefinitionShape<Validate extends z.ZodType>(validate: Validate)
 type CheckedDefinition = {
   type: VariableType;
   secret: boolean;
-  scope: VariableScope;
+  scope?: VariableScope | undefined;
   default?: string | number | boolean | undefined;
   example: string | number | boolean;
   validate?:
@@ -193,8 +195,8 @@ function checkVariableDefinition(definition: CheckedDefinition, ctx: z.Refinemen
     }
   }
 
-  // A secret written to the committed env file would leak, so the two fields
-  // are not allowed to contradict each other.
+  // A secret written to the committed env file would leak, so a secret may not
+  // be declared shared; one that leaves scope out is filled in as local.
   if (definition.secret && definition.scope === "shared") {
     ctx.addIssue({
       code: "custom",
@@ -247,13 +249,34 @@ function checkVariableDefinition(definition: CheckedDefinition, ctx: z.Refinemen
 }
 
 /**
+ * Fills in a definition's `scope` when it was left out: 'local' for a secret,
+ * whose answer must stay out of the committed `.sous/.env`, and 'shared' for
+ * anything else. A scope that was written is kept. This is the one place the
+ * default scope is decided, for the manifest and the index alike.
+ *
+ * withDefaultScope({ secret: true });                    // -> { secret: true, scope: "local" }
+ * withDefaultScope({ secret: false });                   // -> { secret: false, scope: "shared" }
+ * withDefaultScope({ secret: false, scope: "local" });   // -> { secret: false, scope: "local" }
+ *
+ * @param definition - The definition, already parsed and checked.
+ * @returns The definition with `scope` always set.
+ */
+function withDefaultScope<Definition extends { secret: boolean; scope?: VariableScope | undefined }>(
+  definition: Definition
+): Definition & { scope: VariableScope } {
+  return { ...definition, scope: definition.scope ?? (definition.secret ? "local" : "shared") };
+}
+
+/**
  * A published variable definition: a specification, not a value. Definitions
  * are inert; a question is asked only when a subscribed recipe needs the
  * variable and no valid answer is already in scope.
  */
 export const variableDefinitionSchema = extensibleObject(
   variableDefinitionShape(variableValidationSchema)
-).superRefine(checkVariableDefinition);
+)
+  .superRefine(checkVariableDefinition)
+  .transform(withDefaultScope);
 
 /**
  * A variable definition as a release records it in the index, so a consumer
@@ -265,7 +288,9 @@ export const variableDefinitionSchema = extensibleObject(
  */
 export const publishedVariableDefinitionSchema = forwardCompatibleObject(
   variableDefinitionShape(forwardCompatibleObject(variableValidationShape))
-).superRefine(checkVariableDefinition);
+)
+  .superRefine(checkVariableDefinition)
+  .transform(withDefaultScope);
 
 /** One validated variable definition from a recipe manifest. */
 export type VariableDefinition = z.infer<typeof variableDefinitionSchema>;

@@ -37,11 +37,11 @@ of the `about-sous-recipes` skill; how to handle a missing value is in
   `allowEmpty: true`; set it only when "deliberately empty" means something other than "not
   answered". Only sous 1.5.0 or later reads it, `sous repo release` warns about every recipe that
   uses it, and taking it away is a major version raise.
-- `scope` (`shared` or `local`, default `shared`): `shared` stores the answer in the committed
-  `.sous/.env`; `local` stores it in the gitignored `.sous/.env.local`, for anything that belongs
-  to one person or one machine.
-- `secret` (`boolean = false`): hides the value wherever sous prints it. A secret MUST also set
-  `scope: local` explicitly; a secret left at the default scope is refused.
+- `scope` (`shared` or `local`; default `local` for a secret, `shared` otherwise): `shared`
+  stores the answer in the committed `.sous/.env`; `local` stores it in the gitignored
+  `.sous/.env.local`, for anything that belongs to one person or one machine.
+- `secret` (`boolean = false`): hides the value wherever sous prints it. A secret that leaves
+  `scope` out is scoped `local`; a secret declared `scope: shared` is refused.
 - `env`: the environment variable the answer binds to, for example to reuse a `GITHUB_TOKEN` the
   environment already carries. Left out, it is `SOUS_VAR_` plus the name in upper snake case
   (`reviewNotesDir` becomes `SOUS_VAR_REVIEW_NOTES_DIR`). Two definitions in one manifest MUST NOT

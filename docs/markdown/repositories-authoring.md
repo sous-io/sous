@@ -304,7 +304,7 @@ variables:
   missing value; the `about-sous-recipes` skill holds the rules and examples.
 - **`secret: true`** hides the value everywhere sous prints it, and **`scope`** picks the file the answer is
   written to: `shared` for the committed `.sous/.env`, `local` for the gitignored `.sous/.env.local`. A secret
-  is always stored locally, so a secret declared `shared` is rejected.
+  is always stored locally: one that leaves `scope` out is scoped `local`, and one declared `shared` is rejected.
 - **`validate`** carries `pattern`, `minLength`, `maxLength`, `min`, `max` and `enum`. A published `pattern` runs on
   a worker under a time budget, so one that backtracks forever fails validation rather than hanging the person
   answering, and the message names your pattern. Within a major version a schema may only LOOSEN: tightening a

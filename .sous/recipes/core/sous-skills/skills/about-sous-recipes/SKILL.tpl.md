@@ -170,8 +170,9 @@ The rules every definition follows:
   passes a bare `if`. [references/variables-without-a-default.md](references/variables-without-a-default.md)
   shows five template cases, and the rules for hooks, scripts, plugin code and recipes passing a
   value on.
-- A secret (`secret: true`) MUST also set `scope: local`; `scope: local` keeps any answer that
-  belongs to one person or machine out of the committed `.sous/.env`.
+- A secret (`secret: true`) is scoped `local` when `scope` is left out, and one declared
+  `scope: shared` is refused; `scope: local` keeps any answer that belongs to one person or
+  machine out of the committed `.sous/.env`.
 - To read a variable another recipe defines, list that recipe under `depends` and do not redefine
   it; branch on it in the template rather than telling the agent to look the setting up.
 
