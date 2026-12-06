@@ -61,7 +61,9 @@ laws: ["L10"]
 ```
 
 - `summary` (required): one sentence saying what was decided.
-- `supersedes`: ADRs whose decision, whole or a named part ("0030: points 3 and 4"), no longer holds.
+- `supersedes`: ADRs whose decision no longer holds. A bare number (`"0012"`) means the whole ADR;
+  a number with a part (`"0030: points 3 and 4"`) means only that part, and the rest still holds.
+  There is no separate property for a partial supersede.
 - `extends`: ADRs that still hold in full; this one adds to them or corrects a detail.
 - `related`: other ADRs a reader should also read.
 - `issues`: GitHub issue numbers the decision came from.
