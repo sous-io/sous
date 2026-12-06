@@ -7,6 +7,27 @@ every flag: the full, current list for any command is in your terminal, with `so
 Plugins can add commands of their own. They appear in `sous --help` beside the built-in ones, and every command
 is also a tool that `sous mcp` offers an agent.
 
+## Which commands download recipe files
+
+A command that reads the files of the recipes a project subscribes to downloads the ones this machine
+does not have yet. Every other command works from the recipe files already stored on the machine and
+says nothing about the rest, so a fresh clone without credentials can still run it.
+
+These commands download missing recipe files:
+
+- `build`, `compile`, `prune`, `clear`, `launch` and `mcp`
+- `subscription add` and `update`
+- `vars ask`, `vars list`, `vars show` and `vars map`
+- `set` and `unset`
+- `config show`, `config get` and `config validate`
+- `plugins show`, `doctor`, `namespace list` and `namespace show`
+- a command a plugin adds, when the plugin says it reads recipe files, or when sous cannot tell
+  which command the line runs before the config is built (as with a command a recipe's plugin adds)
+
+The rest, such as `repo list`, `subscription list` and `help`, never download. When one of them goes
+on to do work that reads recipe files (`subscription disable` runs a build), sous downloads what is
+missing first.
+
 ## Flags that locate the configuration
 
 Every command that works on a project takes `-c, --config <path>` (also `--sous-config`), `--sous-dir <path>`

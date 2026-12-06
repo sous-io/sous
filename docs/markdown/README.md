@@ -126,6 +126,6 @@ $ sous upgrade --global --yes
 - Look up a command in the [command reference](commands.md)
 - Work out what an error is telling you in [repositories troubleshooting](repositories-troubleshooting.md)
 - Read the [design principles](design-principles.md) that constrain every feature
-- Read [how sous 1.0 is built](architecture/laws.md): the rules, goals and design documents behind
-  it, starting with [the engine](architecture/specifications/S1-engine.md)
+- Read [how sous 1.0 is built](architecture/laws.md): the rules and [goals](architecture/goals.md)
+  behind it
 - Read the [source on GitHub](https://github.com/sous-io/sous)
