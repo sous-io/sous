@@ -4,7 +4,8 @@ description: >
   YOU MUST load this skill when creating or editing a sous config file (sous.config.* or a
   conf.d layer), defining or debugging ${var} config variables, deciding where a setting
   belongs, running sous config, get, set, unset or vars commands, answering recipe variables,
-  using SOUS_* env vars or --sous-* flags, or when sous fails to load with a ConfigError.
+  using SOUS_* env vars or --sous-* flags, declaring edits to parts of files sous does not own
+  (editor.edits, such as .claude/settings.json), or when sous fails to load with a ConfigError.
 user-invocable: false
 license: Apache-2.0
 compatibility:
@@ -44,7 +45,11 @@ Read the one that matches the work:
   settings, and `sous vars list|show|ask|map` for recipe variables, with every flag.
 - [references/config-keys.md](references/config-keys.md): every top-level config key, what it is for and which command
   changes it (repositories, subscriptions, version settings, recipe outputs, compilation, plugins,
-  budgets, limits and the rest).
+  budgets, limits, `editor.edits` and the rest).
+- [references/file-edits.md](references/file-edits.md): `editor.edits`, declared edits to parts of files sous does not own
+  (a rule in `.claude/settings.json`, a key in a JSON, JSONC, YAML or Markdown frontmatter file, a
+  line in `.gitignore`): every operation and assertion, when edits run and undo, and
+  `sous build --ignore-failed-assertions`.
 - [references/location-and-environment.md](references/location-and-environment.md): how sous finds the config (`--config`,
   `--sous-config`, `--sous-dir`, `--sous-confd`), the `.sous/.env` and `.sous/.env.local` files,
   and every `SOUS_*` environment variable.

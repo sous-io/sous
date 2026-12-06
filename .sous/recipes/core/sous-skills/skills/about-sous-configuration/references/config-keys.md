@@ -107,7 +107,7 @@ folder.
 - `editor`: edits to files sous does not own, such as a tool's settings file. `editor.edits` lists
   each file with its operations, assertions or silences; sous applies them after compiling, records
   them in `editor.historyFile` (default `<sousDir>/sous.edits.json`, gitignored) and undoes the ones
-  no longer listed. See `editing-files.md` in the docs folder.
+  no longer listed. Read `file-edits.md` in this folder before declaring an edit.
 - `runtimeContext`: the runtime context file a target with `generateRuntimeContext: true` includes:
   the current git branch and, on a branch matching `branchPattern`, the task file named after it.
   Fields: `gitRoot`, `outputPath`, `taskFileRoot` (all required), `branchPattern`.

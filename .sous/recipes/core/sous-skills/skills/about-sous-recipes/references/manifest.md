@@ -120,8 +120,10 @@ edits:
           value: { $file: documents/deny-rules.json }
 ```
 
-The manifest checks only that each entry names an operation. The operations, their parameters and
-the assertions that guard them are listed at https://sous.io/markdown/#/editing-files.
+Reading the manifest checks only that each entry names an operation; the whole entry is checked when the config is built, and a malformed one stops the build. Before writing an entry, YOU MUST load
+the `about-sous-configuration` skill and read its `references/file-edits.md`: every operation and
+its parameters, the assertions that guard them, when edits run and are undone, and how a recipe's
+entry differs from one in a project's own config.
 
 ## How Depends, Subscribes and Recommends Name a Recipe
 
