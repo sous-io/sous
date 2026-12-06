@@ -24,22 +24,19 @@ The repository is a pnpm workspace. Every package is in `packages/`; run `ls pac
 
 Rules for working here:
 
-- Read `docs/markdown/architecture/laws.md` before changing anything. The architecture documents in
+- The laws (`docs/markdown/architecture/laws.md`) are loaded into this memory. The architecture documents in
   `docs/markdown/architecture/` (goals, the specifications in `specifications/`) are the source of
   truth for how sous is built; where an older document, ADR or issue disagrees, they win.
 - A plugin talks to another plugin only through that plugin's `types.ts`, never by importing its
   source. Core and sous-plugin-api never name a plugin.
 - A new command is a new intent in a plugin, not code in the CLI.
-- Changes to old tests are recorded in `docs/markdown/architecture/test-changes.md`.
+- A change to an existing test is explained in its pull request.
 - A significant change updates every document that describes the behavior, in the same change:
   `docs/markdown/`, the core skills in `.sous/recipes/core/sous-skills/`, help text and examples, and the
   specifications. Search for them while planning the change; never leave them for later, and never
   offer the user a later change for them. The user, 2026-11-15: "when we make any significant
   change to shit like this, we will find and update the associated documentation, immediately.
   Why would fucking wait, ever?"
-- The core recipes (`.sous/recipes/core/`) describe every feature sous has, and every release keeps
-  them in step (law L9). Memories stay very light and skills light; detail goes in skill reference
-  files, at any depth.
 
 ## Build, Run and Test
 
@@ -47,6 +44,7 @@ Rules for working here:
 ./bin/sous <command>      # runs sous from this checkout; rebuilds the bundle first when sources changed
 pnpm --filter @sous-io/sous-plugin-<name> exec vitest run <file>   # one file
 pnpm sous:build           # sous builds this repository's own agent files (this file included)
+pnpm features:list        # prints every command, flag and config key as JSON
 node scripts/init-new-worktree.mjs   # sets a checkout up by hand: copies .sous/.env.local, installs, runs `sous build --update --rebuild --yes`
 node e2e/run.mjs --local    # end-to-end tests of this checkout (plain `pnpm e2e` tests the version on npm)
 ```

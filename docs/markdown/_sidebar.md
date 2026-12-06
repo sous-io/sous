@@ -25,6 +25,7 @@
   - [Troubleshooting](repositories-troubleshooting.md)
 - **How sous is built (1.0)**
   - [Laws](architecture/laws.md)
+  - [Law exceptions](architecture/law-exceptions.md)
   - [Goals](architecture/goals.md)
   - [Specifications](architecture/specifications/README.md)
   - [The engine](architecture/specifications/S1-engine.md)
@@ -98,3 +99,5 @@
   - [0051: One function reads every yes-or-no value from text](adrs/0051-indicates-enabled.md)
   - [0052: Every report of an update says what it changes, and a release records each version's contents](adrs/0052-update-change-summaries.md)
   - [0053: sous build --latest and --update, sous update always builds, and CI holds pins](adrs/0053-build-latest-and-update.md)
+  - [0054: Changes to the laws](adrs/0054-changes-to-the-laws.md)
+  - [0055: Docs hold only the current state, the laws load in every session, and audits check both](adrs/0055-docs-hold-only-the-current-state.md)
