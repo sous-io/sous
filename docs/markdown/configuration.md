@@ -263,7 +263,7 @@ Sous's own forms count only on a line that holds nothing else, and are checked b
 - a view: `@#memories/**/*.md` includes every active recipe's memories (see
   [Recipe memories](repositories-consuming.md#recipe-memories));
 - glob syntax (`*`, `**`, `?`, `[..]`, `{a,b}`), which includes every text file it matches;
-- a `?name=value` query after the path (`@part.md?mood=calm`).
+- a `?name=value` query after the path (`@part.md?mood=calm`); the query is accepted on any `.md` include path and removed before the file is looked up. Its values are not passed to the included file, which renders with the including file's own variables.
 
 One of these forms that cannot be resolved fails the build, naming the file and the line. A glob that matches
 nothing does nothing: its line is removed from the output, with no message. A glob's files come in this order: at

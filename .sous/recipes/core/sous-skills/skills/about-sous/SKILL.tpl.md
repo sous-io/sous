@@ -2,10 +2,9 @@
 name: about-sous
 description: >
   YOU MUST load this skill when you cannot edit a file in this project, are asked why
-  a file keeps reverting, want to change a skill, memory or other file that came from a
-  recipe, need to know where the source of truth for any managed file lives, need to
-  understand what this project's configuration system is, or a sous command fails because
-  migrations have not run.
+  a file keeps reverting, want to change a file that came from a recipe, need the source
+  of a managed file, run a sous command (build, init, doctor, migrate, upgrade, launch,
+  mcp), choose its flags, or a sous command fails because migrations have not run.
 user-invocable: false
 ---
 
@@ -15,21 +14,19 @@ Sous (`sous`) is a CLI tool that compiles markdown templates and manages output 
 for AI coding agents. It reads a central configuration, resolves variables, and
 copies or renders files to their destinations in this project.
 
-## Files You Must Never Edit
+## Files the Agent Must Never Edit
 
-Sous manages certain files in this project by compiling them from a central source.
-**You must never edit these directly.** Your changes will be overwritten the next time
-Sous runs. Sous copies the edited file to `.sous/backups/<date>/<time>/` first and says so
-in its output, but the edit no longer takes effect:
+Sous builds certain files in this project from sources. The agent MUST NEVER edit a built file
+directly: the next build puts it back. Sous copies the edited file to `.sous/backups/<date>/<time>/`
+first and says so in its output, but the edit no longer takes effect. Built files include:
 
-- `.claude/`: Claude Code configuration, skills, and instructions
-- `.codex/`: Codex configuration and skills
+- `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex): the compiled skills
 - `.claude/rules/SOUS-MEMORIES.md` and `AGENTS.override.md`: the memories files Sous compiles for
   Claude Code and Codex
-- Any file you did not create yourself in a designated source directory
+- Any other output the config compiles; a compiled skill names its source at its end
 
-If you need to change something in one of these files, the change must be made at the
-source, in the central configuration this project uses with Sous.
+Change the source instead, then run `sous build`. Files sous only edits in part, such as
+`.claude/settings.json` (where a build adds the entries recipes declare), stay the project's own.
 
 ## Where the Instructions Come From
 
@@ -82,11 +79,11 @@ contribution needs are built into it. Open a pull request directly in the recipe
 only when the user explicitly asks for one. When a sous command fails, report the failure to the
 user, with the command and its output, so sous can be fixed; NEVER work around it.
 
-## Where Your Skills Live
+## Where This Project's Skills Live
 
 Skills for this project live at `{{ skillsRoot }}`. That is the source directory Sous
 compiles from. Create and edit skills there, never in `.claude/skills/` or
-`.codex/skills/` directly.
+`.agents/skills/` directly.
 
 YOU MUST load `create-skill` when creating a new skill for this project.
 
@@ -99,9 +96,9 @@ YOU MUST load `about-sous-repos` when working inside a recipe repository (one wi
 
 ## Sous's Shared Recipes
 
-The `about-sous`, `about-sous-configuration`, `about-sous-recipes`, `about-sous-repos`,
-`about-agent-skills` and `about-liquid-templates` skills, the `create-skill` command and the
-always-loaded memory that says the project uses sous all come from the `core/sous-skills` recipe, which
+The skills that explain sous (this one included), the `create-skill` command and the
+always-loaded memory that says the project uses sous all come from the `core/sous-skills` recipe
+(`sous recipe show core/sous-skills` lists them), which
 the sous repository (https://github.com/sous-io/sous) publishes itself, as the built-in
 repository `sous`. Every project trusts it and subscribes to `core`; it cannot be switched off,
 and `subscriptions: { core: { enabled: false } }` is the only way to drop `core`. A copy of the
@@ -153,40 +150,39 @@ and what it added.
 
 ## Migrations After an Upgrade
 
-A newer sous may bring migrations: steps that bring the project's files in line with it. Every
-command runs the waiting ones first. Without a terminal (as when an agent runs sous), a
+A newer sous may bring migrations: steps that bring the project's files in line with it. Nearly
+every command runs the waiting ones first. Without a terminal (as when an agent runs sous), a
 migration that asks a question stops the command with "Sous was upgraded without running
 migrations, please run 'sous migrate' or 'sous doctor', first", listing each question. Run
 `sous migrate --dry-run` to see what would run, ask the user each listed question, then run
-`sous migrate --answer <name>=<value>` with their answers. `--yes` takes every default without
-asking the user; use it only when the user agrees to the defaults.
+`sous migrate --answer <name>=<value>` with their answers. `sous migrate --yes` takes every default
+without asking the user; use it only when the user agrees to the defaults. `sous doctor` runs them
+too, along with its other checks.
 
-## New Checkouts
+## Commands
 
-In a project set up with `sous init hooks`, a new checkout gets its dependencies and agent files
-without anyone running sous. What is covered:
+Run `sous build` after changing any source, config or subscription, and after a clone. Sous never
+prompts without a terminal: a command that needs an answer fails and names the flag that gives it,
+so pass that flag and run again. `sous <command> --help` lists every flag. Load the matching
+reference before running a command it covers:
 
-- `git worktree add`, a branch checkout, a pull and a rebase: the hooks in `.githooks/` run
-  `scripts/init-new-worktree.mjs`, which copies the gitignored files listed at its top from the
-  main checkout, installs and builds when needed.
-- A fresh clone: its first install runs the script through the package script (`prepare`, or
-  `postinstall` for Yarn). Until then git runs none of the hooks.
-- A Claude Code session that starts in a checkout without the agent files: the `SessionStart`
-  hook in `.claude/settings.json` builds them in the background and says so at the start of the
-  session. Read the memories file once its log says the checkout is ready.
-
-Not covered: a cloud session or CI (an install with `CI` set builds nothing), a worktree created
-without checking files out (`git worktree add --no-checkout`), and a project without the hooks.
-When the agent files are missing and nothing is building them, run
-`node scripts/init-new-worktree.mjs`, or `sous build` in a project without the script.
+- [references/building.md](references/building.md): `build` and every one of its flags, `compile`,
+  `prune`, `clear`, backups, and `launch`.
+- [references/setup-and-maintenance.md](references/setup-and-maintenance.md): `init`, `init hooks`
+  (how a new checkout or worktree gets its agent files, and what to run when they are missing),
+  `doctor`, `migrate`, `upgrade`, `plugins show`, `plugins install`, `lock show` and `lock rebuild`.
+- [references/running-sous.md](references/running-sous.md): the flags every command takes
+  (`--non-interactive`, `--json`, `--log-level`, `--debug`, `--timings`, `--yes`,
+  `--skip-failed-migrations`, the config-location flags), exit codes, `help`, `version`,
+  `completion`, `mcp` and `timings show`.
 
 ## Sous's Own Documentation
 
 Sous's full documentation ships inside the installed package as plain markdown
 at `{{ sousRootPath }}/docs/markdown/`. Read `_sidebar.md` there first; it is
-the index of what exists. When you need to understand a sous feature beyond
-what the skills cover, read these files before guessing or searching the web:
-they match the INSTALLED version of sous, unlike the online copy
+the index of what exists. When the agent needs to understand a sous feature beyond
+what the skills cover, read these files before guessing or searching the web
+(`commands.md` covers every command); they match the INSTALLED version of sous, unlike the online copy
 (https://sous.io/markdown/#/), which tracks the latest release.
 The reference content is still being written; the index shows what exists so
 far.

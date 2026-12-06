@@ -183,8 +183,8 @@ the same thing:
     position: first
 ```
 
-`position` takes `first`, `last`, an index from 0, `{ after: ... }`, `{ before: ... }` or
-`{ line: n }` (from 1). For `ensureIncludes`, `first`, `last` and an index mean "the item is there",
+`position` takes `first` (or `start`), `last` (or `end`), an index from 0, `{ after: ... }`,
+`{ before: ... }` or `{ line: n }` (from 1). For `ensureIncludes`, `first`, `last` and an index mean "the item is there",
 moving it if needed. For `ensureLine` a position only says where a missing line goes; a line already
 anywhere in the file is left alone, and an `after` or `before` line that is not found means the end.
 
@@ -306,8 +306,8 @@ any file Sous cannot parse. An operation with `document` gets no automatic asser
 `ensureLine` and the other text operations take `document` only with the `path` of a string in it.
 
 **Formats:** JSON, JSONC (comments, key order and layout are kept, and an object or list written
-beside one-line neighbours goes on one line; a `tsconfig*.json` or a `.json` file in `.vscode/` is
-read as JSONC), YAML (comments are kept; a string keeps the quotes or block style its author chose,
+beside one-line neighbours goes on one line; a `tsconfig*.json`, a `jsconfig*.json`,
+`devcontainer.json`, `.eslintrc.json` or a `.json` file in `.vscode/` is read as JSONC), YAML (comments are kept; a string keeps the quotes or block style its author chose,
 and a text of several lines is written as a block), the YAML frontmatter of a Markdown
 file (the body is kept byte for byte), a YAML file holding several documents (one at a time, with
 `document`), and any other file as plain text lines, each keeping its own

@@ -16,8 +16,9 @@ Precedence, highest first. Flags beat env vars; both beat walk-up discovery:
 5. Walk UP from the working directory to the filesystem root, taking the first `.sous/`
    directory that holds a primary config. A `.sous/` without one does not stop the walk.
 
-A primary config is named `sous.config.js`, `sous.config.mjs`, `sous.config.ts`,
-`sous.config.json`, `sous.config.jsonc` or `sous.config.yaml`. The `.jsonc` form is JSON with comments: line comments,
+A primary config is named `sous.config.ts`, `sous.config.mts`, `sous.config.js`, `sous.config.mjs`,
+`sous.config.jsonc`, `sous.config.json`, `sous.config.yaml` or `sous.config.yml`, looked for in that order;
+two of them in one `.sous/` is an error. The `.jsonc` form is JSON with comments: line comments,
 block comments and trailing commas are all allowed in it.
 
 ## The project root
@@ -25,7 +26,8 @@ block comments and trailing commas are all allowed in it.
 The project root is the directory that holds the `.sous/` directory the config was found in. When
 `--config` names a file outside any `.sous/`, the root is the parent of the directory holding that
 file. A project cannot set its root anywhere else: sous publishes it as the auto-variable
-`${projectRoot}`, and setting `projectRoot` in any `_vars` block is an error.
+`${projectRoot}`, and setting `projectRoot` in any `_vars` block to anything else is an error. An entry that
+names the same directory, such as `projectRoot: "${sousDir}/.."` in older configs, is ignored.
 
 ## How a location value is read
 

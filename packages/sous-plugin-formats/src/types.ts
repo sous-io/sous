@@ -161,9 +161,9 @@ export interface VariableDefinition extends Extensions {
     default?: VariableScalar;
     /** Default `true`. */
     required: boolean;
-    /** Default `false`; a secret's scope must be `local`. */
+    /** Default `false`; a secret may not be scoped `shared`. */
     secret: boolean;
-    /** Default `shared`. */
+    /** Left out, `local` for a secret and `shared` for anything else. */
     scope: VariableScope;
     /** Absent means `VariablePriority.Standard`; a release copies it to the index only when written. */
     priority?: VariablePriority;

@@ -126,73 +126,10 @@ include is an error. A line that looks like an include (one word starting with `
 `.md`, or starting with `~`, `#`, `.` or `$`) but cannot be resolved fails the build, naming the file
 and the line; a line like `@alice thanks` is plain text.
 
-### Path forms
-
-A `@`-path may be any of:
-
-- **Relative** to the including file: `@sections/intro.md` (traverse up with `../`).
-- **Variable-substituted**: `@${projectRoot}/prompts/x.md`; `${var}` is
-  substituted before resolving; if the result is absolute it is used directly.
-- **Aliased**: `@<alias>/rest.md`, where the first segment names a registered alias.
-- **A glob**: `*`, `**`, `?`, `[..]` and `{a,b}` after substitution, as in `entryGlob`; it
-  includes every file it matches, in bytewise path order.
-
-### Recipe references and path aliases
-
-The first path segment, up to the first `/` or `:` (both separators work, so `@a/b.md`
-is the same as `@a:b.md`), is matched first against the alias registry (which holds the `#` names) and then, when it begins
-with `~`, against the recipe namespaces this project or recipe can address.
-
-The normal way to reach a file that another recipe publishes is a **recipe reference**,
-written `@~<namespace>/<recipe>/<path inside that recipe>`:
-
-- `@~workflow/task-files/_partials/resume-task.md` → the file `_partials/resume-task.md`
-  inside the recipe `workflow/task-files`, at the version this project has pinned.
-
-Scoping is deliberate. A file inside a recipe may address that recipe itself plus the
-recipes it declares under `depends` or `subscribes`; a file in the project's own templates
-may address every recipe the project's lockfile pins, whatever brought it in. Anything else
-is an error naming what was missing, so a reference can never quietly pick up a recipe
-nobody asked for.
-
-Built-in names are reserved, begin with `#` (names sous or a plugin registers), and are consulted
-before recipe namespaces:
-
-- `@#project/...` → the consuming project's root.
-- `@#memories/**/*.md` → a **view**: every memory published by a recipe this project holds
-  directly (a subscription, or a co-subscription of one), at the virtual path
-  `#memories/<namespace>/<recipe>/<path>`, in dependency order. A recipe held only through
-  `depends` contributes none. The `recipes.memories.first` and `recipes.memories.exclude` config
-  lists reorder and filter it.
-
-A bare `@~/...` is not an alias: the sigil followed only by a separator is the home
-directory, so `@~/notes/context.md` includes a file from your home directory.
-
-An include finds a file by either spelling. `@shared.md` finds `shared.tpl.md` when that is
-what exists, and `@notes.tpl.md` finds `notes.md`; the spelling written is tried first. So a
-file can be turned into a template, or back, without touching the lines that include it.
-
-Everything else sous once shipped inside its own package is published as a recipe now, so
-a recipe reference is what reaches it.
-
-Projects register their own aliases in settings via an `_aliases` block (root and/or
-project level); names may **not** start with `~` or `#` (reserved). An alias value is a string
-or an array of strings (each may use `${var}`):
-
-```
-_aliases: { myDocs: "${projectRoot}/docs", shared: ["${a}", "${b}"] }
-```
-
-### Resolution order
-
-For each `@`-path, candidates are tried in order and the **first that exists on disk
-wins**; if none exist, the build errors listing every path tried:
-
-1. Each base of the matched alias, in order (project `_aliases` are tried before root,
-   before built-in bases of the same name).
-2. The path resolved **relative to the including file**, using the *full* path
-   including the alias segment. So an alias miss can fall through to a real relative
-   directory of the same name, letting an alias **augment** a local directory.
+Paths may be relative, `${var}`-substituted, aliased (`@#project/...`), recipe references
+(`@~<namespace>/<recipe>/<path>`), home-relative (`@~/...`) or globs; the first candidate that exists
+wins. [references/include-paths.md](references/include-paths.md) holds every form, the built-in `#`
+names, `_aliases` and the resolution order.
 
 ## Custom Tags
 
@@ -208,46 +145,12 @@ recipe declares `secret: true`, or one that very probably is a secret by its nam
 (`githubToken`, `OPENAI_API_KEY`) or its format (a GitHub token, a private key block). A
 template that names a secret explicitly, as in `{% raw %}{{ apiToken }}{% endraw %}`, still renders it.
 
-**`getFiles`**: globs files under a root directory and assigns the resulting array to a
-template variable. It renders nothing; present the results yourself with a `for` loop.
-Each entry has `path`, `dir`, `relPath`, and `name`. `include`/`exclude` take
-comma-separated glob patterns matched relative to `root`, and attribute values may be
-quoted strings or scope variables. The optional `import="<exportName>"` dynamically
-imports each file and attaches that export to the entry (files that fail to import, or
-that lack the export, are dropped); this is how a manifest of scripts reads its own
-metadata:
+**`getFiles`**: globs files under `root` (`include` and `exclude` take comma-separated globs) and
+assigns the array to a template variable without rendering anything; each entry has `path`, `dir`,
+`relPath` and `name`. **`listFiles`** globs the same way and renders a bullet list of file names.
+**`exportScalarVarsJs`** emits every non-secret scalar variable in scope as an ES module default
+export. Attributes and examples: [references/custom-tags.md](references/custom-tags.md).
 
-{% raw %}
-```
-{% getFiles tasks root=scriptsDir include="*.mjs" import="meta" %}
-{% for t in tasks %}
-### {{ t.meta.name }}
-- Script: `{{ t.path }}`
-{% endfor %}
-```
-{% endraw %}
-
-**`listFiles`**: the convenience counterpart to `getFiles`: it globs and renders a
-markdown bullet list of file names inline, with no loop needed. Add `relative="true"` to
-render paths relative to the root instead of bare file names:
-
-{% raw %}
-```
-{% listFiles root=scriptsDir include="*.mjs" %}
-```
-{% endraw %}
-
-**`exportScalarVarsJs`**: emits every in-scope scalar variable (string, finite number,
-boolean) as an ES module default export, keys sorted. Objects, arrays, `null` and
-non-finite numbers are skipped, and so is every secret (the same ones `showVars` hides),
-since runtime code would read a mask as a real value. Use it to compile a settings module that runtime code
-imports, rather than re-deriving project configuration:
-
-{% raw %}
-```
-{% exportScalarVarsJs %}
-```
-{% endraw %}
 
 ## Custom Filters
 
@@ -312,6 +215,8 @@ project's variables change.
 
 ## Reference Files
 
+- [include-paths.md](references/include-paths.md): every `@` path form, aliases, recipe references, resolution order
+- [custom-tags.md](references/custom-tags.md): `getFiles`, `listFiles` and `exportScalarVarsJs` in detail
 - [liquid-filters.md](references/liquid-filters.md): complete standard LiquidJS filter catalogue (string, array, number, date, default)
 
 ## Available Variables
@@ -325,6 +230,6 @@ The following variables are in scope at compile time in this project (secrets sh
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
+change it, run `sous repo contribute core/sous-skills`.
 
 - Source Path: {{ sousTemplatePath }}
