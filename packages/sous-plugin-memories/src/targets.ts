@@ -14,6 +14,10 @@
  * line, and the recipes' memories as one line per memory, in selection order, so a memory a
  * manifest gives inline (`{ $inline, path }`), which no file holds, is written in place.
  *
+ * With no source file, no file to prepend, no project memories and no recipe memories, no target
+ * is added. Ruling by Luke Chavers (2026-11-17): "A glob that matches nothing should simply do
+ * nothing."
+ *
  * A target's `prependWith` file, when it exists, is included before the source. A file that
  * compiles to nothing is not written, and a copy an earlier build wrote is removed (the
  * `memories/skip-empty` transform leaves it out, so the prune removes it).

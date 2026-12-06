@@ -24,7 +24,12 @@ export const WORKTREE_SCRIPT = "scripts/init-new-worktree.mjs";
 /** The `conf.d` layer that declares the edits to Claude Code's project settings, relative to `.sous/`. */
 export const SETTINGS_LAYER = "conf.d/300-worktree-setup.jsonc";
 
-/** Where agents create worktrees of their own; Claude Code may read and edit there. */
+/**
+ * Where agents create worktrees of their own; Claude Code may read and edit there. It goes into
+ * `permissions.additionalDirectories` as written: Claude Code expands `~/` there (verified with
+ * Claude Code 2.1.337: a file under a `~/` entry was readable without a prompt), and a project
+ * file's entries apply once the folder is trusted.
+ */
 export const WORKTREES_DIRECTORY = "~/worktrees";
 
 /** The hooks installed by default: after a checkout (a new worktree, a clone), a merge (a pull) and a rebase. */

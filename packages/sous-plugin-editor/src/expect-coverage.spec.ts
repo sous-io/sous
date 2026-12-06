@@ -45,7 +45,7 @@ describe("expect(...) through editor.apply", () => {
      * expect( settings.at("permissions.allow") ).to.include("Bash(acme-commit.sh:*)");
      * // -> { file, assert: { path: "permissions.allow", includes: "Bash(acme-commit.sh:*)" } }
      */
-    it("should record each form of spec 08 as its entry, and run it", async () => {
+    it("should record each form of `expect` as its entry, and run it", async () => {
         const contribute = (config: ConfigBuilder) => {
             const settings = editor(config).file(".claude/settings.json");
             const overrideFile = editor(config).file("AGENTS.override.md");

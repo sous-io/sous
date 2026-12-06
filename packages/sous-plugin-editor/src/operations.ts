@@ -10,6 +10,12 @@
  * - `down` undoes it from that record: a value is restored, an item Sous added is removed.
  * - An operation that cannot be carried out (`ensureIncludes` on a value that is not a list)
  *   throws `EditNotPossible`; the editor skips it with a warning, and its assertion then fails.
+ * - The operations that delete or move keys and list items (`delete`, `deleteKeys`,
+ *   `keepOnlyKeys`, the sorts and moves) leave blank lines where they are: a blank line belongs to
+ *   the place between entries, never to an entry, so a deleted key goes back between the same
+ *   blank lines and sorting back restores the text exactly. The rule, and the entry blocks it
+ *   rests on, are stated in `@sous-io/sous-lib-documents` (`jsonc-text.ts`, and `DocNode.move` and
+ *   `restoreEntrySource` in `node.ts`). (The agent's choice; Luke Chavers has not yet reviewed it.)
  */
 
 import {

@@ -24,8 +24,9 @@ export const ENV_LOCAL_NAME = ".env.local";
 
 /**
  * The file name `sous init` writes the primary config under: a data file, so sous can edit it
- * (`sous config set`, migrations), with comments, which JSONC allows and the editor keeps. A
- * project may still write a `sous.config.js` by hand.
+ * (`sous config set`, migrations); a code config could only be reported on. JSONC rather than
+ * JSON, because the scaffolded config leans on its comments to be legible, and the config editor
+ * already keeps comments in JSONC. A project may still write a `sous.config.js` by hand.
  */
 export const CONFIG_FILE_NAME = "sous.config.jsonc";
 
@@ -79,7 +80,10 @@ export const PROJECT_SKILLS_ROOT = `${SOUS_DIR_NAME}/skills`;
 
 /**
  * Where the config's `$schema` points: the schema published on GitHub with the running version
- * of sous, so an editor can complete and check the file. Sous itself ignores the key.
+ * of sous, so an editor can complete and check the file. Sous itself ignores the key. It uses the
+ * release tag's URL because the schema's own `$id` names a site that does not serve the file, and
+ * the tag pins it to the version that wrote the config. (The agent's choice; Luke Chavers has not
+ * ruled on it.)
  *
  * ```ts
  * configSchemaUrl("1.0.19"); // "https://raw.githubusercontent.com/sous-io/sous/v1.0.19/sous.config.schema.json"

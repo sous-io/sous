@@ -216,7 +216,7 @@ export interface RecipeContent extends Extensions {
 }
 
 /**
- * One declared edit to a document file, as a manifest writes it (spec of the editor): `file` and
+ * One declared edit to a document file, as a manifest writes it: `file` and
  * one or more operation keys, or a file-less operation. The editor plugin checks the operations.
  */
 export type RecipeEdit = Readonly<Record<string, unknown>>;
