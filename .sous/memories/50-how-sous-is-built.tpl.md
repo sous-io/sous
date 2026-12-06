@@ -24,16 +24,15 @@ The repository is a pnpm workspace. Every package is in `packages/`; run `ls pac
 
 Rules for working here:
 
-- The laws (`docs/markdown/architecture/laws.md`) are loaded into this memory. The architecture documents in
-  `docs/markdown/architecture/` (goals, the specifications in `specifications/`) are the source of
-  truth for how sous is built; where an older document, ADR or issue disagrees, they win.
+- The laws and goals (`docs/markdown/architecture/`) are loaded into this memory; where an ADR, an
+  issue or any other document disagrees with them, they win.
 - A plugin talks to another plugin only through that plugin's `types.ts`, never by importing its
   source. Core and sous-plugin-api never name a plugin.
 - A new command is a new intent in a plugin, not code in the CLI.
 - A change to an existing test is explained in its pull request.
 - A significant change updates every document that describes the behavior, in the same change:
   `docs/markdown/`, the core skills in `.sous/recipes/core/sous-skills/`, help text and examples, and the
-  specifications. Search for them while planning the change; never leave them for later, and never
+  code's own doc-blocks. Search for them while planning the change; never leave them for later, and never
   offer the user a later change for them. The user, 2026-11-15: "when we make any significant
   change to shit like this, we will find and update the associated documentation, immediately.
   Why would fucking wait, ever?"
