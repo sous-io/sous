@@ -1,5 +1,5 @@
 /**
- * The operations (spec 07, "The Operations"; spec 12, "Every operation defines `up` and `down`").
+ * The operations. Every one defines `up` and `down`, so whatever Sous does to a file it can undo.
  * Each is defined ONCE here, with its parameters, its `order`, `up`, `down` and the automatic
  * assertion that goes with it. The manifest form, the object style and the chain are all made from
  * these definitions, and every shorthand or alias is a name for one of them with some options set.
@@ -710,7 +710,7 @@ function define(definition: Omit<OperationDefinition, "params" | "normalize"> & 
     }));
 }
 
-// --- Files and folders (spec 12) ---------------------------------------------------------------
+// --- Files and folders -------------------------------------------------------------------------
 
 define({
     name: "ensureFileExists",

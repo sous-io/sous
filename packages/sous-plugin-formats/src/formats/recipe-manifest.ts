@@ -172,7 +172,7 @@ export const CONTENT_KINDS = ["skills", "memories", "prompts", "config"] as cons
 /**
  * The keys that make an object a config expression (`$expr`, `$if`, `$elseif`,
  * `$else`, each optionally qualified) or a value read from a file (`$file`).
- * The exact list lives in sous-plugin-expressions (specification S5); this copy only
+ * The exact list lives in sous-plugin-expressions; this copy only
  * lets a manifest carry them, since the manifest is evaluated as config.
  */
 const EXPRESSION_KEY = /^\$(?:(?:expr|if|elseif)(?::.*)?|else|file)$/s;
@@ -244,7 +244,7 @@ export const recipeContentSchema = expressible(
 // --- Edits --------------------------------------------------------------------------------------
 
 /**
- * One declared edit to a document file (specification S12): `file` and one or
+ * One declared edit to a document file, which becomes an entry of `editor.edits`: `file` and one or
  * more operation keys, or a file-less operation such as
  * `ensureDirectoryExists`. Only the outer shape is checked here; the editor
  * plugin checks the operations. An entry may be an expression.

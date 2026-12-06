@@ -1,7 +1,7 @@
 /**
  * Entries of `editor.edits`: checking one and turning it into ordered steps, its assertions and
  * its silences; who declared each (from the config's record of every change); and an entry's
- * identity, which is who declared it plus what it says (spec 07, "Identity: No `id` on an Entry").
+ * identity, which is who declared it plus what it says (an entry has no `id`).
  */
 
 import { createHash } from "node:crypto";
@@ -13,7 +13,7 @@ import { isOperationName, OperationParamsError, resolveOperation, type ResolvedO
 /** The config key of the master list. */
 export const EDITS_KEY = "editor.edits";
 
-/** The settings on an entry as a whole, with their defaults (spec 12). */
+/** The settings on an entry as a whole, with their defaults. */
 export interface EntrySettings {
     once: boolean;
     rollback: boolean;

@@ -96,7 +96,7 @@ export const migrationsCheck: DoctorCheckEntity = {
         }
 
         // Without a terminal, --yes or an answer, a question cannot be answered, so nothing would
-        // run (spec 19, 7-e). That waits on a person rather than being a problem: it does not fail
+        // run. That waits on a person rather than being a problem: it does not fail
         // the command, which scripts calling `sous doctor` rely on.
         const given = new Set(answersForMigrations(ctx, run.answers).map((entry) => entry.slice(0, entry.indexOf("=")).trim()));
         const unanswered = (migration: MigrationEntity) => (migration.questions ?? []).filter((question) => question.answered?.(ctx, {}) === undefined && !given.has(question.id));
@@ -219,7 +219,7 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
         sous.on("*.before", migrateFirst());
 
         // A project's first lockfile records the running version: nothing an older version wrote is
-        // there to migrate (spec 19: "`sous init` stores the running version in a new project").
+        // there to migrate.
         sous.on("recipes.locked", async (event, ctx) => {
             if (event.payload.created === true && ctx.services.has("recipes.lock")) {
                 const lock = ctx.services.get("recipes.lock");

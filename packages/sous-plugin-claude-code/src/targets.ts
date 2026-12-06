@@ -21,7 +21,7 @@ export const SKILLS_DIRECTORY = ".claude/skills";
 
 /**
  * Where the memories file goes by default: a rules file, which Claude Code loads beside any
- * `CLAUDE.md` the project has, so sous never writes over the project's own instructions (spec 15).
+ * `CLAUDE.md` the project has, so sous never writes over the project's own instructions.
  */
 export const MEMORIES_OUTPUT_PATH = "${projectRoot}/.claude/rules/SOUS-MEMORIES.md";
 

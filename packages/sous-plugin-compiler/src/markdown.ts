@@ -8,6 +8,15 @@
  * syntax (a code span, a tag, an escape, a bracket of a link, a mark of emphasis) is a text of its
  * own, so an `@` right after one of them counts as the start of a text.
  *
+ * Two places differ from Claude Code on purpose:
+ * - In a tight list item, Claude Code also scans the item's raw text, so it imports from a code
+ *   span with spaces (`- see ` @x.md ` here`) or an inline comment (`- note <!-- @x.md --> end`).
+ *   Sous honours both escapes: matching there would put a file's text inside a code span or a
+ *   comment.
+ * - In an HTML block that begins with a comment, Claude Code joins what is left outside the comments
+ *   into one text. Sous scans each piece on its own, preceded by the last character of the piece
+ *   before (see `commentRemainder`). The result is the same, except for a path split by a comment.
+ *
  * Sous needs the offsets of every reference, to put the file in its place, so it reads the
  * structure itself rather than through a parser library, whose tokens do not say where in the
  * source they stand (list items and quotes lose their indentation and markers).
@@ -422,7 +431,8 @@ function stripContainers(text: string, line: Line): { content: string; contentSt
 
 /**
  * The text of an HTML block that begins with a comment, with every comment taken out. Claude Code
- * scans what is left as one text, so each piece is preceded by the one before it.
+ * scans what is left as one joined text; giving each piece the last character of the piece before
+ * as its `before` reads the same, without building that text, except for a path split by a comment.
  */
 function commentRemainder(text: string, start: number, end: number): TextRun[] {
     const runs: TextRun[] = [];

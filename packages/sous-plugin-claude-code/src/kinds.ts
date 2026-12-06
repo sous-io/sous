@@ -20,7 +20,7 @@
  *
  * A file whose name holds `.tpl.` is rendered as a template (and loses `.tpl.` from its name);
  * any other file is written as it is. Every output is marked with the harness `claude-code`, so only
- * Claude Code's config build supplies it (S8). Inline content (`{ $inline, path }`) is written from
+ * Claude Code's config build supplies it. Inline content (`{ $inline, path }`) is written from
  * a `content` target.
  */
 

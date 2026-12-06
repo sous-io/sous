@@ -39,7 +39,7 @@ function outcomes(result: { assertions: Array<{ check: string; path: string; pas
 
 describe("expect(...) through editor.apply", () => {
     /**
-     * Every form spec 08 shows records the `assert` entry it stands for, and `editor.apply` runs
+     * Every form of `expect` records the `assert` entry it stands for, and `editor.apply` runs
      * it: these all hold, so the result is ok and nothing is reported.
      *
      * expect( settings.at("permissions.allow") ).to.include("Bash(acme-commit.sh:*)");

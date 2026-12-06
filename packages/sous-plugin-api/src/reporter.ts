@@ -32,7 +32,16 @@ import {
 export { ReportEntryStyle } from "./report-styles.js";
 export type * from "./report-styles.js";
 
-/** The eight syslog levels, by name. */
+/**
+ * The eight syslog levels, by name. What each one means in sous:
+ * - `debug`: shown only in verbose output.
+ * - `info`: something worth knowing, maybe.
+ * - `notice`: something important or pivotal.
+ * - `warning`: everything is fine, but this may cause trouble later if ignored.
+ * - `error`: something went wrong, and sous works around it.
+ * - `critical`: the operation failed; if it was the only one, the run failed.
+ * - `alert` and `emergency`: left to plugins, for a likely or a definite outage; sous never uses them.
+ */
 export const LogLevel = {
     Debug: "debug",
     Info: "info",

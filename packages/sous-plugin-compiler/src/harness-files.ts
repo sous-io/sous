@@ -1,6 +1,6 @@
 /**
  * The files of the targets the merge of the per-harness config builds carried from one harness's
- * build (spec S8, "The Merge", rule 6). The build with no harness never held such a target, so its
+ * build (`mergeHarnessBuilds` in sous-lib-core: a target only that build holds). The build with no harness never held such a target, so its
  * listing (`compilation.files`) has none of the target's files; the harness's own build listed
  * them. They are taken from that listing, renumbered to the target's place and outputs in the
  * merged config.

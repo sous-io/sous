@@ -18,6 +18,10 @@
  *    so an alias may add to a real directory of the same name.
  * 6. Every candidate that is not a glob is followed by its `.tpl.` twin.
  *
+ * A plain path from a Claude Code style `@` import resolves the same way, aliases and `.tpl.` twins
+ * included, although Claude Code itself knows only the path relative to the importing file: one
+ * rule for every include keeps a reference meaning the same thing wherever it is written.
+ *
  * A glob names every file it matches, in the order of `compareIncludeOrder` (globs.ts): at each
  * folder its own files first, then its sub-folders.
  *

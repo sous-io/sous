@@ -1,5 +1,5 @@
 /**
- * The `/reload-plugins` line (spec 01). Claude Code loads a project's plugins when a session starts
+ * The `/reload-plugins` line. Claude Code loads a project's plugins when a session starts
  * or on `/reload-plugins`, so when a build adds, changes or removes any file of a Claude Code plugin
  * the build ends with one line saying to reload:
  *

@@ -1,5 +1,5 @@
 /**
- * The `editor` service, for direct usage (spec 06): open a file, apply operations, get the changed
+ * The `editor` service, for direct usage: open a file, apply operations, get the changed
  * text, write it. It only edits. It keeps no record and undoes nothing by itself: a plugin that
  * edits directly is responsible for undoing what it did, with `undo` and the record `apply`
  * returned. Most plugins declare their edits instead (`editor.edits`), and Sous records and undoes

@@ -1,6 +1,5 @@
 /**
- * The comment operations of spec 07 ("The Operations": `setCommentBefore`, `setCommentAfter`,
- * `removeComment`), defined once each like the operations in `operations.ts`, which registers them.
+ * The comment operations (`setCommentBefore`, `setCommentAfter`, `removeComment`), defined once each like the operations in `operations.ts`, which registers them.
  *
  * A comment belongs to a key or a list item: the comment lines directly above it ("before") and
  * the comment ending its line ("after"). The library (`@sous-io/sous-lib-documents`, `comments.ts`)
@@ -19,7 +18,7 @@
  * `up` records the comment exactly as it was written (`source`), and `down` puts those bytes
  * back, so removing the declaration leaves the file as it was before Sous first acted.
  *
- * Also here: spec 07's `selectDocument`, a YAML file holding several documents. It is the
+ * Also here: `selectDocument`, for a YAML file holding several documents. It is the
  * `document: <index>` parameter every operation takes beside `path` ({@link inDocument}), and
  * the chain's `selectDocument(index)` ({@link addSelectDocument}).
  *

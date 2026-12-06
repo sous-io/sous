@@ -36,14 +36,14 @@ export interface OperationCommon {
     path?: string;
     /** `"none"` drops the automatic assertion that goes with this operation. */
     assertion?: "none";
-    /** In a YAML file holding several documents (`---` between them), the one to act on, from 0 (spec 07, `selectDocument`). */
+    /** In a YAML file holding several documents (`---` between them), the one to act on, from 0 (the chain's `selectDocument`). */
     document?: number;
 }
 
 /** One operation, as written in an entry: its name and its object. */
 export type OperationCall = Record<string, JsonObject>;
 
-/** How an automatic assertion is silenced at a path (spec 08, "Silencing Automatic Assertions"). */
+/** How an automatic assertion (one the editor adds for an operation, at level warn) is silenced at a path. */
 export interface SilenceSettings {
     /** The path; left out is the whole file. */
     path?: string;
@@ -68,7 +68,7 @@ export interface AssertSettings {
 }
 
 /**
- * One entry of `editor.edits`. ONE form (spec 07, "The Shape of an Entry"): `file`, the entry's
+ * One entry of `editor.edits`. ONE form, whoever declares it: `file`, the entry's
  * settings, then one or more operation keys each holding an object with everything the
  * operation needs, or an `operations` list. There is no `id`: an entry's identity is who declared
  * it plus what it says.
@@ -240,7 +240,7 @@ export interface EditorApplyResult {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The `editor` service (direct usage, spec 06)
+// The `editor` service (direct usage: edits now, records nothing)
 // ---------------------------------------------------------------------------------------------
 
 /** One file opened for editing. */

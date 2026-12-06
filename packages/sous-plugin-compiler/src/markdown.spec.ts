@@ -1,8 +1,8 @@
 /**
- * Where an `@` reference may stand in Markdown. The cases are the rows of spec 17's comparison
- * tables ("Where the Two Differ"), each run against Claude Code 2.1.326: a row Claude Code imports
- * must give the path here, and a row it does not import must give nothing. Two rows where Claude Code
- * imports despite an apparent escape are tested as departures, at the end.
+ * Where an `@` reference may stand in Markdown. Each case was run against Claude Code 2.1.326: a
+ * case Claude Code imports must give the path here, and a case it does not import must give
+ * nothing. Two cases where Claude Code imports despite an apparent escape are tested as
+ * departures, at the end.
  */
 
 import { describe, expect, it } from "vitest";
@@ -187,7 +187,7 @@ describe("escapes (spec 17)", () => {
 /**
  * Claude Code scans the raw text of a tight list item as well as its parts, so in a list item it
  * imports a reference inside a code span with spaces in it, or inside an inline comment. Sous
- * honours both escapes instead (see S10, "Where Sous Departs From Claude Code").
+ * honours both escapes instead: matching there would put a file's text inside a code span or a comment.
  */
 describe("departures from Claude Code", () => {
     it("should not take a reference from a code span or comment inside a list item", () => {

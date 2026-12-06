@@ -1,5 +1,5 @@
 /**
- * Every command runs the pending migrations first (S11, "When they run"), through the real bin and
+ * Every command runs the pending migrations first, through the real bin and
  * every built-in plugin. The project's lockfile says it last migrated to sous 1.0.0, so the 1.1.0
  * migrations are pending. With no terminal (spawnSync gives the bin none):
  *

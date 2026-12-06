@@ -1,5 +1,5 @@
 /**
- * The checks an assertion is made of (spec 08). Each is defined ONCE here; the `assert` data form,
+ * The checks an assertion is made of. Each is defined ONCE here; the `assert` data form,
  * the `expect(...)` chain and the automatic assertions all use these definitions.
  */
 

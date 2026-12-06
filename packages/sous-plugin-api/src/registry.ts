@@ -6,6 +6,17 @@ import type { ConfigBuiltPayload } from "./events.js";
  * The interfaces plugins add their own types to, through TypeScript declaration merging. At run time everything is looked up by its string name; these only
  * give the names their types.
  *
+ * Every name starts with the plugin that owns it, so a reader can tell where it comes from:
+ * - services: `<plugin>.<thing>` (`git.runner`, `variables.resolver`);
+ * - intents: `<plugin>.<verb>` (`diagrams.render`, `subscription.add`, `mcp.serve`);
+ * - events: an intent's own `<intent>.before`, `<intent>.after` and `<intent>.error`, or a custom
+ *   `<plugin>.<past tense>` (`diagrams.rendered`), so an event is never mistaken for the intent
+ *   `diagrams.render`;
+ * - entities: the kind alone (`harness`, `skill-target`, `config-key`).
+ *
+ * A plugin may register a name under another plugin's prefix; sous warns once per process, naming
+ * both plugins, unless the owner lists the name in its `implementable`.
+ *
  * ```ts
  * declare module "@sous-io/sous-plugin-api" {
  *     interface SousServices {

@@ -4,7 +4,7 @@ import type { IntentInput, IntentReturn, SousIntents } from "./registry.js";
 import type { Reporter } from "./reporter.js";
 import type { InferOutput, SousSchema } from "./schema.js";
 
-/** A handler: runs an intent and returns its outputs (see S1, "What an intent returns"). */
+/** A handler: runs an intent and returns its result as `IntentOutputs`, in the order they are shown. It never prints the result itself. */
 export type IntentHandler<In = any, Result = unknown> = (input: In, ctx: Context) => Result | Promise<Result>;
 
 /**

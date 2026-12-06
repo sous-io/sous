@@ -13,7 +13,7 @@
  * Without a terminal and without `--yes`, a question with no answer leaves its migration waiting,
  * and then nothing runs: running the migrations around it would record a version past it, so it
  * would never run, or run them out of order. The result lists each waiting question and the
- * `--answer` that answers it (spec 19, 7-e: the command neither takes defaults by itself nor fails).
+ * `--answer` that answers it: the command neither takes defaults by itself nor fails.
  *
  * Under `--skip-failed-migrations`, a migration with an unanswered question, or one that fails, is
  * skipped for this run instead of failing it: the run stops there without an error, and the

@@ -113,7 +113,7 @@ export interface DoctorCheckEntity {
 }
 
 /**
- * The order of the checks spec 24 lists, so a plugin adding one of them lands in its place. The
+ * The order of sous's known checks, so a plugin adding one of them lands in its place. The
  * gaps are free for other checks.
  */
 export const DOCTOR_CHECK_ORDER = {

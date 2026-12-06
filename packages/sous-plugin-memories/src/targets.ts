@@ -3,7 +3,7 @@
  * compiled from the memories source into the target's `outputPath`.
  *
  * The source is the project's `.sous/MEMORIES.tpl.md` when it exists. Otherwise it is the default,
- * the two lines spec 15 names, read as if written in a file inside `.sous/`:
+ * these two lines, read as if written in a file inside `.sous/`:
  *
  * ```markdown
  * @memories/**\/*.md      <- the project's own files under .sous/memories/
@@ -36,7 +36,7 @@ export const MEMORIES_SOURCE = "MEMORIES.tpl.md";
 /** The project's own memories folder, inside `.sous/`. */
 export const PROJECT_MEMORIES_DIR = "memories";
 
-/** The default source, as spec 15 names it: what `sous init` writes into `.sous/MEMORIES.tpl.md`. */
+/** The default source: what `sous init` writes into `.sous/MEMORIES.tpl.md`. */
 export const DEFAULT_SOURCE_LINES = ["@memories/**/*.md", "@#memories/**/*.md"] as const;
 
 /** The transform that leaves out a memories file that compiled to nothing. */

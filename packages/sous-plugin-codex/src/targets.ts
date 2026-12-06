@@ -4,7 +4,7 @@
  *
  * They come from a contributor, not from `register`, because whether Codex is on, and this plugin's
  * options, are part of the config. A harness that is always registered would cost every project one
- * more config build (S8), and a memory target that is always registered would write an
+ * more config build (one runs per registered harness), and a memory target that is always registered would write an
  * `AGENTS.override.md` into projects that never use Codex.
  */
 
