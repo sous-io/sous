@@ -7,11 +7,8 @@ issues: [207, 134]
 
 # ADR 0045: `core` comes from `sous`, and `the-pantry` replaces `sous-recipes`
 
-The living answers are [The built-in repositories, and core](../repositories.md#the-built-in-repositories-and-core),
-[S2](../architecture/specifications/S2-config-building.md) ("The built-in entries"),
-[S3](../architecture/specifications/S3-packaging-and-releases.md) ("The core recipe"),
-[S11](../architecture/specifications/S11-migrations-and-doctor.md) ("The move off `sous-recipes`") and
-[S17](../architecture/specifications/S17-publishing.md). The work is
+The living answers are [The built-in repositories, and core](../repositories.md#the-built-in-repositories-and-core) and
+[Publishing a repository](../repositories-authoring.md). The work is
 [gh-207](https://github.com/sous-io/sous/issues/207) ("The sous repository publishes its own recipes, and any
 project can easily be a recipe repository").
 
@@ -19,7 +16,7 @@ project can easily be a recipe repository").
 
 `sous-io/sous-recipes` was the one official repository. Its `core` recipe was a machine-written copy: the
 sous release pipeline pushed it there with a deploy key, while its source lived in `sous-io/sous`. Once any
-project can publish its own recipes (S17), sous can publish `core` itself, and the official repository was
+project can publish its own recipes, sous can publish `core` itself, and the official repository was
 to be renamed `the-pantry` ([gh-134](https://github.com/sous-io/sous/issues/134), "Consider renaming the
 official recipe repository from `sous-recipes` to `the-pantry`").
 

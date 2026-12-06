@@ -6,7 +6,7 @@ laws: ["L8"]
 ---
 # ADR 0034: Handlers
 
-The living answer is [S13: Handlers](../architecture/specifications/S13-handlers.md) and the user page
+The living answer is the user page
 [Handlers](../handlers.md).
 
 ## Context

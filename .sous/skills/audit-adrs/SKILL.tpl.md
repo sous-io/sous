@@ -27,11 +27,9 @@ The user was asked how audits should end, and chose option 1:
 >
 >   -- option 1 of a question put to the user; the user answered "1" (**Luke Chavers**, agent session, 2026-12-05)
 
-- History found outside an ADR is moved into an ADR (a new one, or the matching draft in `adrs/drafts/`) and removed from the page it was found in. Known today: the "## Changes" sections
-  in `docs/markdown/architecture/goals.md` and in every file of
-  `docs/markdown/architecture/specifications/`; search for others. A line that tells writers to
-  record changes under "Changes" (the status lines of `goals.md`, `specifications/README.md` and
-  each specification) is rewritten to say a change gets an ADR, as `laws.md` already says.
+- History found outside an ADR is moved into an ADR (a new one, or the matching draft in `adrs/drafts/`) and removed from the page it was found in. Search for history in `docs/markdown/` outside `adrs/`. A line that tells writers to
+  record changes under a "Changes" heading is rewritten to say a change gets an ADR, as `laws.md`
+  already says.
 - An accepted ADR's content is never edited. Its front matter MAY be fixed when a relation is
   wrong (a `supersedes`, `extends` or `related` entry, a missing `summary`). Any other malformed
   accepted ADR is reported, not fixed.

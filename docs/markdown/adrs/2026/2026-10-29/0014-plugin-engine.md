@@ -7,11 +7,8 @@ packages: ["sous-lib-core", "sous-plugin-api"]
 
 # ADR 0014: A small engine, and everything else a plugin
 
-This record summarizes a decision of the 1.0 architecture. The details are in
-[the engine specification](../architecture/specifications/S1-engine.md), with what each plugin owns
-in [Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md) and the package
-layout in [Packaging and Releases](../architecture/specifications/S3-packaging-and-releases.md).
-Where this record and those files disagree, they win. It amends ADR 0001
+This record summarizes a decision of the 1.0 architecture. The details are in the code and the READMEs of
+the packages in `packages/`. It amends ADR 0001
 (repository providers), the draft self-update (package managers) and
 ADR 0013 (how the ref services are wired together), as the notes at the
 top of those records say.
@@ -81,5 +78,4 @@ The maintainer wanted a plugin system, with the CLI and the MCP server as plugin
   warns on every run.
 - Tests can run many engines in one process, since no project state lives in module-level
   variables.
-- The refactor is done in one sweep, removing the duplicate implementations and import cycles that
-  [Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md) lists.
+- The refactor is done in one sweep, removing the duplicate implementations and import cycles the plugins had.

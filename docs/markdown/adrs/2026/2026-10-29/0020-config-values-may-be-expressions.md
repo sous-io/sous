@@ -7,10 +7,8 @@ packages: ["sous-lib-core"]
 
 # ADR 0020: Config expressions
 
-This record summarizes a decision of the 1.0 architecture. The details are in
-[Config Expressions](../architecture/specifications/S5-config-expressions.md), with when they are
-evaluated in [Building the Config](../architecture/specifications/S2-config-building.md). Where this
-record and those files disagree, they win.
+This record summarizes a decision of the 1.0 architecture. The rules are in ADR 0063, and the details
+are in the code of `packages/sous-lib-core`.
 
 ## Context
 

@@ -10,8 +10,7 @@ Accepted without review: "skip my review and go straight into building"
 (Luke, in an agent session). Designed by Luke; the details listed as the agent's under "Decision"
 are not ruled.
 
-How it works is described in [the engine specification](../architecture/specifications/S1-engine.md),
-sections "What an intent returns" and "Reporting: levels and styles". It changes
+How it works is in the code of `packages/sous-lib-core`. It changes
 ADR 0021: results no longer go through views, and only
 results go to standard output.
 

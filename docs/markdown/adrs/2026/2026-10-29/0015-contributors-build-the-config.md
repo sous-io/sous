@@ -7,9 +7,8 @@ packages: ["sous-lib-core", "sous-lib-documents"]
 
 # ADR 0015: The config is built by contributors, from primitive patches
 
-This record summarizes a decision of the 1.0 architecture. The details are in
-[Building the Config](../architecture/specifications/S2-config-building.md). Where this record and
-that file disagree, it wins. It replaces the way config layers are found and merged before 1.0,
+This record summarizes a decision of the 1.0 architecture. The details are in the code of
+`packages/sous-lib-core`. It replaces the way config layers are found and merged before 1.0,
 described on [Layers and merging](../config-layers.md).
 
 ## Context

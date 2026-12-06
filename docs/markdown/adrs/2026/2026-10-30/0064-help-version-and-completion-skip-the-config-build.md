@@ -11,11 +11,11 @@ ruled on it.
 
 ## Context
 
-The engine specification rules that `sous --help` and shell completion take under 150 ms:
+The sous design notes rule that `sous --help` and shell completion take under 150 ms:
 
 > "`sous --help` and shell completion take under 150ms (ruled 2026-10-25)."
 >
->   -- sous engine specification, section "Timing and Budgets"
+>   -- the sous design notes, section "Timing and Budgets"
 
 Measured on the author's machine inside this repository, `sous --help` took about 470 ms, because the bin built
 the whole config before it answered. These commands read only what the built-in plugins registered (the command

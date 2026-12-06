@@ -3,7 +3,7 @@ summary: Migrations are versioned, ordered functions plugins register, and sous 
 ---
 # ADR 0030: Migrations, and `sous doctor`
 
-The living answer is [S11](../architecture/specifications/S11-migrations-and-doctor.md) and the
+The living answer is the
 [`sous doctor`](../commands.md#sous-doctor) entry in the command reference.
 
 ## Context

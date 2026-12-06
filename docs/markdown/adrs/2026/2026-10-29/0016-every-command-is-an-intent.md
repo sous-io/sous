@@ -7,11 +7,8 @@ packages: ["sous-lib-core", "sous-plugin-cli", "sous-plugin-mcp"]
 
 # ADR 0016: Intents, front ends as plugins, and our own CLI foundation
 
-This record summarizes a decision of the 1.0 architecture. The details are in
-[the engine specification](../architecture/specifications/S1-engine.md) (its sections on intents,
-chains and front ends), with the plugins that own each front end in
-[Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md). Where this record
-and those files disagree, they win. It amends ADR 0003 and
+This record summarizes a decision of the 1.0 architecture. The details are in the code of
+`packages/sous-lib-core` and the front end plugins (ADR 0072, ADR 0075). It amends ADR 0003 and
 the draft self-update, whose command-class settings go away with the command classes.
 
 ## Context

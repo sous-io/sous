@@ -5,8 +5,7 @@ supersedes: ["draft:self-update: the command name sous update"]
 # ADR 0031: `sous upgrade`, `sous update`, and short aliases
 
 This record supersedes the command name in the draft self-update: what it calls `sous update` is
-`sous upgrade`. The rest of ADR 0011 stands. The living answer is
-[S11](../architecture/specifications/S11-migrations-and-doctor.md) and the
+`sous upgrade`. The rest of ADR 0011 stands. The living answer is the
 [command reference](../commands.md).
 
 ## Context

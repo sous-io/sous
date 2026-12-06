@@ -14,8 +14,8 @@ This record supersedes part of ADR 0024: the source that compiled into both
 `CLAUDE.md` and `AGENTS.md` (`.sous/memories/instructions.tpl.md`), the starter memory under
 `.sous/memories/project/`, the root `.gitignore` lines `/CLAUDE.md` and `/AGENTS.md`, and the root instruction
 files staying on disk for the first build to compile over. The rest of ADR 0024 stands: the import, the
-included files, the skills, the backups and `sous repo init` running `sous init`. The design is specification
-[S14](../architecture/specifications/S14-init-and-git-hooks.md).
+included files, the skills, the backups and `sous repo init` running `sous init`. The living answer is the
+[`sous init`](../commands.md) entries in the command reference.
 
 ## Context
 

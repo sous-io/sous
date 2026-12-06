@@ -6,8 +6,7 @@ packages: ["sous-plugin-init"]
 # ADR 0028: Includes follow Claude Code's imports
 
 This record changes the include rules in ADR 0024: an include
-that matches nothing no longer stops a build. The rest of that record stands. The living answer is
-[S10: Includes](../architecture/specifications/S10-includes.md) and the
+that matches nothing no longer stops a build. The rest of that record stands. The living answer is the
 [include syntax](../configuration.md#include-syntax) in the configuration reference.
 
 ## Context

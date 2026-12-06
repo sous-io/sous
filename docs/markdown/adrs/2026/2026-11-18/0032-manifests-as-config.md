@@ -6,8 +6,7 @@ laws: ["L8"]
 ---
 # ADR 0032: A recipe's manifest is added to the config
 
-The design is [S12, Manifests as Config](../architecture/specifications/S12-manifests-as-config.md);
-this record summarizes the ruling.
+This record summarizes the ruling; the code of `packages/sous-lib-core` holds the design.
 
 ## Context
 

@@ -5,8 +5,7 @@ packages: ["sous-plugin-cli"]
 
 # ADR 0021: Reporting as levels and styles
 
-Designed by Luke. How it works is described in [the engine specification](../architecture/specifications/S1-engine.md),
-section "Reporting: levels and styles".
+Designed by Luke. How it works is in the code of `packages/sous-lib-core` and ADR 0066.
 
 ## Context
 

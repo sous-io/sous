@@ -4,9 +4,8 @@ summary: Sous builds the config once with no harness and once per harness, then 
 
 # ADR 0040: One config build per harness
 
-Built 2026-11-18. This record summarizes a decision of the 1.0 architecture. The details are in
-[One Config Build per Harness](../architecture/specifications/S8-per-harness-config-builds.md). Where
-this record and that file disagree, it wins.
+Built 2026-11-18. This record summarizes a decision of the 1.0 architecture. The details are in the code of
+`packages/sous-lib-core`.
 
 ## Context
 

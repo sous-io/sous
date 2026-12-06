@@ -6,8 +6,8 @@ issues: [207]
 
 # ADR 0043: Every command runs the waiting migrations first
 
-The living answer is [S11](../architecture/specifications/S11-migrations-and-doctor.md), "When they run", and
-the [`sous migrate`](../commands.md#sous-migrate) entry in the command reference. The work is part of
+The living answer is the
+[`sous migrate`](../commands.md#sous-migrate) entry in the command reference. The work is part of
 [gh-207](https://github.com/sous-io/sous/issues/207) ("The sous repository publishes its own recipes, and any
 project can easily be a recipe repository"), whose move of the recipes needs a migration every project runs.
 
@@ -53,4 +53,4 @@ newer sous no longer reads the same way, until someone ran `sous doctor`.
 - A skipped migration stays pending: a script that always passes `--skip-failed-migrations` keeps working, and
   keeps being warned, until the migration runs.
 - Which commands run none first (the ones that run migrations themselves, and the ones that show something
-  about sous rather than work on the project) is listed in S11; the agent chose it.
+  about sous rather than work on the project) is listed in the code of the migrations plugin; the agent chose it.

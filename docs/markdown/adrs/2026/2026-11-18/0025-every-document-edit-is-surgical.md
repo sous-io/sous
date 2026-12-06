@@ -5,8 +5,7 @@ packages: ["sous-lib-documents"]
 
 # ADR 0025: Every document edit is surgical, and Markdown frontmatter and plain text files are documents
 
-The living answer is the section "The Document-Editing Package" of specification
-[S2](../architecture/specifications/S2-config-building.md), and the README of the package
+The living answer is the README of the package
 `packages/sous-lib-documents`.
 
 ## Context

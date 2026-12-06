@@ -6,9 +6,7 @@ packages: ["sous-plugin-recipes"]
 ---
 # ADR 0033: Open content kinds, `$file`, and a literal `${`
 
-The design is [S12, Manifests as Config](../architecture/specifications/S12-manifests-as-config.md)
-and the changes of 2026-11-18 in
-[S5, Config Expressions](../architecture/specifications/S5-config-expressions.md).
+The design is in ADR 0032, ADR 0063 and the code of `packages/sous-lib-core`.
 
 ## Context
 
@@ -53,7 +51,7 @@ config value had no way to hold a literal `${...}` that belongs to another tool.
 An object whose only key is `$file` stands in for the file's value anywhere in a config file and in
 a manifest. The path is relative to the containing file and interpolated for variables; JSON, JSONC
 and YAML give a structured value, anything else a string; the file is an input to config building,
-watched in watch mode. `$file` joins S5's exact list of reserved keys.
+watched in watch mode. `$file` joins the exact list of reserved keys.
 
 ### A literal `${`
 

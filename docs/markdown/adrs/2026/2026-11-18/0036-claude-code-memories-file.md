@@ -3,8 +3,7 @@ summary: Claude Code's memories are compiled to .claude/rules/SOUS-MEMORIES.md f
 ---
 # ADR 0036: Claude Code's memories go to `.claude/rules/SOUS-MEMORIES.md`, compiled from `.sous/MEMORIES.tpl.md`
 
-The design is specification [S15](../architecture/specifications/S15-claude-code.md), section 3 (the file) and
-section 6 (the migration).
+The living answer is the code of the Claude Code plugin in `packages/`.
 
 ## Context
 

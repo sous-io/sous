@@ -7,8 +7,7 @@ laws: ["L8"]
 # ADR 0029: Every output file is a config entry, variables can be set by output path, and templates know their output
 
 The living answers are in [Configuration](../configuration.md#outputs-and-the-files-a-build-writes),
-[Variables](../config-variables.md#auto-vars) and, for the design, the compiler section of
-[S6, Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md).
+[Variables](../config-variables.md#auto-vars).
 
 ## Context
 

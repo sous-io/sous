@@ -5,7 +5,7 @@ packages: ["sous-plugin-editor", "sous-plugin-recipes"]
 # ADR 0026: Declared edits to files Sous does not own
 
 From Luke's rulings of 2026-11-17 and 2026-11-18. The living
-answer is [S9, the editor](../architecture/specifications/S9-the-editor.md) and the user page
+answer is the user page
 [Editing files Sous does not own](../editing-files.md).
 
 ## Context
@@ -60,7 +60,7 @@ would delete what others put there; unsubscribing must remove exactly what the r
   `backupOnRemoval` (on). Files are undone before folders, deepest folder first; a folder is removed
   only if Sous created it and it is empty. Backups go to `.sous/backups/<date-time>/<path>`; the
   history to `.sous/sous.edits.json`; both are git-ignored.
-- **The compiler is no longer the only built-in that writes.** S6's ruling "among the built-in
+- **The compiler is no longer the only built-in that writes.** The earlier ruling "among the built-in
   plugins, only the compiler writes build outputs" changes:
 
   > "I don't recall deciding that the compiler should be the _only_ thing that outputs, forever."

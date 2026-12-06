@@ -8,10 +8,8 @@ packages: ["sous-plugin-claude-code"]
 # ADR 0017: Recipes may ship sous plugins
 
 This record supersedes ADR 0012 (recipes do not install sous
-plugins). It summarizes a decision of the 1.0 architecture; the details are in
-[the engine specification](../architecture/specifications/S1-engine.md) (its sections on where
-plugins come from and on recipes that require npm plugins). Where this record and that file
-disagree, it wins.
+plugins). It summarizes a decision of the 1.0 architecture; the details are in the code of
+`packages/sous-lib-core` and the recipes plugin.
 
 ## Context
 

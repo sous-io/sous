@@ -7,9 +7,7 @@ issues: [267]
 # ADR 0041: A target one harness's build holds reaches that harness
 
 This record supersedes the merge rule for compilation targets in
-ADR 0040. The design is in
-[One Config Build per Harness](../architecture/specifications/S8-per-harness-config-builds.md),
-"The Merge", rules 6 and 7. The issue is [gh-267](https://github.com/sous-io/sous/issues/267).
+ADR 0040. The issue is [gh-267](https://github.com/sous-io/sous/issues/267).
 
 ## Context
 
@@ -18,7 +16,7 @@ The merge walked only the targets of the build with no harness:
 
 > "A target only a harness's build holds is not carried, since targets are not a `harness-list`."
 >
->   -- S8, "The Merge", rule 6 (before this record)
+>   -- the sous design notes, "The Merge", rule 6 (before this record)
 
 So a recipe skills folder excluded for every harness but Claude Code (`harness.id != 'claude-code'`)
 reached no harness at all, Claude Code included. No document recorded a reason for the rule. The

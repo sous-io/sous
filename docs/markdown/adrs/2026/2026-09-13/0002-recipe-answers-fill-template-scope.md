@@ -10,9 +10,7 @@ issues: [4, 45]
 convention written into `_vars`. Sous sets it itself, to the directory holding `.sous/`, and
 setting it in any `_vars` is an error (ADR 0018). Config expressions
 (ADR 0020) may read recipe answers everywhere except under
-`subscriptions` and `repos`. See
-[Building the Config](../architecture/specifications/S2-config-building.md) (its section on recipe
-answers).
+`subscriptions` and `repos`.
 
 This record amends ADR 0001. It records only the delta from that design:
 one piece of it that was designed but not built, the decisions made while building it, and two

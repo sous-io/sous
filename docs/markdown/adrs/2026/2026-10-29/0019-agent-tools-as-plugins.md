@@ -7,11 +7,8 @@ related: ["0017"]
 
 # ADR 0019: Agent tools are plugins, described by harness, skill and memory targets
 
-This record summarizes a decision of the 1.0 architecture. The details are in
-[Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md) (its sections on
-skills, memories and harnesses), with entities explained in
-[the engine specification](../architecture/specifications/S1-engine.md). Where this record and those
-files disagree, they win. It amends ADR 0013 where it gives
+This record summarizes a decision of the 1.0 architecture. The details are in the code of
+the agent tool plugins in `packages/`. It amends ADR 0013 where it gives
 `recipes.skills.outputs` a default.
 
 ## Context

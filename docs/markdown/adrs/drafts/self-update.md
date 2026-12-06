@@ -10,8 +10,7 @@ issues: [135, 137]
 !> **Superseded in part by the 1.0 architecture (2026-10-29):** `sous update` is now one operation
 of a plugin (ADR 0016). The npm, pnpm and Yarn logic moves into
 one plugin per package manager, and the `toleratesConfigErrors` setting goes away with
-`BaseCommand`. See [Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md)
-(its section on project setup and updates).
+`BaseCommand`.
 
 This record builds on ADR 0004, whose hand-off from a global sous to a
 project's own install this command has to step around; everything ADR 0004 says still holds. The living answer

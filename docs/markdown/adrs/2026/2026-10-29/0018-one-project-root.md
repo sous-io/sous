@@ -7,11 +7,8 @@ packages: ["sous"]
 
 # ADR 0018: One project root, which sous sets
 
-This record summarizes a decision of the 1.0 architecture. The details are in
-[Concerns and Owners](../architecture/specifications/S6-concerns-and-owners.md) (its section on the
-published package, `sous`), with the one-project-per-process rule in
-[the engine specification](../architecture/specifications/S1-engine.md). Where this record and those
-files disagree, they win. It amends ADR 0002, which left
+This record summarizes a decision of the 1.0 architecture. The details are in the code of
+`packages/sous` and `packages/sous-lib-core`. It amends ADR 0002, which left
 path answers waiting on a declared project root.
 
 ## Context

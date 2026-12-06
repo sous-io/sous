@@ -9,9 +9,7 @@ issues: [10]
 !> **Superseded in part by the 1.0 architecture (2026-10-29):** the hand-off itself stands; it runs
 in the published package's entry script, before the engine starts. The config kernel and tsx are
 gone: sous ships as compiled, bundled JavaScript, so nothing waits on tsx. When the global sous
-hands off, plugins installed globally are not loaded. See
-[the engine specification](../architecture/specifications/S1-engine.md) and
-[Packaging and Releases](../architecture/specifications/S3-packaging-and-releases.md).
+hands off, plugins installed globally are not loaded.
 
 This record stands on its own; it amends nothing in ADR 0001,
 ADR 0002 or ADR 0003, and

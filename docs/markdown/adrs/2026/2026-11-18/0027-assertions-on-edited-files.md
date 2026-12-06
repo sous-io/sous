@@ -7,8 +7,7 @@ packages: ["sous-plugin-editor"]
 # ADR 0027: Assertions on edited files
 
 From Luke's rulings of 2026-11-17 and 2026-11-18. The living
-answer is [S9, the editor](../architecture/specifications/S9-the-editor.md), section "Assertions",
-and the user page [Editing files Sous does not own](../editing-files.md).
+answer is the user page [Editing files Sous does not own](../editing-files.md).
 
 ## Context
 

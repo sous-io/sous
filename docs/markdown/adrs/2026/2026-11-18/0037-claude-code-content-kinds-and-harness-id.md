@@ -5,8 +5,7 @@ packages: ["sous-plugin-claude-code", "sous-plugin-recipes", "sous-plugin-compil
 
 # ADR 0037: The harness id is `claude-code`, and Claude Code owns the kinds `claude-code-plugin` and `claude-code-agent`
 
-The design is specification [S15](../architecture/specifications/S15-claude-code.md), sections 1, 2, 4, 5 and
-6.
+The living answer is the code of the Claude Code plugin in `packages/`.
 
 ## Context
 

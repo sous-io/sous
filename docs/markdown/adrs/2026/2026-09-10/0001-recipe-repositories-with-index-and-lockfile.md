@@ -13,9 +13,8 @@ edited key by key, and every config file is one input to a single config build i
 process. A recipe may now ship a sous plugin, which is code that runs, so trust now gates code as
 well as content. The line "Plugin code that subscribes at config time was rejected" no longer
 holds: a plugin, including one a recipe ships, may change the config. See
-ADR 0014, ADR 0015,
-ADR 0017 and
-[Private GitLab Repositories and Switched-Off Subscriptions](../architecture/specifications/S4-private-gitlab-and-switched-off-subscriptions.md).
+ADR 0014, ADR 0015
+and ADR 0017.
 
 !> **Superseded in part by ADR 0024 (2026-11-15):** a recipe repository
 is now also a sous project with a `.sous/` directory, because `sous repo init` runs `sous init`. The

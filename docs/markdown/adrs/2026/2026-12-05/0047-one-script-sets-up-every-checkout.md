@@ -6,8 +6,7 @@ issues: [323]
 
 # ADR 0047: One generated script sets up every new checkout, and Husky is dropped
 
-The living answers are [`sous init hooks`](../commands.md#sous-init-hooks-directory) and specification
-[S14](../architecture/specifications/S14-init-and-git-hooks.md) ("`sous init hooks`"). The work is
+The living answer is the [`sous init hooks`](../commands.md#sous-init-hooks-directory) entry in the command reference. The work is
 [#323](https://github.com/sous-io/sous/issues/323) ("Address New Workspace Population (once and for all)").
 
 ## Context

@@ -8,9 +8,8 @@ packages: ["sous-plugin-liquid"]
 
 # ADR 0038: A boolean recipe answer is a boolean in Liquid
 
-This record amends ADR 0002 for booleans. The design is in
-[S12, Manifests as Config](../architecture/specifications/S12-manifests-as-config.md), section
-"Booleans in Liquid". The issue is [gh-161](https://github.com/sous-io/sous/issues/161).
+This record amends ADR 0002 for booleans. The design is in the code of
+`packages/sous-lib-core`. The issue is [gh-161](https://github.com/sous-io/sous/issues/161).
 
 ## Context
 

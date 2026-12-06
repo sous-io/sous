@@ -6,7 +6,7 @@ packages: ["sous-plugin-codex"]
 
 # ADR 0039: Sous writes Codex's memories to a git-ignored `AGENTS.override.md`
 
-Built 2026-11-18; untested against Codex. The living answer is [S16: Codex](../architecture/specifications/S16-codex.md) and the user page
+Built 2026-11-18; untested against Codex. The living answer is the user page
 [Codex](../codex.md). The issue is [gh-238](https://github.com/sous-io/sous/issues/238).
 
 ## Context
@@ -54,7 +54,7 @@ so it comes from Codex's documentation and source code.
 - The override goes stale when `AGENTS.md` is edited and nobody rebuilds.
 - Codex reads no project instruction file in a project it does not trust, so neither file reaches it
   there.
-- Projects using Codex pay one more config build per command (S8).
+- Projects using Codex pay one more config build per command (ADR 0040).
 
 Rejected: Claude Code's path (`.claude/rules/SOUS-MEMORIES.md`) as Codex's default, since Codex never
 reads it; `developer_instructions` in `.codex/config.toml`, which needs TOML editing and a trusted
