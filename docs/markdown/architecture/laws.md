@@ -4,10 +4,9 @@ Laws are rules that every change to sous follows. A change either breaks a law o
 there is no weighing. No agent breaks a law for any reason. If the work cannot go on without
 breaking one, stop and ask Luke.
 
-**Ranking:** laws, then goals ([docs/markdown/architecture/goals.md](goals.md)), then
-specifications ([docs/markdown/architecture/specifications/README.md](specifications/README.md)),
-then everything else (GitHub issues, ADRs, task files, notes outside `docs/markdown/architecture/`).
-Where any of those disagrees with a law, the law wins and the other is wrong.
+**Ranking:** laws, then goals ([docs/markdown/architecture/goals.md](goals.md)), then everything
+else (GitHub issues, ADRs, task files, notes outside `docs/markdown/architecture/`). Where any of
+those disagrees with a law, the law wins and the other is wrong.
 
 **Standing alone:** the files in `docs/markdown/architecture/` are the source of truth for how sous
 is built. They never cite anything outside `docs/markdown/architecture/`; whatever they rely on is
