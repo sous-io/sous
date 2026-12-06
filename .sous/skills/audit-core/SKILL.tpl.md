@@ -38,7 +38,10 @@ checks the recipe on its own and never tries to merge the two.
 ## Procedure
 
 1. In the main session, run `pnpm features:list`, list the recipe's files with their line counts
-   (`find` and `wc`), and read `sous.recipe.yaml`.
+   (`find` and `wc`), and read `sous.recipe.yaml`. Then run
+   `node .sous/skills/audit-core/scripts/unnamed-features.mjs`, which prints every visible command,
+   flag, global flag and config key that no recipe file names; give each sub-agent its share of
+   that list.
 2. Split the features and the recipe's skills among the sub-agents without overlap. Each checks its share for:
    - A feature, command, flag or config key with no description in the recipe, or one that disagrees with the code.
    - Size: memories very light, skills light, depth in `references/` files that the skill's text points at.
