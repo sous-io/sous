@@ -42,4 +42,11 @@ user whether one should be created before continuing.
 
 You MUST load `about-infrastructure` for network and hosting context relevant to
 deployments.
+
+## Source for this Skill
+
+This skill belongs to this project and was compiled by sous from a template, so edit the source,
+never this output file.
+
+- Source Path: {% raw %}{{ sousTemplatePath }}{% endraw %}
 ```

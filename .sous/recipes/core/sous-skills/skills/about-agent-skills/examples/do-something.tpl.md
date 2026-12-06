@@ -28,4 +28,11 @@ bash ${CLAUDE_SKILL_DIR}/../../deploy/scripts/deploy.sh $ARGUMENTS
 
 You MUST load `about-deployments` for environment config, required env vars, and
 access requirements.
+
+## Source for this Skill
+
+This skill belongs to this project and was compiled by sous from a template, so edit the source,
+never this output file.
+
+- Source Path: {% raw %}{{ sousTemplatePath }}{% endraw %}
 ```

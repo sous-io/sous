@@ -260,7 +260,7 @@ contents:
           then: skills/jira-*/**/*
 ```
 
-`sous config show recipes.contents` shows what the groups gave. Inline content is never interpolated; it is a
+`sous config get recipes.contents` shows what the groups gave. Inline content is never interpolated; it is a
 Liquid template only when its path contains `.tpl.`.
 
 ### Edits
@@ -805,7 +805,7 @@ There is no `prompts` block.
 
 `recipes.contents` is a list sous writes itself while it builds the config: one entry per `contents` group of
 each subscribed recipe (`recipe`, `dir`, `kind`, `include`, `exclude`), its expressions evaluated. Read it with
-`sous config show recipes.contents`; plugins that publish a kind read it too.
+`sous config get recipes.contents`; plugins that publish a kind read it too.
 
 ## Managed config layers
 

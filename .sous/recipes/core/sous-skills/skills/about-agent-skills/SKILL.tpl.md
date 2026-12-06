@@ -16,7 +16,7 @@ or they load automatically when the agent's decision logic matches the `descript
 ## Where Skills Live
 
 Skills for this project live at `{{ skillsRoot }}`. Create and edit skills there,
-never in `.claude/skills/` or `.codex/skills/` directly. See `create-skill` for
+never in `.claude/skills/` or `.agents/skills/` directly. See `create-skill` for
 step-by-step instructions.
 
 ## Directory Structure
@@ -138,24 +138,9 @@ that warrants its own skill.
 
 ## Spending Tokens Well
 
-Every token an agent loads costs time and money, so instructions are written to load as little as
-the work allows. These are rulings by the sous maintainers:
-
-1. **Keep always-loaded text small.** Expose information as a trail the agent follows: a short
-   pointer in a memory, a skill it loads on demand, a reference file the skill names. Each step
-   costs a load, and an agent may not follow it, so put what nearly every use needs at the first
-   step. A command beats a skill, because the user has already declared the action. A partial
-   raises the chance an agent sees a piece of text without every session loading it.
-2. **Be brief in text only agents read.** This is the largest saving: cut filler, preamble and
-   repetition, but NEVER a fact or a word the meaning needs.
-3. **Move depth into reference files**, inside the skill's folder. This is the second-largest
-   saving; a reference file MAY point at further reference files, as deep as the topic needs.
-4. **Script repeated actions.** When agents keep doing the same steps by hand, ship a script
-   (ideally `.mjs`, which runs anywhere Node does) in the skill's `scripts/` folder, so later
-   sessions run it instead of spending tokens on it.
-5. **Weigh tokens by who spends them.** A token on a more capable model is worth more than one on
-   a lower tier, and a token in the main session is worth more than one in a sub-agent. Put
-   bulky, mechanical work where tokens are cheapest.
+Instructions load as little as the work allows: keep always-loaded text small, be brief, put depth
+in reference files and script repeated actions. The five rules, with reasons, are in
+[references/spending-tokens.md](references/spending-tokens.md).
 
 ## Writing a Skill's Text
 
@@ -265,12 +250,13 @@ build input; a change to a recipe goes upstream through `sous repo contribute`.
 - [frontmatter.md](references/frontmatter.md): complete frontmatter field table and invocation matrix
 - [substitutions.md](references/substitutions.md): `$ARGUMENTS`, `$ARGUMENTS[N]`, `$CLAUDE_SESSION_ID`, `$CLAUDE_SKILL_DIR`
 - [commands.md](references/commands.md): command-specific conventions: descriptions, headings, arguments, `argument-hint`
+- [spending-tokens.md](references/spending-tokens.md): the five rules for keeping instructions cheap to load
 - [advanced-patterns.md](references/advanced-patterns.md): dynamic context injection, subagent execution (`context: fork`), `allowed-tools`
 
 ## Source for this Skill
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
+change it, run `sous repo contribute core/sous-skills`.
 
 - Source Path: {{ sousTemplatePath }}

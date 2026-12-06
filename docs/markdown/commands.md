@@ -43,7 +43,8 @@ finds by walking up from the working directory.
 ## Flags that answer questions
 
 - `-y, --yes` answers yes to every confirmation the command would ask, and runs any
-  [waiting migrations](#sous-migrate) without asking, taking each question's default. Every command takes it.
+  [waiting migrations](#sous-migrate) without asking, taking each question's default. Every command takes it, except that `sous build` takes it only with `--update`
+  and refuses it otherwise.
   `-f`, `--force` and, on the commands that trust a repository, `--trust` are the same flag. It does not accept a
   recipe's [recommendations](repositories-consuming.md#recommended-recipes); `--accept-recommendations` does.
 - `--accept-recommendations` and `--decline-recommendations`, on `subscription add` and `update`, subscribe to
@@ -663,7 +664,7 @@ What ran, and what was skipped, goes to standard error, so `--json` output stays
 ```bash
 sous migrate --dry-run
 sous migrate --answer claude-code.memories=keep
-sous build --yes
+sous build --update --yes
 sous build --skip-failed-migrations
 ```
 

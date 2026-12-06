@@ -10,8 +10,12 @@ The agent performing this work MUST load `about-agent-skills` for skill structur
 frontmatter, and architecture principles.
 
 Skills for this project live at `{{ skillsRoot }}`. Create new skills there, not in
-`.claude/skills/` or `.codex/skills/` directly (those are managed automatically and
+`.claude/skills/` or `.agents/skills/` directly (those are managed automatically and
 must not be edited).
+
+A skill there is compiled only while a target in the project's config reads that folder. `sous init`
+writes one for `.sous/skills/`; if a skill does not appear after `sous build`, check
+`compilation.targets` with `sous config show` (load `about-sous-configuration`).
 
 ## Steps
 
@@ -89,9 +93,10 @@ For other files in the skill directory (references, scripts, supporting docs), u
 naming only when the file genuinely needs LiquidJS processing. YOU MUST load
 `about-liquid-templates` before making that decision.
 
-### 5. No build step needed
+### 5. Build
 
-Once the files exist in `{{ skillsRoot }}`, distribution is handled automatically.
+Run `sous build` to compile the new skill into `.claude/skills/` (and any other skills
+directory the project's agent tools use). Never copy the compiled output by hand.
 
 ### 6. Write the body for whoever executes it
 
@@ -111,6 +116,6 @@ load `about-liquid-templates` if any file in your skill needs `.tpl.` processing
 
 This skill comes from the `core/sous-skills` recipe, installed by sous from a recipe
 repository. It was compiled from a template, so edit the source, never this output file. To
-change it, propose the change to `sous-io/sous`, under `.sous/recipes/core/sous-skills/`.
+change it, run `sous repo contribute core/sous-skills`.
 
 - Source Path: {{ sousTemplatePath }}
