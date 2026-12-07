@@ -4,7 +4,8 @@
  * The managed files sit in the 5xx range of `conf.d`, which sous writes rather than a person:
  * `500-repos.jsonc` (the repositories a project trusts), `510-subscriptions.jsonc` (what it
  * subscribes to), `520-var-mappings.jsonc` (variable mappings), `530-versions.jsonc` (version
- * settings for namespaces and recipes it does not subscribe to directly), and any a plugin manages. They are
+ * settings for namespaces and recipes it does not subscribe to directly), `540-tools.jsonc` (tools,
+ * plugins and launch configs turned on or off and set up), and any a plugin manages. They are
  * `.jsonc`, so each opens with a real comment saying what it holds. Sous edits them key by key
  * through the documents package: a comment beside an entry, the order of the keys and the
  * formatting all survive.
@@ -38,6 +39,12 @@ const DESCRIPTIONS: Readonly<Record<string, readonly string[]>> = {
     "510-subscriptions.jsonc": [
         "It records what this project subscribes to. The 'sous subscription add' and",
         "'sous subscription remove' commands write the entries under 'subscriptions'.",
+    ],
+    "540-tools.jsonc": [
+        "It records which tools and plugins this project turns on or off, the tools'",
+        "launch settings, and its launch configs. The 'sous tool', 'sous plugin enable',",
+        "'sous plugin disable' and 'sous launch-config' commands write the entries under",
+        "'tools', 'plugins' and 'launch'.",
     ],
 };
 
