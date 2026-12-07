@@ -305,7 +305,7 @@ includes nothing, and the warning is how that is never silent.
 
 ?> Each coding tool's plugin built into sous also compiles one memories file, the file that tool reads in
 every session: `.claude/rules/SOUS-MEMORIES.md` for Claude Code, and `AGENTS.override.md` for Codex once a
-project turns Codex on. Its source, `.sous/MEMORIES.tpl.md`, holds the `@#memories/**/*.md` line above, so the
+project turns Codex on, and `.agents/rules/SOUS-MEMORIES.md` for Oh My Pi once it turns Oh My Pi on. Its source, `.sous/MEMORIES.tpl.md`, holds the `@#memories/**/*.md` line above, so the
 memories reach the agent without a line of your own (see [The memories file](configuration.md#the-memories-file)).
 When a target in your own config writes the same file, your target wins and the plugin's steps aside.
 

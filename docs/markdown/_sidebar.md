@@ -4,6 +4,7 @@
 - [Skill categories](skill-categories.md)
 - [Command reference](commands.md)
 - [Codex](codex.md)
+- [Oh My Pi](ohmypi.md)
 - **Configuration**
   - [The config file](configuration.md)
   - [Discovery and overrides](config-discovery.md)

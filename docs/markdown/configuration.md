@@ -565,7 +565,7 @@ The coding agents sous builds for and starts are tools, under `tools.<id>`; `sou
 through a launch config, under `launch.<name>`.
 
 - `tools.<id>.enabled` (`boolean`): whether the tool is on. When it is not set, the tool's plugin decides:
-  Claude Code (`claude-code`) is on, Codex (`codex`) is off. A tool no plugin knows, written under `tools`
+  Claude Code (`claude-code`) is on, Codex (`codex`) and Oh My Pi (`ohmypi`) are off. A tool no plugin knows, written under `tools`
   with a `command`, is on. While a tool is off, its plugin adds nothing: no memories file, no skills folder,
   no launch config, and no extra config build for it.
 - `tools.<id>.command` (`string`), `args` (`string[]`), `promptFile` (`string`) and `headless`

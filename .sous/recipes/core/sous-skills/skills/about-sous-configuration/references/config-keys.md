@@ -119,7 +119,7 @@ folder.
 ## Agents and Front Ends
 
 - `tools`: the coding agents sous builds for and starts, by id: `enabled` (whether it is on; unset,
-  the tool's plugin decides: Claude Code on, Codex off, a tool no plugin knows on), `command`,
+  the tool's plugin decides: Claude Code on, Codex and Oh My Pi (`ohmypi`) off, a tool no plugin knows on), `command`,
   `args` (passed before the user's), `promptFile` (its text passed as the last argument) and
   `headless` (`command` and `args` for a run with no terminal; the prompt goes to standard input).
   A tool that is off gets no files. Change it with `sous tool` (`enable`, `disable`, `add-arg`,

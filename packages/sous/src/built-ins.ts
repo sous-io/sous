@@ -34,6 +34,7 @@ import { gitlabPlugin } from "@sous-io/sous-plugin-gitlab";
 import { localPlugin } from "@sous-io/sous-plugin-local";
 import { claudeCodePlugin } from "@sous-io/sous-plugin-claude-code";
 import { codexPlugin } from "@sous-io/sous-plugin-codex";
+import { ohMyPiPlugin } from "@sous-io/sous-plugin-ohmypi";
 import { editorPlugin } from "@sous-io/sous-plugin-editor";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -104,5 +105,6 @@ export const BUILT_IN_PLUGINS: readonly PluginDefinition[] = [
     localPlugin,
     claudeCodePlugin,
     codexPlugin,
+    ohMyPiPlugin,
     envPluginsPlugin,
 ];

@@ -508,8 +508,8 @@ Sous never deletes backups; remove old ones from `.sous/backups/` yourself.
 
 Builds the project, then starts a coding agent by the name of a launch config. A failed build starts nothing.
 Every tool that is on has a launch config named after it, so `sous launch claude-code` starts Claude Code; a
-project adds more with [`sous launch-config`](#launch-config). Claude Code is on by default; Codex is off until
-the project turns it on ([Codex](codex.md)); a tool written under `tools` in the config with a `command` is on
+project adds more with [`sous launch-config`](#launch-config). Claude Code is on by default; Codex and Oh My Pi are
+off until the project turns them on ([Codex](codex.md), [Oh My Pi](ohmypi.md)); a tool written under `tools` in the config with a `command` is on
 unless it says `enabled: false`. Before version 1.1.0 Claude Code's name was `claude`; `sous launch claude` is
 not kept as an alias, and when nothing has that name the error suggests `sous launch claude-code`.
 `--continuous` restarts the agent whenever it exits, and `--no-build` skips the build.

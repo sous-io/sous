@@ -13,9 +13,10 @@ Sous backs the edited file up to `.sous/backups/` first, but the edit no longer 
 
 The built files include:
 
-- `.claude/rules/SOUS-MEMORIES.md` (Claude Code) and `AGENTS.override.md` (Codex): the memories
-  file each coding tool reads in every session.
-- `.claude/skills/` and `.codex/skills/`: the compiled skills.
+- `.claude/rules/SOUS-MEMORIES.md` (Claude Code), `AGENTS.override.md` (Codex) and
+  `.agents/rules/SOUS-MEMORIES.md` (Oh My Pi): the memories file each coding tool reads in every
+  session.
+- `.claude/skills/` and `.agents/skills/`: the compiled skills.
 - Any other file a target in the project's config writes.
 
 Their sources:

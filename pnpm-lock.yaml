@@ -120,6 +120,9 @@ importers:
       '@sous-io/sous-plugin-npm':
         specifier: workspace:*
         version: link:../sous-plugin-npm
+      '@sous-io/sous-plugin-ohmypi':
+        specifier: workspace:*
+        version: link:../sous-plugin-ohmypi
       '@sous-io/sous-plugin-pnpm':
         specifier: workspace:*
         version: link:../sous-plugin-pnpm
@@ -905,6 +908,28 @@ importers:
       '@sous-io/sous-plugin-update':
         specifier: workspace:*
         version: link:../sous-plugin-update
+    devDependencies:
+      '@sous-io/sous-lib-core':
+        specifier: workspace:*
+        version: link:../sous-lib-core
+
+  packages/sous-plugin-ohmypi:
+    dependencies:
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-harnesses':
+        specifier: workspace:*
+        version: link:../sous-plugin-harnesses
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-memories':
+        specifier: workspace:*
+        version: link:../sous-plugin-memories
+      '@sous-io/sous-plugin-skills':
+        specifier: workspace:*
+        version: link:../sous-plugin-skills
     devDependencies:
       '@sous-io/sous-lib-core':
         specifier: workspace:*

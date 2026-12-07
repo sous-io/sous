@@ -85,8 +85,8 @@ backups. To recover a hand edit, copy it from the backup into the source the out
 ## `sous launch NAME...`
 
 Builds the project, then starts a coding agent by the name of a launch config (`launch.<name>`). Every
-tool that is on has one named after it: `claude-code` (on by default), `codex` (once the project
-turns Codex on), and any tool under the `tools` config key with a `command`. A failed build starts
+tool that is on has one named after it: `claude-code` (on by default), `codex` and `ohmypi` (once the
+project turns Codex or Oh My Pi on), and any tool under the `tools` config key with a `command`. A failed build starts
 nothing. `--no-build` skips the build; `--continuous` restarts the agent whenever it exits.
 Arguments `launch` does not know go to the agent; put one that clashes with a sous flag after a bare
 `--`. The agent gets the tool's `args`, the launch config's `args`, the command line's, then the

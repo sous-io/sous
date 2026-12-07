@@ -20,9 +20,10 @@ Sous builds certain files in this project from sources. The agent MUST NEVER edi
 directly: the next build puts it back. Sous copies the edited file to `.sous/backups/<date>/<time>/`
 first and says so in its output, but the edit no longer takes effect. Built files include:
 
-- `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex): the compiled skills
-- `.claude/rules/SOUS-MEMORIES.md` and `AGENTS.override.md`: the memories files Sous compiles for
-  Claude Code and Codex
+- `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex, or Oh My Pi when no other tool
+  writes skills where it reads them): the compiled skills
+- `.claude/rules/SOUS-MEMORIES.md`, `AGENTS.override.md` and `.agents/rules/SOUS-MEMORIES.md`: the
+  memories files Sous compiles for Claude Code, Codex and Oh My Pi
 - Any other output the config compiles; a compiled skill names its source at its end
 
 Change the source instead, then run `sous build`. Files sous only edits in part, such as
@@ -33,7 +34,8 @@ Change the source instead, then run `sous build`. Files sous only edits in part,
 In a project `sous init` set up, Sous owns all agent configuration. Each coding tool's plugin
 compiles one memories file that tool reads in every session: `.claude/rules/SOUS-MEMORIES.md` for
 Claude Code, which Claude Code loads beside any `CLAUDE.md` the project has, and, once a project
-turns Codex on (`sous tool enable codex`), `AGENTS.override.md`, which holds the project's `AGENTS.md` first. They and
+turns Codex on (`sous tool enable codex`), `AGENTS.override.md`, which holds the project's `AGENTS.md` first;
+once it turns Oh My Pi on (`sous tool enable ohmypi`), `.agents/rules/SOUS-MEMORIES.md`. They and
 `.claude/skills/` are gitignored build output, so `sous build` recreates them after a clone.
 Their source is `.sous/MEMORIES.tpl.md`, which holds no instructions itself; it includes:
 
