@@ -339,7 +339,7 @@ describe("events", () => {
         const { engine } = makeEngine([
             plugin("owner", (sous) => sous.intents.add({ intent: "build", handle: () => valued(1) })),
             plugin("sous-plugin-off", (sous) => sous.on("build.before", () => void heard.push("off"))),
-            contributorsPlugin("disabler", [{ id: "d", contribute: (config) => config.atPath("plugins.disabled").set(["sous-plugin-off"]) }]),
+            contributorsPlugin("disabler", [{ id: "d", contribute: (config) => config.atPath(["plugins", "sous-plugin-off", "enabled"]).set(false) }]),
         ]);
 
         await engine.buildConfig();

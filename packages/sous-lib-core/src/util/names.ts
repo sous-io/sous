@@ -28,7 +28,7 @@ const FORMER_BUILT_IN_PREFIX = "@sous-io/plugin-";
 /**
  * The name a built-in plugin had before sous 1.1.0, when the built-in plugins were
  * `@sous-io/plugin-<name>`; `undefined` for any other plugin. A project's config may still name a
- * plugin that way under `plugins.options`, `plugins.disabled` and the `replace` tables.
+ * plugin that way under `plugins.options`, `plugins."<name>".enabled` and the `replace` tables.
  *
  * ```ts
  * formerPluginName("@sous-io/sous-plugin-codex");   // "@sous-io/plugin-codex"
