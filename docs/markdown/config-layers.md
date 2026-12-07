@@ -189,7 +189,10 @@ config files, merged like any other: sous always reads the built config, never o
   declined recommendations;
 - `520-var-mappings.jsonc`: variable mappings;
 - `530-versions.jsonc`: the version settings of namespaces and recipes the project does not
-  subscribe to directly, under `versions` (`sous set`).
+  subscribe to directly, under `versions` (`sous set`);
+- `540-tools.jsonc`: which tools and plugins are on or off (`tools.<id>.enabled`,
+  `plugins."<name>".enabled`), the tools' launch settings and the launch configs (`sous tool`,
+  `sous plugin enable|disable`, `sous launch-config`).
 
 **Sous edits these files by key; you may edit them too.** A write rewrites only the bytes of the
 entry that changes, so your comments, your key order and your formatting survive it, and repeated

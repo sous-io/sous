@@ -35,24 +35,24 @@ export default {
   async run(t) {
     const project = t.initializedProject({ dir: "plug" });
 
-    await t.step("plugins show lists the built-in plugins", () => {
-      const r = expectExit(t.sous(["plugins", "show"]));
+    await t.step("plugin show lists the built-in plugins", () => {
+      const r = expectExit(t.sous(["plugin", "show"]));
       const text = r.stdout + r.stderr;
       for (const name of ["@sous-io/sous-plugin-recipes", "@sous-io/sous-plugin-compiler", "@sous-io/sous-plugin-cli"]) expectIncludes(text, name, "plugins show");
     });
 
-    await t.step("plugins show <name> shows one plugin at the running version", () => {
-      const r = expectExit(t.sous(["plugins", "show", "@sous-io/sous-plugin-git"]));
+    await t.step("plugin show <name> shows one plugin at the running version", () => {
+      const r = expectExit(t.sous(["plugin", "show", "@sous-io/sous-plugin-git"]));
       expectIncludes(r.stdout + r.stderr, "@sous-io/sous-plugin-git", "plugins show");
       expectIncludes(r.stdout + r.stderr, t.sousVersion.replace(/^v/, ""), "plugins show version");
     });
 
-    await t.step("plugins show --json is one object", () => {
-      parseJson(expectExit(t.sous(["--json", "plugins", "show"])).stdout);
+    await t.step("plugin show --json is one object", () => {
+      parseJson(expectExit(t.sous(["--json", "plugin", "show"])).stdout);
     });
 
-    await t.step("plugins install --dry-run shows the package manager command and installs nothing", () => {
-      const r = expectExit(t.sous(["plugins", "install", "sous-plugin-claude-code", "--dry-run"]));
+    await t.step("plugin install --dry-run shows the package manager command and installs nothing", () => {
+      const r = expectExit(t.sous(["plugin", "install", "sous-plugin-claude-code", "--dry-run"]));
       expectIncludes(r.stdout + r.stderr, "npm", "dry run");
       assert.equal(t.exists("node_modules/sous-plugin-claude-code"), false);
     });
@@ -72,7 +72,7 @@ export default {
 
     await t.step("plugins.load in a conf.d file loads the plugin", () => {
       t.write(".sous/conf.d/700-plugins.jsonc", JSON.stringify({ plugins: { load: [path.join(dir, "index.mjs")] } }), project);
-      const r = expectExit(t.sous(["plugins", "show", "e2e-hello-plugin"], { cwd: project }));
+      const r = expectExit(t.sous(["plugin", "show", "e2e-hello-plugin"], { cwd: project }));
       expectIncludes(r.stdout + r.stderr, "hello.greet", "plugins show");
     });
 
@@ -99,11 +99,13 @@ export default {
       expectIncludes(r.stdout, "hello", "completion");
     });
 
-    await t.step("plugins.disabled stops the plugin from loading", () => {
-      t.write(".sous/conf.d/701-disabled.jsonc", JSON.stringify({ plugins: { disabled: ["e2e-hello-plugin"] } }), project);
+    await t.step("plugin disable stops the plugin from loading, and plugin enable brings it back", () => {
+      expectExit(t.sous(["plugin", "disable", "e2e-hello-plugin", "--no-build"], { cwd: project }));
+      expectIncludes(t.read(".sous/conf.d/540-tools.jsonc", project), '"enabled": false', "540-tools.jsonc");
       const r = t.sous(["hello", "greet", "world"], { cwd: project });
       assert.notEqual(r.code, 0);
-      t.sh("rm .sous/conf.d/701-disabled.jsonc", { cwd: project });
+      expectExit(t.sous(["plugin", "enable", "e2e-hello-plugin", "--no-build"], { cwd: project }));
+      expectExit(t.sous(["hello", "greet", "world"], { cwd: project }));
     });
 
     await t.step("a plugin path that does not exist is an error that names it", () => {

@@ -1,16 +1,22 @@
 /**
- * The `harnesses.tools` contributor: adds a `harness` entity for each tool written under
- * `tools` that no plugin already provides, so such a tool launches with no plugin at all.
+ * The `harnesses.tools` contributor: adds a `harness` entity, and the launch config
+ * `launch.<id>: { tool: "<id>" }`, for each tool written under `tools` that no plugin knows, so
+ * such a tool launches with no plugin at all. A tool set to `enabled: false` gets neither.
  */
 
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
-import { TOOLS_KEY } from "./settings.js";
+import { LAUNCH_KEY, TOOLS_KEY } from "./settings.js";
 import { toolHarness } from "./tool.js";
+import { isToolOn } from "./types.js";
 
 /** The contributor's id. */
 export const TOOLS_CONTRIBUTOR = "harnesses.tools";
 
-/** Adds the missing entities. Reading each entity records it, so a harness added later re-runs this. */
+/**
+ * Adds the missing entities and launch configs. Reading each entity records it, so a harness added
+ * later re-runs this. A tool a plugin knows (it has a `tool` entity) is left to that plugin, which
+ * adds its harness only while the tool is on.
+ */
 export function contributeToolHarnesses(config: ConfigBuilder): void {
     const tools = config.atPath(TOOLS_KEY).get();
 
@@ -19,8 +25,15 @@ export function contributeToolHarnesses(config: ConfigBuilder): void {
     }
 
     for (const id of Object.keys(tools)) {
-        if (config.entity("harness", id) === undefined) {
-            config.addEntity("harness", toolHarness(id));
+        if (config.entity("tool", id) !== undefined || config.entity("harness", id) !== undefined || !isToolOn(config, id)) {
+            continue;
+        }
+
+        config.addEntity("harness", toolHarness(id));
+
+        // The project's own launch config for this name, when it has one, names the tool itself.
+        if (config.atPath([LAUNCH_KEY, id, "tool"]).get() === undefined) {
+            config.atPath([LAUNCH_KEY, id, "tool"]).set(id);
         }
     }
 }

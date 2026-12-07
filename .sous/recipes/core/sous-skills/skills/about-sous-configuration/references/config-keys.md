@@ -118,9 +118,15 @@ folder.
 
 ## Agents and Front Ends
 
-- `tools`: agent tools `sous launch <name>` can start, by name: `command`, `args` (passed before
-  the user's), `promptFile` (its text passed as the last argument) and `headless` (`command` and
-  `args` for a run with no terminal; the prompt goes to standard input).
+- `tools`: the coding agents sous builds for and starts, by id: `enabled` (whether it is on; unset,
+  the tool's plugin decides: Claude Code on, Codex off, a tool no plugin knows on), `command`,
+  `args` (passed before the user's), `promptFile` (its text passed as the last argument) and
+  `headless` (`command` and `args` for a run with no terminal; the prompt goes to standard input).
+  A tool that is off gets no files. Change it with `sous tool` (`enable`, `disable`, `add-arg`,
+  `remove-arg`, `set`), which writes `conf.d/540-tools.jsonc`.
+- `launch`: the names `sous launch <name>` takes: `tool` (a key under `tools`), `args` (after the
+  tool's), `command` and `promptFile` (replacing the tool's). Each tool that is on has one named
+  after it. Change them with `sous launch-config`.
 - `mcp`: which tools `sous mcp` serves. `mcp.include` keeps only the tools whose names match its
   globs; `mcp.exclude` (`[]`) leaves out the ones that match.
 - `cli`: `cli.pick."<command words>": "<plugin>"` chooses which plugin's command runs when two
@@ -131,9 +137,10 @@ folder.
 - `plugins`: which Sous plugins (packages that extend sous itself) load, beyond the built-ins.
   `discover` (`"dependencies"`, the default, loads the plugins in the project's `package.json`
   dependencies; `"scan"` also looks through the package managers), `load` (more to load),
-  `disabled` (never load, built-ins included) and `options` (each plugin's own options, keyed by
-  plugin name). Run `sous plugins show` to see which plugins loaded and what each added;
-  `sous plugins install` installs one through the project's package manager.
+  `"<name>".enabled` (`false` never loads it, built-ins included; `sous plugin enable|disable
+  <name>` writes it) and `options` (each plugin's own options, keyed by plugin name). Run
+  `sous plugin show` to see which plugins loaded and what each added; `sous plugin install`
+  installs one through the project's package manager.
 - `services`: `services.replace."<name>": "<plugin>"` picks the winner when two plugins replace the
   same service (a named piece of sous's work, such as `git.runner`). Without a pick, sous stops with
   an error that names both plugins and the line to write; with one, it warns on every run that the

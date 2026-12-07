@@ -26,7 +26,8 @@
     "@sous-io/sous-plugin-skills": "workspace:*",
     "@sous-io/sous-plugin-memories": "workspace:*",
     "@sous-io/sous-plugin-harnesses": "workspace:*",
-    "@sous-io/sous-plugin-host": "workspace:*"
+    "@sous-io/sous-plugin-host": "workspace:*",
+    "@sous-io/sous-plugin-migrations": "workspace:*"
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*"

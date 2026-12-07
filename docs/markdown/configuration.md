@@ -496,7 +496,9 @@ There is no separate bootstrap config and no `"sous"` key in `package.json`.
   built-ins, the plugins in the project's `package.json` dependencies (and the workspace root's) and
   those under `load`; `"scan"` also looks for installed plugins through the package managers.
 - `plugins.load` (`string[]`): plugins to load though `package.json` does not list them.
-- `plugins.disabled` (`string[]`): plugins never to load, built-ins included.
+- `plugins."<name>".enabled` (`boolean = true`): `false` keeps that plugin from loading, built-ins included.
+  `<name>` is the plugin's package name, or for a plugin listed under `load`, its specifier there.
+  `sous plugin disable <name>` and `sous plugin enable <name>` write it.
 - `plugins.options` (`Record<string, object>`): each plugin's own options, keyed by plugin name.
 
 ```jsonc
@@ -506,9 +508,9 @@ There is no separate bootstrap config and no `"sous"` key in `package.json`.
         "load": [
             "sous-plugin-bun"
         ],
-        "disabled": [
-            "sous-plugin-old-thing"
-        ],
+        "sous-plugin-old-thing": {
+            "enabled": false
+        },
         "options": {
             "@sous-io/sous-plugin-claude-code": {
                 "memoriesOutputPath": "${projectRoot}/CLAUDE.md"
@@ -520,10 +522,14 @@ There is no separate bootstrap config and no `"sous"` key in `package.json`.
 
 ?> Before version 1.1.0 the built-in plugins were named `@sous-io/plugin-<name>`, such as
 `@sous-io/plugin-claude-code`; they are now `@sous-io/sous-plugin-<name>`. A config that still uses the old
-name under `plugins.options`, `plugins.disabled`, `services.replace` or `intents.replace` keeps working, and
-the new name wins when both are written. The package plugins are written against moved too, from
+name under `plugins.options`, `plugins."<name>".enabled`, `services.replace` or `intents.replace` keeps
+working, and the new name wins when both are written. The package plugins are written against moved too, from
 `@sous-io/plugin-api` to `@sous-io/sous-plugin-api`; a plugin that still imports the old name keeps working
 with the copy it installed.
+
+?> In a project set up by an older sous, `sous upgrade` (or `sous migrate`) rewrites a `plugins.disabled` list
+as `plugins."<name>".enabled: false` in the same file; a `.js` or `.ts` config file is named instead, for you to
+change by hand.
 
 Two more keys settle what plugins do:
 
@@ -550,8 +556,42 @@ Two more keys settle what plugins do:
   Raise a limit only when a plugin is known to need it, for example
   `"limits": { "rebuildsChanging": 20 }` for a plugin that settles its config over many rebuilds.
 
-`sous plugins show` lists every plugin and what it adds. Recipes may ship plugins too; see
+`sous plugin show` lists every plugin and what it adds. Recipes may ship plugins too; see
 [Recipes that ship sous plugins](repositories-authoring.md#recipes-that-ship-sous-plugins).
+
+## Tools and launch configs
+
+The coding agents sous builds for and starts are tools, under `tools.<id>`; `sous launch <name>` starts one
+through a launch config, under `launch.<name>`.
+
+- `tools.<id>.enabled` (`boolean`): whether the tool is on. When it is not set, the tool's plugin decides:
+  Claude Code (`claude-code`) is on, Codex (`codex`) is off. A tool no plugin knows, written under `tools`
+  with a `command`, is on. While a tool is off, its plugin adds nothing: no memories file, no skills folder,
+  no launch config, and no extra config build for it.
+- `tools.<id>.command` (`string`), `args` (`string[]`), `promptFile` (`string`) and `headless`
+  (`{ command?, args? }`): how the tool starts. A tool's plugin writes its defaults, such as
+  `tools.claude-code.command: "claude"`, as config that your files override; `args` from several files are
+  joined, the plugin's first.
+- `launch.<name>` (`{ tool, args?, command?, promptFile? }`): a name `sous launch` takes. `tool` is a key under
+  `tools`; `args` come after the tool's; `command` and `promptFile` replace the tool's. Each tool that is on has
+  one named after it (`launch.claude-code: { tool: "claude-code" }`), which stays while the tool is on.
+
+```jsonc
+// .sous/sous.config.jsonc
+{
+    "tools": {
+        "codex": { "enabled": true, "args": ["--full-auto"] },
+        "aider": { "command": "aider" }
+    },
+    "launch": {
+        "review": { "tool": "claude-code", "args": ["--model", "opus"], "promptFile": ".sous/review.md" }
+    }
+}
+```
+
+`sous tool` and `sous launch-config` change these settings from the command line, writing
+`.sous/conf.d/540-tools.jsonc`; see the [command reference](commands.md#tool). `sous tool list` shows which
+tools are on and which file set each.
 
 ## Declined recommendations
 

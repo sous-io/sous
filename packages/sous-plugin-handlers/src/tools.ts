@@ -147,7 +147,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
                 if (services === undefined || !services.has(EDITOR_SERVICE)) {
                     throw new SousError(
                         "sous.editor.file needs the document editor (the \"editor\" service of @sous-io/sous-plugin-editor), and it is not loaded.",
-                        { details: ["Load @sous-io/sous-plugin-editor, or remove it from plugins.disabled."] },
+                        { details: ["Load @sous-io/sous-plugin-editor, or turn it back on with: sous plugin enable editor"] },
                     );
                 }
 

@@ -109,10 +109,10 @@ builds.
 
 ## Plugins
 
-- `sous plugins show [NAME]` lists every plugin loaded for the project and what each one
+- `sous plugin show [NAME]` lists every plugin loaded for the project and what each one
   registered, wrapped or replaced; name one to show only it. Use it to find which plugin provides a
   command, a config key or an agent's targets.
-- `sous plugins install PLUGIN...` installs npm plugins (each `name` or `name@range`, such as a
+- `sous plugin install PLUGIN...` installs npm plugins (each `name` or `name@range`, such as a
   plugin a recipe requires) through the project's package manager. It asks first; `-y, --yes`
   installs without asking, `--dry-run` shows the command without running it, and
   `--section dependencies` adds them there instead of `devDependencies`.

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { ConfigError, SousError, type Context } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-host/types";
 import { promptFilePath, toolSettings, type PartialToolSettings } from "./settings.js";
-import type { HarnessEntity, HarnessLaunchResult, HeadlessRequest, HeadlessRun } from "./types.js";
+import type { HarnessEntity, HarnessLaunchRequest, HarnessLaunchResult, HeadlessRequest, HeadlessRun } from "./types.js";
 
 /**
  * The most bytes one argument may hold on Linux (`MAX_ARG_STRLEN`). A longer prompt file fails to
@@ -15,7 +15,10 @@ import type { HarnessEntity, HarnessLaunchResult, HeadlessRequest, HeadlessRun }
  */
 export const MAX_ARGUMENT_BYTES = 128 * 1024;
 
-/** The arguments of an interactive run: configured, then the user's, then the prompt file's content. */
+/**
+ * The arguments of an interactive run: configured (the tool's, then the launch config's), then
+ * the user's, then the prompt file's content.
+ */
 export function launchArguments(
     settings: { args?: string[]; promptFile?: string },
     extra: readonly string[],
@@ -54,25 +57,29 @@ function headlessArguments(settings: PartialToolSettings): string[] {
     return [...(settings.headless?.args ?? (settings.headless?.command === undefined ? (settings.args ?? []) : []))];
 }
 
+/**
+ * Starts a tool's interactive session in the project root, sharing the terminal: what every
+ * harness's `launch` does with the command and arguments the `launch` intent worked out.
+ *
+ * ```ts
+ * startInteractive("codex", { command: "codex", args: ["--full-auto"] }, ctx);
+ * ```
+ */
+export function startInteractive(id: string, request: HarnessLaunchRequest, ctx: Pick<Context, "services" | "project" | "env">): Promise<HarnessLaunchResult> {
+    return ctx.services.get("host.processes").runInteractive(request.command, [...request.args], {
+        ...(ctx.project ? { cwd: ctx.project.root } : {}),
+        env: ctx.env,
+        label: id,
+    });
+}
+
 /** A `harness` entity that only runs a command from the config. */
 export function toolHarness(id: string): HarnessEntity {
     return {
         id,
         description: `The tool "${id}", as written under "tools" in the config.`,
 
-        async launch(args, ctx): Promise<HarnessLaunchResult> {
-            const settings = toolSettings(ctx, id);
-
-            if (settings.command === undefined) {
-                throw new ConfigError(`tools.${id} has no "command".`, { details: [`Set tools.${id}.command in your config.`] });
-            }
-
-            return ctx.services.get("host.processes").runInteractive(settings.command, launchArguments(settings, args, ctx), {
-                ...(ctx.project ? { cwd: ctx.project.root } : {}),
-                env: ctx.env,
-                label: id,
-            });
-        },
+        launch: (request, ctx) => startInteractive(id, request, ctx),
 
         async runHeadless(request: HeadlessRequest, ctx): Promise<HeadlessRun> {
             const settings = toolSettings(ctx, id);

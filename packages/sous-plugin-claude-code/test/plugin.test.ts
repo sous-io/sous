@@ -202,6 +202,26 @@ describe("entities", () => {
         expect(built.entities.get("memory-target", "claude-code")).toBeUndefined();
     });
 
+    /**
+     * Claude Code is on by default; tools.claude-code.enabled: false should leave out its harness,
+     * its targets, its pointer file and its launch config, and launching it should say it is off.
+     *
+     * { tools: { "claude-code": { enabled: false } } }
+     * sous launch claude-code   // -> Error: Claude Code is turned off for this project, so it cannot be launched.
+     */
+    it("should add nothing while tools.claude-code.enabled is false", async () => {
+        const { engine, config: built } = await engineFor(tmp(), { tools: { "claude-code": { enabled: false } } });
+
+        expect(built.entities.get("harness", "claude-code")).toBeUndefined();
+        expect(built.entities.get("skill-target", "claude-code")).toBeUndefined();
+        expect(built.entities.get("memory-target", "claude-code")).toBeUndefined();
+        expect(built.entities.get("pointer-file", "claude-code")).toBeUndefined();
+        expect(built.get("launch")).toEqual({});
+        await expect(engine.submit({ intent: "launch", input: { tool: ["claude-code"], noBuild: true } })).rejects.toThrow(
+            "Claude Code is turned off for this project, so it cannot be launched.",
+        );
+    });
+
     it("keeps the claude-code harness, not a generic tool, when tools.claude-code is written", async () => {
         const { config: built } = await engineFor(tmp(), { tools: { "claude-code": { args: ["--x"] } } });
 
@@ -220,7 +240,7 @@ describe("launch", () => {
         expect(calls(fake.log)[0]!.args).toEqual(["--model", "opus", "--resume"]);
     });
 
-    it("uses the command `claude` when tools.claude-code names none", async () => {
+    it("uses the command `claude` when the project names none", async () => {
         const root = tmp();
         const seen: string[] = [];
         const spy = definePlugin({

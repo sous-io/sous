@@ -89,9 +89,9 @@ export const updatePlugin: PluginDefinition = definePlugin({
             summary: "Install npm plugins through the project's package manager",
             input: pluginsInstallInput,
             cli: {
-                command: ["plugins", "install"],
+                command: ["plugin", "install"],
                 positional: ["plugins"],
-                examples: ["sous plugins install sous-plugin-claude-code", "sous plugins install sous-plugin-x@^1.0.0 --yes"],
+                examples: ["sous plugin install sous-plugin-claude-code", "sous plugin install sous-plugin-x@^1.0.0 --yes"],
                 flags: { yes: { short: "y", aliases: ["force"] } },
             },
             load: () => import("./plugins-install.js"),

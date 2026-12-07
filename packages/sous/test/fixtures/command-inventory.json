@@ -34,7 +34,10 @@
     "lock",
     "namespace",
     "recipe",
-    "subscription"
+    "subscription",
+    "launch-config",
+    "plugin",
+    "tool"
   ],
   "topicAliases": [
     "configs",
@@ -43,7 +46,10 @@
     "namespaces",
     "recipes",
     "subscriptions",
-    "var"
+    "var",
+    "launch-configs",
+    "plugins",
+    "tools"
   ],
   "commands": [
     {
@@ -282,6 +288,152 @@
     },
     {
       "command": [
+        "launch-config",
+        "add-arg"
+      ],
+      "aliases": [
+        [
+          "launch-configs",
+          "add-arg"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        },
+        {
+          "name": "args",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "launch-config",
+        "list"
+      ],
+      "aliases": [
+        [
+          "launch-configs",
+          "list"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [],
+      "flags": [],
+      "hidden": false
+    },
+    {
+      "command": [
+        "launch-config",
+        "remove"
+      ],
+      "aliases": [
+        [
+          "launch-configs",
+          "remove"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "launch-config",
+        "remove-arg"
+      ],
+      "aliases": [
+        [
+          "launch-configs",
+          "remove-arg"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        },
+        {
+          "name": "args",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "launch-config",
+        "set"
+      ],
+      "aliases": [
+        [
+          "launch-configs",
+          "set"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "tool",
+          "type": "string"
+        },
+        {
+          "name": "command",
+          "type": "string"
+        },
+        {
+          "name": "prompt-file",
+          "type": "string"
+        },
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
         "lock",
         "rebuild"
       ],
@@ -374,6 +526,68 @@
         },
         {
           "name": "installed",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "plugin",
+        "disable"
+      ],
+      "aliases": [
+        [
+          "plugins",
+          "disable"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        },
+        {
+          "name": "no-build",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "plugin",
+        "enable"
+      ],
+      "aliases": [
+        [
+          "plugins",
+          "enable"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        },
+        {
+          "name": "no-build",
           "type": "boolean"
         }
       ],
@@ -1248,6 +1462,183 @@
         {
           "name": "answers-file",
           "type": "string"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "tool",
+        "add-arg"
+      ],
+      "aliases": [
+        [
+          "tools",
+          "add-arg"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "tool",
+          "required": true,
+          "variadic": false
+        },
+        {
+          "name": "args",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "tool",
+        "disable"
+      ],
+      "aliases": [
+        [
+          "tools",
+          "disable"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "tool",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        },
+        {
+          "name": "no-build",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "tool",
+        "enable"
+      ],
+      "aliases": [
+        [
+          "tools",
+          "enable"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "tool",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        },
+        {
+          "name": "no-build",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "tool",
+        "list"
+      ],
+      "aliases": [
+        [
+          "tools",
+          "list"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [],
+      "flags": [],
+      "hidden": false
+    },
+    {
+      "command": [
+        "tool",
+        "remove-arg"
+      ],
+      "aliases": [
+        [
+          "tools",
+          "remove-arg"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "tool",
+          "required": true,
+          "variadic": false
+        },
+        {
+          "name": "args",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "tool",
+        "set"
+      ],
+      "aliases": [
+        [
+          "tools",
+          "set"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [
+        {
+          "name": "tool",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "name": "command",
+          "type": "string"
+        },
+        {
+          "name": "prompt-file",
+          "type": "string"
+        },
+        {
+          "name": "dry-run",
+          "type": "boolean"
         }
       ],
       "hidden": false

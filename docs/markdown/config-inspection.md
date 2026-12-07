@@ -104,7 +104,7 @@ value is pretty-printed JSON, never cut short.
 sous config get compilation.includeSourceComments --harness codex
 ```
 
-`sous plugins show` lists every plugin and what it adds or replaces, and `--timings` on any command
+`sous plugin show` lists every plugin and what it adds or replaces, and `--timings` on any command
 prints how long each step took, each config file included. Each harness's build shows as
 `config.harness:<id>`, its stages and passes as `config.stage:<id>/0` and `config.pass:<id>/0.1`, and
 the merge as `config.merge:config`.

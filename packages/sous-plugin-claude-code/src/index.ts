@@ -9,7 +9,7 @@
 import { definePlugin, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-host/types";
 import type {} from "@sous-io/sous-plugin-migrations/types";
-import { claudeHarness } from "./harness.js";
+import { HARNESS_ID, TOOL_NAME } from "./harness.js";
 import { CONTENT_KINDS, kindsContributor } from "./kinds.js";
 import { registerMigrations } from "./migrations/index.js";
 import { registerReloadLine } from "./reload.js";
@@ -38,7 +38,8 @@ export const claudeCodePlugin: PluginDefinition = definePlugin({
     register(sous) {
         const services = sous.services;
 
-        sous.entities.add("harness", claudeHarness);
+        // On by default; its harness and outputs come from the targets contributor while it is on.
+        sous.entities.add("tool", { id: HARNESS_ID, name: TOOL_NAME, enabledByDefault: true });
         sous.config.contribute(targetsContributor);
 
         for (const kind of CONTENT_KINDS) {
@@ -60,7 +61,7 @@ export default claudeCodePlugin;
 
 export type * from "./types.js";
 
-export { claudeHarness } from "./harness.js";
+export { claudeHarness, DEFAULT_COMMAND, HARNESS_ID, TOOL_NAME } from "./harness.js";
 export { AGENT_KIND, AGENTS_DIRECTORY, contentTargets, PLUGIN_KIND } from "./kinds.js";
 export { MIGRATIONS_VERSION } from "./migrations/index.js";
 export { memoriesMigration, migrateMemories } from "./migrations/memories.js";

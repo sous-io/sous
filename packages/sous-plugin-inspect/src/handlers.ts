@@ -448,7 +448,7 @@ export function pluginsShow(input: PluginsShowInput, ctx: Context): IntentOutput
 
     if (found.length === 0) {
         throw new NotFoundError("plugin", input.name, `No plugin named "${input.name}" is loaded.`, {
-            details: ["Run 'sous plugins show' to see every loaded plugin."],
+            details: ["Run 'sous plugin show' to see every loaded plugin."],
         });
     }
 

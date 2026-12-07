@@ -20,7 +20,7 @@ These commands download missing recipe files:
 - `vars ask`, `vars list`, `vars show` and `vars map`
 - `set` and `unset`
 - `config show`, `config get` and `config validate`
-- `plugins show`, `doctor`, `namespace list` and `namespace show`
+- `plugin show`, `doctor`, `namespace list` and `namespace show`
 - a command a plugin adds, when the plugin says it reads recipe files, or when sous cannot tell
   which command the line runs before the config is built (as with a command a recipe's plugin adds)
 
@@ -504,15 +504,19 @@ so the edit is backed up rather than silently kept as if sous had written it. Wi
 `compilation.overwriteUntracked: false`, a file sous did not write is left alone instead, so it needs no backup.
 Sous never deletes backups; remove old ones from `.sous/backups/` yourself.
 
-### `sous launch TOOL...`
+### `sous launch NAME...`
 
-Builds the project, then starts a coding agent: one an agent plugin provides (the built-in Claude Code plugin
-provides `claude-code`, and the built-in [Codex plugin](codex.md) provides `codex` once a project turns it on), or
-one configured under `tools` in the config. A failed build starts nothing. The settings for the built-in Claude
-Code one are under `tools.claude-code` (`command`, `args`, `promptFile`, `headless`). Before version 1.1.0 the
-tool was named `claude`; `sous launch claude` is not kept as an alias, and when no tool has that name the error
-suggests `sous launch claude-code`.
+Builds the project, then starts a coding agent by the name of a launch config. A failed build starts nothing.
+Every tool that is on has a launch config named after it, so `sous launch claude-code` starts Claude Code; a
+project adds more with [`sous launch-config`](#launch-config). Claude Code is on by default; Codex is off until
+the project turns it on ([Codex](codex.md)); a tool written under `tools` in the config with a `command` is on
+unless it says `enabled: false`. Before version 1.1.0 Claude Code's name was `claude`; `sous launch claude` is
+not kept as an alias, and when nothing has that name the error suggests `sous launch claude-code`.
 `--continuous` restarts the agent whenever it exits, and `--no-build` skips the build.
+
+The agent gets its arguments in this order: the tool's `tools.<id>.args` (a plugin's defaults first, then
+the project's), the launch config's `args`, the arguments on the command line, and last the content of the
+prompt file. A launch config's `command` and `promptFile` replace the tool's.
 
 Arguments `launch` does not recognize are passed to the agent. Put one that clashes with a sous flag after a
 bare `--`:
@@ -520,6 +524,13 @@ bare `--`:
 ```bash
 sous launch claude-code --resume
 sous launch claude-code -- -c
+```
+
+Launching a tool that is turned off is an error, with the command that turns it on:
+
+```text
+Error: Codex is turned off for this project, so it cannot be launched.
+  Turn it on with: sous tool enable codex
 ```
 
 ### `sous search TEXT`
@@ -686,13 +697,26 @@ changes directories. In an agent tool's MCP settings:
 }
 ```
 
-### `sous plugins show`
+### `sous plugin show`
 
 Lists every plugin loaded for the project and what each one adds or replaces. Use it to find out which plugin
 provides a command, a config key or an agent's targets.
 
 ```bash
-sous plugins show
+sous plugin show
+```
+
+### `sous plugin enable NAME`, `sous plugin disable NAME`
+
+Lets a plugin load in this project, or stops it from loading, by writing `plugins."<name>".enabled` to
+`.sous/conf.d/540-tools.jsonc`, then builds. `NAME` is the plugin's package name, or its short name when one
+loaded plugin has it (`codex` for `@sous-io/sous-plugin-codex`); the setting is stored under the full name.
+`--no-build` skips the build and `--dry-run` shows the change and writes nothing. A file applied after
+`540-tools.jsonc` that sets the same value still decides it, and the command warns naming that file.
+
+```bash
+sous plugin disable codex
+sous plugin enable sous-plugin-diagrams --no-build
 ```
 
 ### `sous help [COMMAND]`
@@ -702,6 +726,49 @@ config above it.
 
 ```bash
 sous help repo add
+```
+
+## tool
+
+Turns coding agents on or off for the project and changes how `sous launch` starts them. Each command writes
+`.sous/conf.d/540-tools.jsonc` key by key, so comments there survive, and `--dry-run` shows the change and writes
+nothing.
+
+- `sous tool list` lists every tool sous knows (those a plugin knows, and those written under `tools`), whether
+  it is on, and which file set that ("its default" when nothing did).
+- `sous tool enable TOOL` and `sous tool disable TOOL` write `tools.<id>.enabled`, then build, so the tool's
+  files appear or go; `--no-build` skips the build.
+- `sous tool add-arg TOOL -- ARGS...` adds arguments the tool always starts with (`tools.<id>.args`), and
+  `sous tool remove-arg TOOL -- ARGS...` removes them again: the first place they appear together, in order,
+  among the arguments the command wrote.
+- `sous tool set TOOL` sets `--command` and `--prompt-file`. A tool no plugin knows may be set up this way:
+  `sous tool set aider --command aider` makes `sous launch aider` work.
+
+```bash
+sous tool enable codex
+sous tool add-arg claude-code -- --model opus
+sous tool disable claude-code --no-build
+```
+
+## launch-config
+
+Manages the launch configs under `launch` in the config: names `sous launch` takes, each starting a tool with
+arguments, a command or a prompt file of its own. They write the project's config only, in
+`.sous/conf.d/540-tools.jsonc`, and `--dry-run` shows the change and writes nothing.
+
+- `sous launch-config list` lists every launch config, its tool (marked when the tool is off), its arguments and
+  which file or plugin set it.
+- `sous launch-config set NAME` creates one or changes it: `--tool` (needed for a new one), `--command` and
+  `--prompt-file`.
+- `sous launch-config add-arg NAME -- ARGS...` and `sous launch-config remove-arg NAME -- ARGS...` change its
+  arguments.
+- `sous launch-config remove NAME` removes one the project wrote. A tool's own launch config, which its plugin
+  adds while the tool is on, stays until the tool is turned off.
+
+```bash
+sous launch-config set review --tool claude-code --prompt-file .sous/review.md
+sous launch-config add-arg review -- --model opus
+sous launch review
 ```
 
 ## config

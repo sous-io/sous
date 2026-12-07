@@ -17,34 +17,33 @@ If you use Codex with Sous, please report what you see.
 ## Turning it on
 
 The plugin is built in but does nothing until your project turns it on, so a project that never uses
-Codex gets no Codex files. Write either of these in your config:
+Codex gets no Codex files:
 
-```jsonc
-// .sous/sous.config.jsonc
-{
-    "plugins": {
-        "options": {
-            // Even an empty object turns Codex on.
-            "@sous-io/sous-plugin-codex": {}
-        }
-    }
-}
+```bash
+sous tool enable codex
 ```
+
+That writes `tools.codex.enabled: true` to `.sous/conf.d/540-tools.jsonc` and builds. You can write the same
+setting in any config file yourself:
 
 ```jsonc
 // .sous/sous.config.jsonc
 {
     "tools": {
-        // Settings for `sous launch codex`; writing this key also turns Codex on.
         "codex": {
+            "enabled": true,
+            // Arguments `sous launch codex` always passes.
             "args": ["--full-auto"]
         }
     }
 }
 ```
 
-To turn it off again, remove the key you wrote. To make sure it never loads, list it under
-`plugins.disabled`.
+`sous tool disable codex` turns it off again; the next build removes the files it wrote.
+
+?> Writing the plugin's options or other `tools.codex` settings does not turn Codex on. In a project set up by
+an older sous that wrote either, `sous upgrade` (or `sous migrate`) sets `tools.codex.enabled: true`, so Codex
+stays on there.
 
 ## What Sous writes for Codex
 
@@ -114,7 +113,9 @@ Under `plugins.options."@sous-io/sous-plugin-codex"`:
 ## Starting Codex
 
 `sous launch codex` builds the project, then starts the `codex` command in the project root. Settings
-under `tools.codex` change the command and add arguments before yours:
+under `tools.codex` change the command and add arguments before yours (`sous tool set codex --command ...`,
+`sous tool add-arg codex -- ...`), and a [launch config](commands.md#launch-config) can start Codex with other
+arguments under a name of its own:
 
 ```bash
 sous launch codex
