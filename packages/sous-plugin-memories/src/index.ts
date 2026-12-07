@@ -63,6 +63,8 @@ export {
     configPath,
     DEFAULT_SOURCE_LINES,
     defaultFormat,
+    frontmatterTransform,
+    frontmatterTransformId,
     MEMORIES_SOURCE,
     memoriesContent,
     PROJECT_MEMORIES_DIR,

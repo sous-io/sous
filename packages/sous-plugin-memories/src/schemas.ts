@@ -53,6 +53,10 @@ export const memoryTargetSchema: SousSchema<MemoryTargetEntity, MemoryTargetEnti
                 type: "boolean",
                 description: "Back up, warn about and overwrite a file sous did not write at outputPath.",
             },
+            frontmatter: {
+                type: "object",
+                description: "Keys set in the YAML frontmatter at the top of the written file, over any the compiled file already has.",
+            },
         },
     }),
     (target) =>
