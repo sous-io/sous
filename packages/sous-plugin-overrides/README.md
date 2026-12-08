@@ -12,6 +12,10 @@ through their main checkout) or its `name` (`type: "name"`). It adds `sous overr
   starts.
 - A key an override file must not set is an `override-reserved-key` entity, added by the plugin
   that owns it; sous ignores the value and warns.
+- Commands that write config take the override flags (`--for-everyone`, `--for-me`,
+  `--for-me-everywhere`, `--for-this-checkout`); this package owns their definitions, and resolves a
+  scope to a folder under `$SOUS_HOME/overrides` and the entry, marked `"managedBy": "sous"`, that
+  lists it. It adds a `sous doctor` check for entries no project matches any more.
 
 ## Using it from another plugin
 
@@ -23,6 +27,17 @@ const root = overrides.root();                         // $SOUS_HOME/overrides
 const applying = overrides.matchingEntries("config");  // the entries that apply here
 ```
 
+A command that writes config:
+
+```ts
+import { chosenOverrideScope, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
+
+// input: inputSchema({ ...myFlags, ...overrideScopeFlags("everyone") })
+const { managed, target } = writeTargetFor(ctx, chosenOverrideScope(input, "everyone", "my.intent"));
+await managed.set("540-tools.jsonc", "tools.codex.enabled", true);   // the project's file, or the override's
+await target?.ensureEntry("env");                                     // before writing target.envFile
+```
+
 ## Where things are
 
 - `src/types.ts`: the contract (the service, the entries, the reserved-key entity, the id helpers).
@@ -31,6 +46,8 @@ const applying = overrides.matchingEntries("config");  // the entries that apply
 - `src/env.ts`, `src/project-name.ts`: the env overrides, read before the config exists.
 - `src/index.ts`: the contributors that add the entries to the config and apply the files.
 - `src/service.ts`, `src/list.ts`: the `overrides` service and `sous override list`.
+- `src/write-target.ts`: where each scope writes, and editing `global.config.jsonc`.
+- `src/doctor-check.ts`: the `sous doctor` check for entries left behind.
 
 ## Testing
 
