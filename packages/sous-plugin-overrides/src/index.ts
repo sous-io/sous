@@ -23,6 +23,7 @@ import { readEnvOverrides } from "./env.js";
 import { globalConfigPath, readGlobalOverrides } from "./global-file.js";
 import { entryApplies, matchEntries } from "./match.js";
 import { keyName, OWN_RESERVED_KEYS, PLUGIN_NAME, reservedWarning, shownPath, withoutReserved } from "./reserved.js";
+import { staleEntriesCheck } from "./doctor-check.js";
 import { createOverridesService, configSubject } from "./service.js";
 import { type ListedOverride, overrideContributorId, type OverridesConfig, type ReservedOverrideKeyEntity } from "./types.js";
 import "./types.js";
@@ -71,14 +72,18 @@ export const overridesPlugin: PluginDefinition = definePlugin({
         "@sous-io/sous-plugin-git": `^${packageJson.version}`,
         "@sous-io/sous-plugin-config-files": `^${packageJson.version}`,
         "@sous-io/sous-plugin-confd": `^${packageJson.version}`,
+        "@sous-io/sous-plugin-doctor": `^${packageJson.version}`,
     },
 
     register(sous) {
         const warned = new Set<string>();
-        const warnOnce = (config: ConfigBuilder, message: string): void => {
+        // Reported through the engine's reporter, not the contributor's, which would put the
+        // contributor's id (a file path, for an override file) in front of a message that names
+        // the file already.
+        const warnOnce = (_config: ConfigBuilder, message: string): void => {
             if (!warned.has(message)) {
                 warned.add(message);
-                config.warn(message);
+                sous.reporter.warning(message);
             }
         };
 
@@ -110,6 +115,8 @@ export const overridesPlugin: PluginDefinition = definePlugin({
                 additionalProperties: false,
             }),
         });
+
+        sous.entities.add("doctor-check", staleEntriesCheck);
 
         sous.config.contribute(entriesContributor(warnOnce));
         sous.config.contribute(filesContributor(sous, warnOnce));
@@ -320,5 +327,6 @@ export default overridesPlugin;
 export { readEnvOverrides, type EnvOverrides, type EnvOverridesOptions } from "./env.js";
 export { globalConfigPath, overridesRoot, readGlobalOverrides } from "./global-file.js";
 export { listOverrideFiles, matchEntries, matchTarget } from "./match.js";
+export { ensureGlobalEntry, nameAsFolder, pathAsFolders, placementFor, recordedProjects, removeGlobalEntries, staleManagedEntries } from "./write-target.js";
 
 export * from "./types.js";

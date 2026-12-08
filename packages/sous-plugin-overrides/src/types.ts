@@ -11,12 +11,18 @@
  * - Keys an override file must not set are `override-reserved-key` entities, added by the plugin
  *   that owns each key.
  *
+ * - Commands that write config or env values take the override flags ({@link overrideScopeFlags}):
+ *   `--for-everyone` (the project's committed config), `--for-me`, `--for-me-everywhere` and
+ *   `--for-this-checkout`. {@link chosenOverrideScope} reads them, and {@link writeTargetFor}
+ *   says where a write for the scope goes.
+ *
  * Other plugins import this file type-only, except for the small helpers below
- * ({@link isOverrideContributor}, {@link overrideContributorId}, the names), which hold no state.
+ * ({@link isOverrideContributor}, {@link overrideContributorId}, the names, the override flags),
+ * which hold no state.
  */
 
-import type { EntityBase, Environment } from "@sous-io/sous-plugin-api";
-import type { LayerFile } from "@sous-io/sous-plugin-confd/types";
+import { type Context, type EntityBase, type Environment, InputError, type JsonSchema } from "@sous-io/sous-plugin-api";
+import type { ConfdManaged, LayerFile } from "@sous-io/sous-plugin-confd/types";
 import type { GitCheckout } from "@sous-io/sous-plugin-git/types";
 
 /** The machine-wide file that lists the overrides, inside `$SOUS_HOME`. */
@@ -68,6 +74,161 @@ export function overrideContributorId(file: string): string {
  */
 export function overrideFileOf(contributorId: string): string | undefined {
     return isOverrideContributor(contributorId) ? contributorId.slice(OVERRIDE_CONTRIBUTOR_PREFIX.length) : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Where a command writes: the override flags
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Where a command writes a value:
+ * - `everyone`: the project's committed config (`--for-everyone`);
+ * - `me`: an override for this project, in every checkout and worktree (`--for-me`);
+ * - `me-everywhere`: an override for every project on this machine (`--for-me-everywhere`);
+ * - `this-checkout`: an override for this checkout only (`--for-this-checkout`).
+ */
+export type OverrideScope = "everyone" | "me" | "me-everywhere" | "this-checkout";
+
+/** A scope that writes outside the project, into an override folder. */
+export type OverrideWriteScope = Exclude<OverrideScope, "everyone">;
+
+/** The override flags, as an intent's input holds them. */
+export interface OverrideScopeInput {
+    forEveryone?: boolean;
+    forMe?: boolean;
+    forMeEverywhere?: boolean;
+    forThisCheckout?: boolean;
+}
+
+/** Each scope's flag: its input property and its spelling on the command line. */
+export const OVERRIDE_SCOPE_FLAGS: Readonly<Record<OverrideScope, { readonly property: keyof OverrideScopeInput; readonly flag: string }>> = {
+    everyone: { property: "forEveryone", flag: "--for-everyone" },
+    me: { property: "forMe", flag: "--for-me" },
+    "me-everywhere": { property: "forMeEverywhere", flag: "--for-me-everywhere" },
+    "this-checkout": { property: "forThisCheckout", flag: "--for-this-checkout" },
+};
+
+/** What each flag's help says, before any note about the default. */
+const SCOPE_HELP: Readonly<Record<OverrideScope, string>> = {
+    everyone: "Write to the project's committed config, shared with everyone",
+    me: "Write to an override on this machine for this project, in every checkout and worktree",
+    "me-everywhere": "Write to an override on this machine for every project",
+    "this-checkout": "Write to an override on this machine for this checkout only",
+};
+
+/**
+ * The four override flags as input properties, each help line saying where it writes; `notes`
+ * adds a note in parentheses to a flag's help, such as which one is the default.
+ *
+ * ```ts
+ * overrideScopeFlagsWithNotes({ everyone: "the default for shared variables", me: "the default for local variables and secrets" });
+ * // { forEveryone: { type: "boolean", description: "Write ... (the default for shared variables)" }, forMe: ..., ... }
+ * ```
+ */
+export function overrideScopeFlagsWithNotes(notes: Partial<Record<OverrideScope, string>>, help: Partial<Record<OverrideScope, string>> = {}): Record<keyof OverrideScopeInput, JsonSchema> {
+    const property = (scope: OverrideScope): JsonSchema => {
+        const note = notes[scope];
+
+        return { type: "boolean", description: `${help[scope] ?? SCOPE_HELP[scope]}${note === undefined ? "" : ` (${note})`}` };
+    };
+
+    return { forEveryone: property("everyone"), forMe: property("me"), forMeEverywhere: property("me-everywhere"), forThisCheckout: property("this-checkout") };
+}
+
+/**
+ * The four override flags as input properties, the default's help line saying so. Share these
+ * rather than declaring the flags again.
+ *
+ * ```ts
+ * input: inputSchema({ tool, dryRun, ...overrideScopeFlags("me") }, ["tool"]);
+ * // sous tool enable codex --for-everyone
+ * ```
+ */
+export function overrideScopeFlags(defaultScope: OverrideScope): Record<keyof OverrideScopeInput, JsonSchema> {
+    return overrideScopeFlagsWithNotes({ [defaultScope]: "the default" });
+}
+
+/**
+ * The scope the override flags chose, or `fallback` when none was given. The flags are mutually
+ * exclusive: two or more is an `InputError` naming them.
+ *
+ * ```ts
+ * chosenOverrideScope({ forMe: true }, "everyone", "config.set");                      // "me"
+ * chosenOverrideScope({}, "everyone", "config.set");                                   // "everyone"
+ * chosenOverrideScope({ forMe: true, forEveryone: true }, "everyone", "config.set");   // throws
+ * ```
+ */
+export function chosenOverrideScope<S extends OverrideScope | undefined>(input: OverrideScopeInput, fallback: S, intent: string): OverrideScope | S {
+    const given = (Object.keys(OVERRIDE_SCOPE_FLAGS) as OverrideScope[]).filter((scope) => input[OVERRIDE_SCOPE_FLAGS[scope].property] === true);
+
+    if (given.length > 1) {
+        const flags = given.map((scope) => OVERRIDE_SCOPE_FLAGS[scope].flag);
+
+        throw new InputError(intent, [
+            {
+                path: OVERRIDE_SCOPE_FLAGS[given[0]!].property,
+                message: `${flags.slice(0, -1).join(", ")} and ${flags.at(-1)} cannot be used together: each names a different place to write.`,
+            },
+        ]);
+    }
+
+    return given[0] ?? fallback;
+}
+
+/**
+ * Where a write for one override scope goes: the folder under `$SOUS_HOME/overrides`, its
+ * `conf.d` and `.env`, and the entry in `global.config.jsonc` that applies them.
+ */
+export interface OverrideWriteTarget {
+    readonly scope: OverrideWriteScope;
+    /** `$SOUS_HOME/overrides/projects/Sous`, for example. */
+    readonly folder: string;
+    /** `<folder>/conf.d`, which holds managed files with the same names as the project's. */
+    readonly confDir: string;
+    /** `<folder>/.env`. */
+    readonly envFile: string;
+    /** The target the entries for this folder apply to. */
+    readonly applyTo: OverrideTarget;
+    /**
+     * A sentence the command shows the user when the scope means something they may not expect:
+     * "This project has no name, so the override applies to /home/ada/Projects/sous and its worktrees."
+     */
+    readonly notice?: string;
+    /**
+     * The managed files in `confDir`. A write that changes one (not a dry run) first adds the
+     * `configOverrides` entry for the folder to `global.config.jsonc`, when it is not there.
+     */
+    readonly managed: ConfdManaged;
+    /**
+     * Adds the folder's entry to `global.config.jsonc` (marked `"managedBy": "sous"`) when it is
+     * not there: `config` loads `<folder>/conf.d/*`, `env` loads `<folder>/.env`. Returns whether
+     * the file changed; a dry run writes nothing.
+     */
+    ensureEntry(kind: OverrideKind, options?: { readonly dryRun?: boolean }): Promise<boolean>;
+}
+
+/**
+ * Where a config write for a scope goes: the project's managed files for `everyone`, else the
+ * override folder's (reporting the target's notice, if any, through `ctx.reporter`).
+ *
+ * ```ts
+ * const { managed } = writeTargetFor(ctx, "me");
+ * await managed.set("540-tools.jsonc", "tools.codex.enabled", true);
+ * // writes ~/.sous/overrides/projects/Sous/conf.d/540-tools.jsonc, and lists that folder in global.config.jsonc
+ * ```
+ */
+export function writeTargetFor(ctx: Pick<Context, "services" | "reporter">, scope: OverrideScope): { readonly managed: ConfdManaged; readonly target?: OverrideWriteTarget } {
+    if (scope === "everyone") {
+        return { managed: ctx.services.get("confd.managed") };
+    }
+
+    const target = ctx.services.get("overrides").writeTarget(scope);
+
+    if (target.notice !== undefined) {
+        ctx.reporter.note(target.notice);
+    }
+
+    return { managed: target.managed, target };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -185,6 +346,18 @@ export interface Overrides {
      * already holds those the shell and `.sous/.env.local` did not set.
      */
     envValues(): { readonly values: Readonly<Record<string, string>>; readonly files: readonly string[] };
+    /**
+     * Where a write for an override scope goes in this project (see {@link OverrideWriteTarget}).
+     * Writes nothing itself. Throws outside a project.
+     */
+    writeTarget(scope: OverrideWriteScope): OverrideWriteTarget;
+    /**
+     * The entries sous wrote (`"managedBy": "sous"`) that match none of the projects sous has
+     * written overrides for, nor this one: left behind by a renamed or removed project.
+     */
+    staleEntries(): ListedOverride[];
+    /** Removes entries sous wrote from `global.config.jsonc`, keeping everything else. Returns how many went. */
+    removeEntries(entries: readonly Pick<ListedOverride, "kind" | "index">[]): Promise<number>;
 }
 
 // ---------------------------------------------------------------------------------------------

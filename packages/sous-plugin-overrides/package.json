@@ -26,6 +26,7 @@
     "@sous-io/sous-plugin-api": "workspace:*",
     "@sous-io/sous-plugin-confd": "workspace:*",
     "@sous-io/sous-plugin-config-files": "workspace:*",
+    "@sous-io/sous-plugin-doctor": "workspace:*",
     "@sous-io/sous-plugin-git": "workspace:*",
     "@sous-io/sous-plugin-host": "workspace:*"
   },

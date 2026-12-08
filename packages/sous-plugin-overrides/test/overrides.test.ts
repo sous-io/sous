@@ -141,7 +141,8 @@ describe("config overrides", () => {
 
     /**
      * An override file cannot set a reserved key (`name`, or turning the overrides plugin off):
-     * the value is ignored and a warning names the file, the key and why.
+     * the value is ignored and a warning names the file, the key and why. The warning starts with
+     * its sentence, not with the id of the contributor that applied the file.
      */
     it("should ignore reserved keys with a warning", async () => {
         const project = machine.project("work/app", { "sous.config.json": JSON.stringify({ name: "Mine" }) });
@@ -162,6 +163,7 @@ describe("config overrides", () => {
             "The override file ~/.sous/overrides/everywhere/conf.d/540-x.jsonc sets name, which an override cannot set, because overrides are matched against the name the project's own files give it. The value was ignored.",
         );
         expect(warnings).toContain("sets plugins.@sous-io/sous-plugin-overrides.enabled");
+        expect(reporter.at("warning").every((warning) => warning.startsWith("The override file "))).toBe(true);
     });
 
     /** A reserved key set by a code file is put back, with the same warning. */

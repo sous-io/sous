@@ -973,6 +973,9 @@ importers:
       '@sous-io/sous-plugin-config-files':
         specifier: workspace:*
         version: link:../sous-plugin-config-files
+      '@sous-io/sous-plugin-doctor':
+        specifier: workspace:*
+        version: link:../sous-plugin-doctor
       '@sous-io/sous-plugin-git':
         specifier: workspace:*
         version: link:../sous-plugin-git

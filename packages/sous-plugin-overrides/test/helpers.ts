@@ -10,6 +10,7 @@ import path from "node:path";
 import { createEngine, DEFAULT_BUDGETS, type Engine } from "@sous-io/sous-lib-core";
 import { BufferedReporter, definePlugin, type Environment, jsonSchema, type PluginDefinition, type ProjectInfo } from "@sous-io/sous-plugin-api";
 import { confdPlugin } from "@sous-io/sous-plugin-confd";
+import { doctorPlugin } from "@sous-io/sous-plugin-doctor";
 import { configFilesPlugin } from "@sous-io/sous-plugin-config-files";
 import { expressionsPlugin } from "@sous-io/sous-plugin-expressions";
 import { gitPlugin } from "@sous-io/sous-plugin-git";
@@ -116,7 +117,7 @@ export function makeEngine(project: ProjectInfo | undefined, env: Environment): 
         reporter,
         // Busy test machines run slow; a budget warning would land among the warnings asserted on.
         budgets: Object.fromEntries(Object.keys(DEFAULT_BUDGETS).map((category) => [category, false])),
-        builtIns: [hostPlugin, gitPlugin, variablesPlugin, liquidPlugin, expressionsPlugin, configFilesPlugin, confdPlugin, overridesPlugin, keysPlugin("tools", "colors", "order")],
+        builtIns: [hostPlugin, gitPlugin, doctorPlugin, variablesPlugin, liquidPlugin, expressionsPlugin, configFilesPlugin, confdPlugin, overridesPlugin, keysPlugin("tools", "colors", "order")],
     });
 
     return { engine, reporter };

@@ -122,6 +122,7 @@ export const DOCTOR_CHECK_ORDER = {
     variables: 300,
     migrations: 400,
     gitHooks: 500,
+    overrides: 550,
     checkHandlers: 600,
     assertions: 700,
     outputs: 800,
