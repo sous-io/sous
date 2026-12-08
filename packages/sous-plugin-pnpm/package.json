@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous-plugin-pnpm",
-  "version": "1.6.5",
+  "version": "1.7.0",
   "description": "A package-manager entity for pnpm.",
   "type": "module",
   "license": "Apache-2.0",

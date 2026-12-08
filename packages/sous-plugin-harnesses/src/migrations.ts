@@ -21,7 +21,7 @@ import { pluginNamed } from "./commands/plugin-commands.js";
 import { editableConfigFormat, projectConfigFiles } from "./config-files.js";
 
 /** The version of sous this migration belongs to: the release that replaced `plugins.disabled`. */
-export const MIGRATIONS_VERSION = "1.6.6";
+export const MIGRATIONS_VERSION = "1.7.0";
 
 /** What the `plugins.disabled` migration did in one file. */
 export interface DisabledFileResult {

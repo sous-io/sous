@@ -151,10 +151,10 @@ describe("when Codex is on", () => {
 });
 
 describe("the codex/enabled migration", () => {
-    it("should be added for sous 1.6.6", async () => {
+    it("should be added for sous 1.7.0", async () => {
         await engineFor(tmp());
 
-        expect(migrations.map((migration) => [migration.id, migration.version])).toContainEqual(["codex/enabled", "1.6.6"]);
+        expect(migrations.map((migration) => [migration.id, migration.version])).toContainEqual(["codex/enabled", "1.7.0"]);
     });
 
     /**

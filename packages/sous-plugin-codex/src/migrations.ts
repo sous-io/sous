@@ -11,7 +11,7 @@ import type { MigrationDefinition, MigrationOutcome } from "@sous-io/sous-plugin
 import { HARNESS_ID } from "./harness.js";
 
 /** The version of sous this migration belongs to. */
-export const MIGRATIONS_VERSION = "1.6.6";
+export const MIGRATIONS_VERSION = "1.7.0";
 
 /** This plugin's name, and its name before sous 1.1.0, as `plugins.options` may key its options. */
 const PLUGIN_NAMES = ["@sous-io/sous-plugin-codex", "@sous-io/plugin-codex"];

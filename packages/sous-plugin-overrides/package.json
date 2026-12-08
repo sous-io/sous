@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous-plugin-overrides",
-  "version": "1.6.5",
+  "version": "1.7.0",
   "description": "Overrides: config and env files outside a project, listed in $SOUS_HOME/global.config.jsonc, applied on top of the project's committed config.",
   "type": "module",
   "license": "Apache-2.0",
