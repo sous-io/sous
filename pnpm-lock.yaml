@@ -950,6 +950,31 @@ importers:
         specifier: workspace:*
         version: link:../sous-lib-core
 
+  packages/sous-plugin-overrides:
+    dependencies:
+      '@sous-io/sous-lib-documents':
+        specifier: workspace:*
+        version: link:../sous-lib-documents
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-confd':
+        specifier: workspace:*
+        version: link:../sous-plugin-confd
+      '@sous-io/sous-plugin-config-files':
+        specifier: workspace:*
+        version: link:../sous-plugin-config-files
+      '@sous-io/sous-plugin-git':
+        specifier: workspace:*
+        version: link:../sous-plugin-git
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
+    devDependencies:
+      '@sous-io/sous-lib-core':
+        specifier: workspace:*
+        version: link:../sous-lib-core
+
   packages/sous-plugin-pnpm:
     dependencies:
       '@sous-io/sous-plugin-api':
