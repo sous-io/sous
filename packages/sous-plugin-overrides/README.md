@@ -11,7 +11,9 @@ through their main checkout) or its `name` (`type: "name"`). It adds `sous overr
   before any plugin loads (`readEnvOverrides`), because the engine's environment is fixed when it
   starts.
 - A key an override file must not set is an `override-reserved-key` entity, added by the plugin
-  that owns it; sous ignores the value and warns.
+  that owns it; sous ignores the value and warns. The keys of the plugins this one depends on (host,
+  config-files) are exported by them and added here (`BUILT_IN_RESERVED_KEYS`), so those plugins
+  never name an entity kind that exists only while this plugin is loaded.
 - Commands that write config take the override flags (`--for-everyone`, `--for-me`,
   `--for-me-everywhere`, `--for-this-checkout`), defined in `@sous-io/sous-lib-override-flags`;
   this package resolves a scope to a folder under `$SOUS_HOME/overrides` and the entry, marked

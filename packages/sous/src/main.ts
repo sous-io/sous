@@ -3,9 +3,8 @@ import { fileURLToPath } from "node:url";
 import { type Budget, createEngine, DEFAULT_BUDGETS, type Engine } from "@sous-io/sous-lib-core";
 import type { Environment, ProjectInfo, RunPlan, TimingCategory } from "@sous-io/sous-plugin-api";
 import { indicatesEnabled, isSousError } from "@sous-io/sous-plugin-api";
-import { CONFIG_FILES_RESERVED_OVERRIDE_KEYS, projectEnvironment } from "@sous-io/sous-plugin-config-files";
-import { HOST_RESERVED_OVERRIDE_KEYS } from "@sous-io/sous-plugin-host";
-import { readEnvOverrides } from "@sous-io/sous-plugin-overrides";
+import { projectEnvironment } from "@sous-io/sous-plugin-config-files";
+import { BUILT_IN_RESERVED_KEYS, readEnvOverrides } from "@sous-io/sous-plugin-overrides";
 import { BUILT_IN_PLUGINS } from "./built-ins.js";
 import { findProject, locateProject, readOverrides } from "./project.js";
 import { loadsOnlyBuiltIns, recordStartupFact, startupKey } from "./startup-fact.js";
@@ -65,7 +64,7 @@ export async function main(argv: readonly string[], options: MainOptions): Promi
 
     // The env override files apply before the engine starts, since its environment is fixed then;
     // the overrides plugin reports their warnings during the config build.
-    const envOverrides = readEnvOverrides({ project, env: options.env, reserved: [...HOST_RESERVED_OVERRIDE_KEYS, ...CONFIG_FILES_RESERVED_OVERRIDE_KEYS] });
+    const envOverrides = readEnvOverrides({ project, env: options.env, reserved: BUILT_IN_RESERVED_KEYS });
     const engine = createEngine({
         project,
         env: projectEnvironment(project, options.env, envOverrides.values),

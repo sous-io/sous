@@ -9,7 +9,7 @@
  * - The entries the file lists are added to the config under `overrides` (law L8), and the
  *   `overrides` service matches them against a project.
  * - Keys an override file must not set are `override-reserved-key` entities, added by the plugin
- *   that owns each key.
+ *   that owns each key (this plugin adds those of the plugins it depends on, which they export).
  *
  * - Commands that write config or env values take the override flags, from
  *   `@sous-io/sous-lib-override-flags`; the `overrides` service says where a write for a scope goes

@@ -5,7 +5,8 @@
 
 import path from "node:path";
 import type { Environment, JsonObject } from "@sous-io/sous-plugin-api";
-import { homeDirectory } from "@sous-io/sous-plugin-host";
+import { CONFIG_FILES_RESERVED_OVERRIDE_KEYS } from "@sous-io/sous-plugin-config-files";
+import { HOST_RESERVED_OVERRIDE_KEYS, homeDirectory } from "@sous-io/sous-plugin-host";
 import type { ReservedOverrideKeyEntity } from "./types.js";
 
 /** The plugin's own name, which an override cannot turn off. */
@@ -26,6 +27,13 @@ export const OWN_RESERVED_KEYS: readonly ReservedOverrideKeyEntity[] = [
         reason: "it holds the overrides listed in global.config.jsonc, which decide which override files apply",
     },
 ];
+
+/**
+ * The keys the plugins below this one own and an override cannot set, which each of them exports.
+ * This plugin adds them as entities, since those plugins load without it; the bin hands them to
+ * the env override loader, which runs before any plugin is loaded.
+ */
+export const BUILT_IN_RESERVED_KEYS: readonly ReservedOverrideKeyEntity[] = [...HOST_RESERVED_OVERRIDE_KEYS, ...CONFIG_FILES_RESERVED_OVERRIDE_KEYS];
 
 /**
  * The warning for one reserved key an override file set.

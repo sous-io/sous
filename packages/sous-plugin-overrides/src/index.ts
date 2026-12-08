@@ -22,7 +22,7 @@ import { homeDirectory } from "@sous-io/sous-plugin-host";
 import { readEnvOverrides } from "./env.js";
 import { globalConfigPath, readGlobalOverrides } from "./global-file.js";
 import { entryApplies, matchEntries } from "./match.js";
-import { keyName, OWN_RESERVED_KEYS, PLUGIN_NAME, reservedWarning, shownPath, withoutReserved } from "./reserved.js";
+import { BUILT_IN_RESERVED_KEYS, keyName, OWN_RESERVED_KEYS, PLUGIN_NAME, reservedWarning, shownPath, withoutReserved } from "./reserved.js";
 import { staleEntriesCheck } from "./doctor-check.js";
 import { createOverridesService, configSubject } from "./service.js";
 import { overrideContributorId } from "./names.js";
@@ -30,7 +30,7 @@ import type { ListedOverride, OverridesConfig, ReservedOverrideKeyEntity } from 
 import "./types.js";
 import packageJson from "../package.json" with { type: "json" };
 
-export { PLUGIN_NAME } from "./reserved.js";
+export { BUILT_IN_RESERVED_KEYS, PLUGIN_NAME } from "./reserved.js";
 
 /** The contributor that adds the entries of `global.config.jsonc` to the config, under `overrides`. */
 export const ENTRIES_CONTRIBUTOR = "overrides.entries";
@@ -103,7 +103,7 @@ export const overridesPlugin: PluginDefinition = definePlugin({
             { description: "A key an override file cannot set, added by the plugin that owns it." },
         );
 
-        for (const key of OWN_RESERVED_KEYS) {
+        for (const key of [...OWN_RESERVED_KEYS, ...BUILT_IN_RESERVED_KEYS]) {
             sous.entities.add("override-reserved-key", key);
         }
 
