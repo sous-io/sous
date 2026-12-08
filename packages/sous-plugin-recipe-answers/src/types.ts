@@ -109,6 +109,17 @@ export interface RecipeAnswersDefinitions {
      * definitions of recipes that are not active yet, such as a dry-run preview.
      */
     combine(variables: readonly DefinedVariable[]): DefinedVariable[];
+    /**
+     * The env file `sous vars ask` writes a definition's answer to when the run names no place:
+     * `.sous/.env` for a shared answer, the `--for-me` override's `.env` for a secret or local one.
+     * `undefined` outside a project, or for an override while the overrides plugin is turned off.
+     *
+     * ```ts
+     * definitions.storagePath({ name: "token", secret: true });
+     * // "/home/ada/.sous/overrides/projects/Sous/.env"
+     * ```
+     */
+    storagePath(definition: Pick<VariableDefinition, "secret" | "scope">): string | undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
