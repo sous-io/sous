@@ -227,9 +227,10 @@ Read from the bottom up, the ladder is a story about sharing. One `SOUS_VAR_API_
 that wants an `apiUrl`, which is what you want most of the time; when two recipes want the same name and
 mean different things, move one answer up a rung and the more specific name wins for that recipe alone.
 
-Each rung is looked up in three places, in this order: the real shell environment, then `.sous/.env.local`,
-then `.sous/.env`. So `SOUS_VAR_API_URL=... sous build` beats both files, and a machine-specific answer beats
-the team's committed default; see [Discovery and overrides](config-discovery.md).
+Each rung is looked up in four places, in this order: the real shell environment, then `.sous/.env.local`,
+then the env [override](config-overrides.md) files, then `.sous/.env`. So `SOUS_VAR_API_URL=... sous build`
+beats every file, and a machine-specific answer beats the team's committed default; see
+[Discovery and overrides](config-discovery.md). `sous vars show` says which of the four gave an answer.
 
 !> Candidate names are only ever GENERATED and looked up, never parsed back into scopes. The underscore is
 both the delimiter and a legal identifier character, so no parse would be trustworthy.

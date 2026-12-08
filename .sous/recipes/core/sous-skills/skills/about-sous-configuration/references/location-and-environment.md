@@ -45,11 +45,13 @@ SOUS_CONFIG=/tmp/trial/.sous/sous.config.jsonc sous build --dry-run
 ## The Env Files
 
 Once the project is found, sous fills in the environment from two optional files in its `.sous/`
-directory. No file overwrites a value already set, so the order of precedence is:
+directory, and from the env override files that apply to it (below). No file overwrites a value
+already set, so the order of precedence is:
 
 1. The environment sous was started with.
 2. `.sous/.env.local`: gitignored; values for this machine, every secret among them.
-3. `.sous/.env`: committed; values the whole team shares, never secrets.
+3. The env override files, a later entry winning over an earlier one.
+4. `.sous/.env`: committed; values the whole team shares, never secrets.
 
 Each line is `KEY=value`; `#` starts a comment, an `export ` prefix is allowed, and values may be
 quoted. Every plugin, `_env` and config expressions (`env.<NAME>`) see the combined result.
@@ -58,11 +60,28 @@ The location variables (`SOUS_CONFIG`, `SOUS_DIR`, `SOUS_CONFD`) are read before
 setting them in an env file has no effect. `SOUS_HOME` and the variables below are read later, so
 an env file may set them.
 
+## Overrides
+
+`$SOUS_HOME/global.config.jsonc` lists overrides: config files (`configOverrides`) and env files
+(`envOverrides`) outside the project, each applied to the projects its `applyTo` matches. An
+`applyTo` target is `{ "type": "path", "target": "<glob>" }`, tested against the project folder
+and, unless `includeWorktrees` is `false`, the same place in the main checkout of a git worktree;
+or `{ "type": "name", "target": "<glob>" }`, tested against the project's `name`. Config overrides
+apply after every project layer, so they win; `sous config get <key> --layers` names the override
+file. Env overrides match a name only when the project's files write it as plain text, else name
+entries are skipped with a warning.
+
+An override cannot set `SOUS_HOME`, `SOUS_CONFIG`, `SOUS_DIR`, `SOUS_CONFD`, `name` or `overrides`,
+or turn the overrides plugin off: sous ignores the value and warns. Use `sous override list`
+(`--all` for every entry) to see which overrides apply and why. The full reference is
+`docs/markdown/config-overrides.md` in the installed package.
+
 ## The SOUS_* Environment Variables
 
 - `SOUS_CONFIG`, `SOUS_DIR`, `SOUS_CONFD`: where the config and `conf.d/` are, as above.
 - `SOUS_HOME`: the machine-wide sous directory (the recipe store, cached repository indexes,
-  machine-wide repository checkouts and links). Default `~/.sous`. Point it at a temporary
+  machine-wide repository checkouts and links, and `global.config.jsonc` with the overrides).
+  Default `~/.sous`. An env override file cannot set it. Point it at a temporary
   directory to keep a test or a trial run away from the real store.
 - `SOUS_VAR_<NAME>`, `SOUS_VAR_<NAMESPACE>_<NAME>` and `SOUS_VAR_<NAMESPACE>_<RECIPE>_<NAME>`: answers
   to recipe variables, most specific winning. `sous vars ask` writes them into the env files; see

@@ -787,6 +787,18 @@ sous config show | jq .compilation
 sous config get repos.the-pantry.url --layers
 ```
 
+## override
+
+Inspects the overrides `$SOUS_HOME/global.config.jsonc` lists: config and env files outside the project that
+change its config; see [Overrides](config-overrides.md).
+
+- `sous override list` lists the overrides that apply to the project, why each one matched (its folder, its main
+  checkout or its name) and the files it loads. `--all` also lists those that do not apply, and why.
+
+```bash
+sous override list --all
+```
+
 ## repo
 
 Manages the recipe repositories the project trusts; see [Repositories](repositories.md) and

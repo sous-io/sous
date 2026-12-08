@@ -336,10 +336,12 @@ sharing a `SOUS_HOME`.
 
 `$SOUS_HOME` defaults to `~/.sous`, and what it holds is laid out under
 [The store on disk](repositories-file-formats.md#the-store-on-disk). It is
-per-user state, and nothing in it is locked against two people writing at once. It is also the one
-`SOUS_*` variable that may be set in an env file, because it does not decide which project is
-active, so a project needing its own store can say `SOUS_HOME=~/caches/sous-home` in
-`.sous/.env.local`. A bare or whitespace-only value counts as unset, and a leading `~` expands;
+per-user state, and nothing in it is locked against two people writing at once; that includes
+`global.config.jsonc`, whose [overrides](config-overrides.md) then apply to both accounts' projects.
+It is also the one `SOUS_*` variable that may be set in a project's env file, because it does not
+decide which project is active, so a project needing its own store can say
+`SOUS_HOME=~/caches/sous-home` in `.sous/.env.local`. An env override file cannot set it, because it
+decides where the overrides are listed. A bare or whitespace-only value counts as unset, and a leading `~` expands;
 compare [Discovery and overrides](config-discovery.md), where `SOUS_CONFIG`, `SOUS_DIR` and
 `SOUS_CONFD` are read from the real environment only.
 

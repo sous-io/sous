@@ -26,6 +26,9 @@ secrets shown as `(hidden)`.
   - `--layers` shows who changed that value, in order: the first thing to run when a value is not
     what a file says.
   - `--raw` and `--harness <id>` work as for `config show`.
+- `sous override list` lists the overrides from `$SOUS_HOME/global.config.jsonc` that apply to this
+  project, why each matched and the files it loads; `--all` also lists those that do not apply,
+  and why.
 
 ## Checking the Config
 
@@ -136,4 +139,4 @@ sous vars show SOUS_VAR_API_URL
 Without a mapping, a variable is answered by the most specific of these that is set:
 `SOUS_VAR_<NAMESPACE>_<RECIPE>_<NAME>`, `SOUS_VAR_<NAMESPACE>_<NAME>`, `SOUS_VAR_<NAME>`, then the
 name the recipe's definition gives in its `env` field. Within each name, the shell environment wins
-over `.sous/.env.local`, which wins over `.sous/.env`.
+over `.sous/.env.local`, which wins over the env override files, which win over `.sous/.env`.

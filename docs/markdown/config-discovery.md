@@ -56,9 +56,13 @@ every plugin sees:
 - `.env.local`: gitignored; machine-specific values and secrets
 - `.env`: committed; team-shared defaults
 
-Load order is `.env.local` first, then `.env`, and no load ever overwrites a value that is
-already set. Config expressions read the result as `env.<NAME>`. Effective precedence is therefore: real shell environment, then `.env.local`, then
-`.env`. The syntax is deliberately small (not a shell): `KEY=value` lines, `#` comments, an
+Between them it reads the env override files that apply to the project, listed in
+`$SOUS_HOME/global.config.jsonc` (see [Overrides](config-overrides.md)).
+
+Load order is `.env.local` first, then the env override files, then `.env`, and no load ever
+overwrites a value that is already set. Config expressions read the result as `env.<NAME>`.
+Effective precedence is therefore: real shell environment, then `.env.local`, then the env override
+files, then `.env`. The syntax is deliberately small (not a shell): `KEY=value` lines, `#` comments, an
 optional `export ` prefix, single or double quoted values (`\n` and `\t` expand inside double
 quotes), and inline `# comment` stripped from unquoted values. Lines without `=` are ignored.
 

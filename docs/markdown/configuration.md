@@ -2,7 +2,8 @@
 
 Sous reads one configuration per project from the project's `.sous/` directory. One config
 describes one project: every setting lives at the top level of a single flat object. There is no
-user-level config (nothing is read from `~/.sous`) and no multi-project map.
+multi-project map. Config and env files outside the project apply to it only as
+[overrides](config-overrides.md), listed in `$SOUS_HOME/global.config.jsonc`.
 
 ## The config file
 

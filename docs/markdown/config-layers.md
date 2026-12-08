@@ -9,6 +9,8 @@ them all before any command does its work, and again after a command that change
 
 - The primary `sous.config.*` file in `.sous/`.
 - Every file directly inside `conf.d/` (not its subdirectories).
+- The config override files that apply to the project, listed in `$SOUS_HOME/global.config.jsonc`
+  (see [Overrides](config-overrides.md)).
 
 A `.json`, `.jsonc` or `.yaml` file is parsed; a `.js`, `.mjs` or `.ts` file is imported in
 the sous process itself. A `.jsonc` file is JSON with comments: line comments, block comments and
@@ -21,8 +23,11 @@ starts with. Files with the same number are applied in filename order (bytewise,
 machine), and a file whose name starts with no number is applied as if it were numbered 500; a number above 9999 counts as 9999:
 
 ```text
-plugins and recipes → sous.config.* → conf.d/500-repos → conf.d/510-subscriptions → conf.d/610-mac
+plugins and recipes → sous.config.* → conf.d/500-repos → conf.d/510-subscriptions → conf.d/610-mac → overrides
 ```
+
+[Overrides](config-overrides.md) apply after all of them, so a value an override sets wins over
+the project's own files.
 
 Give every file a number of the same length (three digits, as the files sous writes have) so the
 order is obvious from a directory listing.

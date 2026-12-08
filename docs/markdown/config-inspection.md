@@ -80,7 +80,8 @@ non-zero with a message on stderr.
 `--layers` adds where the value came from: every file, recipe or plugin that changed the value at
 that path, in order, with its change. For a path with an index, such as `compilation.targets[0]`, it
 lists only the changes to the item that ends up at that index, starting with the one that added
-it. This answers "which file or plugin set this?" directly:
+it. An [override](config-overrides.md) file, which lies outside the project, is named by its full
+path. This answers "which file or plugin set this?" directly:
 
 ```text
 $ sous config get subscriptions."tool-usage/automated-browser-tasks".enabled --layers

@@ -698,6 +698,8 @@ $SOUS_HOME/
   cache/gitlab-instances.json  per GitLab host: the sub-path GitLab is installed under ("" at the root)
   repos/            checkouts cloned by 'sous repo link --global'
   sous.links.json   the machine-wide links map
+  global.config.jsonc   this machine's settings, and the overrides it lists (see config-overrides.md)
+  overrides/        the override files sous writes itself
 ```
 
 A cached index's `readFrom` names the file the copy was read from (`sous.repo.yaml`, `.sous/sous.repo.yaml`,

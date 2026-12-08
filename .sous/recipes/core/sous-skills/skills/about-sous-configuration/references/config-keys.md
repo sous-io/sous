@@ -19,7 +19,11 @@ with `~`: a lone `~` or a leading `~/` is the home directory. `~user/...` is lef
   it. Point it at `sous.config.schema.json` in the installed package. A plugin's key the schema
   does not know may be flagged by the editor and still be valid; `sous config validate` decides.
 - `version` (`1`): the config format version. Any other value is an error.
-- `name` (`string`): a display name for the project.
+- `name` (`string`): a display name for the project. Overrides with a `name` target match it, so
+  an override file cannot set it.
+- `overrides`: the overrides `$SOUS_HOME/global.config.jsonc` lists (`source`, `config`, `env`),
+  added by sous on every build. Read it with `sous config get overrides` or `sous override list`;
+  change the overrides in that file, never here.
 
 ## Variables
 
