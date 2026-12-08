@@ -110,6 +110,11 @@ export const lockfileSchema = z
      * migrations existed, whose project therefore has every migration pending.
      */
     migratedVersion: semverVersionSchema.optional(),
+    /**
+     * Only in an override lockfile, which pins what only override files subscribe to and lives
+     * outside the project: the project root whose pins it holds.
+     */
+    project: z.string().min(1, "must not be empty").optional(),
   })
   .superRefine((lock, ctx) => {
     // A recipe pointing at a repo the lockfile does not describe cannot be

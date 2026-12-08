@@ -670,6 +670,17 @@ version is fetched, checked against its hash and kept in the store like the shar
 A lockfile with no `pins` reads exactly as it did before. A version of sous older than this field refuses a
 lockfile that carries one, naming the unknown key, because the format is strict.
 
+### The override lockfile
+
+What only override files subscribe to, or only override files trust, is pinned outside the project, in
+`$SOUS_HOME/overrides/locks/<key>.lock.json`: `<key>` is the first 16 hex digits of the SHA-256 of the project
+root, so each checkout and worktree has its own. It has the same format as `.sous/sous.lock.json`, plus
+`project`, the project root it pins for, and never `migratedVersion`. When an override's recipe is also held
+by something the project subscribes to, the project lockfile keeps the entry with the project's holders, and
+the override lockfile lists the same key with only the override's holders (and their `pins`). Sous reads the
+two files as one lockfile, splits every write between them, and deletes the override lockfile once it pins
+nothing.
+
 ## The store on disk
 
 The store is machine-wide, immutable per version, and disposable (everything is re-fetchable from a

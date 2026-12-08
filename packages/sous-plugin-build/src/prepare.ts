@@ -159,11 +159,12 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         }
     }
 
-    // A repository whose index hash the lockfile lacks regains it once the cache has one; no pin
-    // changes, so the config is not marked changed for it.
+    // A repository whose index hash the lockfile lacks regains it once the cache has one, and an
+    // override file added or dropped since the last write moves pins between the project lockfile
+    // and the override lockfile; no pin changes, so the config is not marked changed for either.
     const hashed = lock.withIndexHashes(current);
 
-    if (hashed !== current && !dryRun) {
+    if (!dryRun && (hashed !== current || !lock.inPlace())) {
         await lock.write(hashed);
     }
 

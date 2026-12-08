@@ -962,7 +962,8 @@ sous recipe show omakase/house
 
 ## lock
 
-Inspects and repairs the project's lockfile, `.sous/sous.lock.json`.
+Inspects and repairs the project's lockfile, `.sous/sous.lock.json`, together with the override lockfile
+that pins what only override files subscribe to (see [The lockfile](repositories.md#the-lockfile)).
 
 - `lock show` prints what the lockfile pins, and why each recipe is there.
 - `lock rebuild` recomputes the lockfile from scratch from the subscriptions, the project's own recipes and the

@@ -1135,13 +1135,43 @@ export interface RecommendationFlags {
     declineRecommendations?: boolean;
 }
 
-/** The lockfile: read, write, diff, restore. Works out a missing identity after parsing. */
+/** How `recipes.lock` writes. */
+export interface LockWriteOptions {
+    /** Says what would change, and writes nothing. */
+    dryRun?: boolean;
+    /**
+     * Subscription keys and repository names the caller has just written to an override file,
+     * which the config does not show yet: their pins go to the override lockfile. Everything the
+     * config already shows is placed by the layers that set it.
+     */
+    heldByOverrides?: { subscriptions?: readonly string[]; repos?: readonly string[] };
+}
+
+/**
+ * The lockfile: read, write, diff, restore. Works out a missing identity after parsing. Reads see
+ * the project lockfile and the override lockfile as one; writes split them.
+ */
 export interface RecipesLock {
+    /** The project lockfile, `.sous/sous.lock.json`. */
     path(): string;
-    /** The lockfile, or an empty one when there is none. */
+    /**
+     * The override lockfile, which pins the subscriptions and repositories only override files set:
+     * `$SOUS_HOME/overrides/locks/<hash of the project root>.lock.json`, one per project root.
+     */
+    overridePath(): string;
+    /** The lockfile every reader sees: the project lockfile and the override lockfile as one, or an empty one when there is neither. */
     read(): Lockfile;
-    /** Writes it in its one stable form; returns what changed. */
-    write(lockfile: Lockfile, options?: { dryRun?: boolean }): Promise<LockDiff>;
+    /**
+     * Writes it in its one stable form, split between the project lockfile and the override
+     * lockfile (removed once it pins nothing); returns what changed.
+     */
+    write(lockfile: Lockfile, options?: LockWriteOptions): Promise<LockDiff>;
+    /**
+     * Whether the project lockfile and the override lockfile each hold what the config says they
+     * should; false once an override file adds or drops a subscription or a repository with no
+     * write since, which the next `sous build` repairs by writing the lockfile again.
+     */
+    inPlace(): boolean;
     /** What changed between two lockfiles. */
     diff(before: Lockfile, after: Lockfile): LockDiff;
     /** The lockfile resolved recipes make, keeping entries for switched-off subscriptions. */

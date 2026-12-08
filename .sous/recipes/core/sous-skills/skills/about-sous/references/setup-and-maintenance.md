@@ -119,7 +119,10 @@ builds.
 
 ## The Lockfile
 
-`.sous/sous.lock.json` pins the exact version of every recipe the project uses.
+`.sous/sous.lock.json` pins the exact version of every recipe the project uses. A subscription or
+repository that only an override file sets is pinned instead in the override lockfile,
+`$SOUS_HOME/overrides/locks/<hash of the project root>.lock.json`, which is never committed; every
+command reads the two as one, and the next build moves a pin when an override is added or removed.
 
 - `sous lock show` prints every pinned version, and why each recipe is there.
 - `sous lock rebuild` recomputes it from the subscriptions, the project's own recipes and the

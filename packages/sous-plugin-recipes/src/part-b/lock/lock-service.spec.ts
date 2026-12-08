@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { definePlugin, type JsonObject } from "@sous-io/sous-plugin-api";
+import { definePlugin, type JsonObject, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
 import { cleanTemp, fakeHost, fakeUrl, hashOf, indexFile, startEngine, tempDir, writeRecipe, type FakeHostCalls, type FakeRepo } from "../../../test/part-b/helpers.js";
 import type { RecipesLockedPayload, ResolvedRecipe } from "../../types.js";
@@ -393,5 +393,131 @@ describe("LockService.removeHolder", () => {
         const service = lock as typeof lock & { removeHolder(lockfile: Lockfile, holder: string): Lockfile };
 
         expect(service.removeHolder(pinned(), "project").recipes).toEqual({});
+    });
+});
+
+describe("the override lockfile", () => {
+    /** A plugin standing in for the overrides plugin: one override file subscribing to workflow/beta. */
+    const overrides = definePlugin({
+        name: "test-overrides",
+        register(sous) {
+            sous.config.contribute({
+                id: "overrides/test.jsonc",
+                after: ["*"],
+                contribute(builder) {
+                    builder.root().merge({ subscriptions: { "workflow/beta": {} } });
+                },
+            });
+        },
+    });
+
+    let betaHash: `sha256-${string}`;
+
+    beforeEach(() => {
+        const beta = writeRecipe(path.join(tempDir(), "beta"), { namespace: "workflow", name: "beta", version: "2.0.0" }, { "b.md": "beta" });
+
+        betaHash = hashOf(beta);
+        repo.index = indexFile("acme", { "workflow/alpha": { versions: { "1.0.0": { hash } } }, "workflow/beta": { versions: { "2.0.0": { hash: betaHash } } } });
+        repo.trees["recipes/workflow/beta@workflow/beta@2.0.0"] = beta;
+    });
+
+    /** Resolves every subscription and writes the lockfile they make, as `sous build` does. */
+    async function lockSubscriptions(plugins: PluginDefinition[] = []) {
+        const { engine } = await startEngine({ root, home, data: config(), hosts: [fakeHost([repo], calls)], plugins: [listener, ...plugins] });
+        const lock = engine.config.services.get("recipes.lock");
+        const before = lock.read();
+        const result = await engine.config.services.get("recipes.resolver").resolveSubscriptions({ ...lock.held(before), quiet: true });
+
+        await lock.write(lock.fromResolved(result.resolved, before));
+
+        return lock;
+    }
+
+    function onDisk(file: string): Lockfile | undefined {
+        return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Lockfile) : undefined;
+    }
+
+    /**
+     * A subscription only an override file sets is pinned in the override lockfile, under
+     * `$SOUS_HOME/overrides/locks/`, never in `.sous/sous.lock.json`; a project subscription stays
+     * in the project lockfile, and every reader sees both.
+     *
+     * project: workflow/alpha; override: workflow/beta
+     * // .sous/sous.lock.json pins workflow/alpha; the override lockfile pins workflow/beta
+     */
+    it("should pin an override's subscription outside the project, and read both as one", async () => {
+        const lock = await lockSubscriptions([overrides]);
+
+        expect(path.dirname(lock.overridePath())).toBe(path.join(home, "overrides", "locks"));
+        expect(Object.keys(onDisk(lock.path())?.recipes ?? {})).toEqual(["workflow/alpha"]);
+        expect(onDisk(lock.overridePath())).toMatchObject({ project: root, recipes: { "workflow/beta": { version: "2.0.0", requestedBy: ["project"] } } });
+        expect(Object.keys(lock.read().recipes)).toEqual(["workflow/alpha", "workflow/beta"]);
+
+        // The next config build makes both active, reading both files.
+        const { engine } = await startEngine({ root, home, data: config(), hosts: [fakeHost([repo], calls)], plugins: [overrides] });
+
+        expect(engine.config.entities.list("active-recipe").map((recipe) => recipe.id)).toEqual(["workflow/alpha", "workflow/beta"]);
+    });
+
+    /**
+     * Once the override file is gone, the next write drops its pin and removes the override
+     * lockfile; the project lockfile is unchanged.
+     */
+    it("should drop an override's pin once the override is gone", async () => {
+        const first = await lockSubscriptions([overrides]);
+        const committed = fs.readFileSync(first.path(), "utf8");
+        const lock = await lockSubscriptions();
+
+        expect(fs.existsSync(lock.overridePath())).toBe(false);
+        expect(fs.readFileSync(lock.path(), "utf8")).toBe(committed);
+        expect(Object.keys(lock.read().recipes)).toEqual(["workflow/alpha"]);
+    });
+
+    /**
+     * An override file added since the last write leaves its pin in the wrong file: `inPlace()`
+     * says so, and the next write moves it, changing no pin.
+     */
+    it("should notice a pin in the wrong file, and move it on the next write", async () => {
+        const written = await lockSubscriptions();
+        const merged = written.read();
+
+        await written.write({ ...merged, recipes: { ...merged.recipes, "workflow/beta": { repo: "acme", version: "2.0.0", hash: betaHash, requestedBy: ["project"], kind: "subscribes" } } });
+
+        const { engine } = await startEngine({ root, home, data: config(), hosts: [fakeHost([repo], calls)], plugins: [overrides] });
+        const lock = engine.config.services.get("recipes.lock");
+
+        expect(Object.keys(onDisk(lock.path())?.recipes ?? {})).toEqual(["workflow/alpha", "workflow/beta"]);
+        expect(lock.inPlace()).toBe(false);
+        expect((await lock.write(lock.read())).unchanged).toBe(true);
+        expect(lock.inPlace()).toBe(true);
+        expect(Object.keys(onDisk(lock.path())?.recipes ?? {})).toEqual(["workflow/alpha"]);
+        expect(Object.keys(onDisk(lock.overridePath())?.recipes ?? {})).toEqual(["workflow/beta"]);
+    });
+
+    /**
+     * A caller that has just written a subscription to an override file, before the config shows
+     * it, names it, and its pin goes to the override lockfile.
+     *
+     * write(lockfile, { heldByOverrides: { subscriptions: ["workflow/beta"] } })
+     */
+    it("should pin a subscription the caller names as just written to an override", async () => {
+        const lock = await lockSubscriptions();
+        const merged = lock.read();
+
+        await lock.write(
+            { ...merged, recipes: { ...merged.recipes, "workflow/beta": { repo: "acme", version: "2.0.0", hash: betaHash, requestedBy: ["project"], kind: "subscribes" } } },
+            { heldByOverrides: { subscriptions: ["workflow/beta"] } },
+        );
+
+        expect(Object.keys(onDisk(lock.path())?.recipes ?? {})).toEqual(["workflow/alpha"]);
+        expect(Object.keys(onDisk(lock.overridePath())?.recipes ?? {})).toEqual(["workflow/beta"]);
+    });
+
+    /** Without any override, nothing is written outside the project. */
+    it("should write no override lockfile when no override subscribes to anything", async () => {
+        const lock = await lockSubscriptions();
+
+        expect(Object.keys(onDisk(lock.path())?.recipes ?? {})).toEqual(["workflow/alpha"]);
+        expect(fs.existsSync(path.join(home, "overrides"))).toBe(false);
     });
 });

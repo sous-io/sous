@@ -31,6 +31,7 @@
     "@sous-io/sous-plugin-git": "workspace:*",
     "@sous-io/sous-plugin-host": "workspace:*",
     "@sous-io/sous-plugin-migrations": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*",
     "@sous-io/sous-plugin-refs": "workspace:*",
     "@sous-io/sous-plugin-settings": "workspace:*",
     "@sous-io/sous-plugin-variables": "workspace:*",

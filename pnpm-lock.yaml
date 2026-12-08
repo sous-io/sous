@@ -1051,6 +1051,9 @@ importers:
       '@sous-io/sous-plugin-migrations':
         specifier: workspace:*
         version: link:../sous-plugin-migrations
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs

@@ -13,7 +13,9 @@ subscribing is `sous set` and `sous unset` in `about-sous-configuration`. Run
   `.sous/conf.d/510-subscriptions.jsonc`, which is committed, so a subscription applies to everyone
   using the project.
 - A **pin** is the exact version of one recipe that the lockfile, `.sous/sous.lock.json`, records.
-  Builds use the pinned version until something moves the pin.
+  Builds use the pinned version until something moves the pin. A subscription only an override
+  file sets is pinned in the override lockfile under `$SOUS_HOME/overrides/locks/` instead, never in
+  the committed one.
 - A **ref** names what a command acts on: `namespace`, `namespace/recipe`, either with
   `@<range>` (npm range rules, such as `workflow/task-files@^1.2.0`), either as
   `repository:ref` (`the-pantry:workflow`, where `the-pantry` is the project's name for a trusted

@@ -153,6 +153,15 @@ Restore decides nothing: it never resolves a range, never picks a newer version 
 prompts. Anything that would change what is installed changes the lockfile first, as a diff you
 can read in review.
 
+A subscription or a repository that only an override file sets (a config file outside the project,
+listed in `$SOUS_HOME/global.config.jsonc`) is never pinned in `.sous/sous.lock.json`, so the
+committed file reads the same on every machine. Its pins go to the override lockfile,
+`$SOUS_HOME/overrides/locks/<key>.lock.json`, one per project folder (each checkout and worktree has
+its own), where `<key>` is the first 16 hex digits of the SHA-256 of the project's root path; the
+file records that root under `project`. A recipe that a project subscription also needs stays in
+the project lockfile. Every command reads the two files as one lockfile, and each write splits it
+again: once the override is gone, the next build drops its pins and deletes the override lockfile.
+
 ### The store
 
 The store is one machine-wide cache of fetched recipes, at `~/.sous/cache`, keyed by the

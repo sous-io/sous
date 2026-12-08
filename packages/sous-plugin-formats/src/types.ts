@@ -107,6 +107,11 @@ export interface Lockfile {
     recipes: Record<string, LockedRecipe>;
     /** The version of sous whose migrations the project last ran; every later migration is pending. */
     migratedVersion?: string;
+    /**
+     * Only in an override lockfile (the pins of what only override files subscribe to, kept outside
+     * the project): the project root whose pins it holds.
+     */
+    project?: string;
 }
 
 // ---------------------------------------------------------------------------------------------
