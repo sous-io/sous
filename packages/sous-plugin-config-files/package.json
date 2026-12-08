@@ -26,6 +26,7 @@
     "@sous-io/sous-plugin-api": "workspace:*",
     "@sous-io/sous-plugin-expressions": "workspace:*",
     "@sous-io/sous-plugin-host": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*",
     "@sous-io/sous-plugin-variables": "workspace:*",
     "tsx": "^4.21.0"
   },

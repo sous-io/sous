@@ -16,12 +16,18 @@ export interface LadderInputs {
     readonly services: Pick<ServiceReader, "get" | "has">;
     readonly env: Environment;
     readonly config: ConfigLookup;
+    /**
+     * The env override values, when the caller has them; otherwise the `overrides` service is
+     * asked. Pass `{}` while the config is being built, when that service cannot be used: the
+     * values are in `env` already, so only the source a report names for them changes.
+     */
+    readonly overrides?: Readonly<Record<string, string>>;
 }
 
 /** A new ladder over the env files as they are now, the env overrides and the mapping records in the config. */
 export function buildLadder(inputs: LadderInputs): Ladder {
     const files = inputs.services.has("config-files.env") ? inputs.services.get("config-files.env").readSync() : undefined;
-    const overrides = inputs.services.has("overrides") ? inputs.services.get("overrides").envValues().values : {};
+    const overrides = inputs.overrides ?? (inputs.services.has("overrides") ? inputs.services.get("overrides").envValues().values : {});
 
     return new Ladder(inputs.services.get("variables.names"), layersFrom(files, inputs.env, overrides), inputs.config.get<Record<string, string>>("varMappings") ?? {});
 }

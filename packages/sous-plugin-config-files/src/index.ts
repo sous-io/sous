@@ -10,6 +10,7 @@ import { type ConfigBuilder, ConfigError, type ContributorDefinition, definePlug
 import { EnvFilesService } from "./env/service.js";
 import { ConfigFilesLoaderImpl, mainCandidates } from "./loader.js";
 import { MAIN_CONFIG_BASE_NAME } from "./names.js";
+import { overrideScopeFlags } from "@sous-io/sous-plugin-overrides/types";
 import { CONFIG_SET, configSet } from "./set.js";
 import type { ConfigSetInput } from "./types.js";
 import "./types.js";
@@ -91,6 +92,7 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
                     unset: { type: "boolean", description: "Remove the key instead." },
                     file: { type: "string", description: "The file to write: a conf.d file name, or a path from the project root. Default: sous.config.* when it is JSON, JSONC or YAML; a code config needs this." },
                     dryRun: { type: "boolean", description: "Show what would change, writing nothing." },
+                    ...overrideScopeFlags("everyone"),
                 },
                 required: ["path"],
             }),
@@ -102,6 +104,7 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
                     "sous config set compilation.includeSourceComments false",
                     'sous config set subscriptions."workflow/x".enabled false --file 610-mac.jsonc',
                     "sous config set name --unset",
+                    "sous config set compilation.includeSourceComments true --for-me",
                 ],
             },
             agent: {

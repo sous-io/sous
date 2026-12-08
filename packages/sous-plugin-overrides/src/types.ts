@@ -219,11 +219,16 @@ export interface OverrideWriteTarget {
  */
 export function writeTargetFor(ctx: Pick<Context, "services" | "reporter">, scope: OverrideScope): { readonly managed: ConfdManaged; readonly target?: OverrideWriteTarget } {
     if (scope === "everyone") {
-        return { managed: ctx.services.get("confd.managed") };
+        // Looked up only when used: a command that writes its own files reads only `target`.
+        return {
+            get managed() {
+                return ctx.services.get("confd.managed");
+            },
+        };
     }
 
     if (!ctx.services.has("overrides")) {
-        throw new SousError(`The overrides plugin is turned off in this project, so sous cannot write to ${OVERRIDE_SCOPE_FLAGS[scope].flag}'s override.`, {
+        throw new SousError(`The overrides plugin is turned off in this project, so sous cannot write the override ${OVERRIDE_SCOPE_FLAGS[scope].flag} asks for.`, {
             details: ["Pass --for-everyone to write to the project's committed config instead."],
         });
     }

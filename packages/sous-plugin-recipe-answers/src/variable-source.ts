@@ -38,7 +38,10 @@ export function recipeAnswersSource(
     variables: readonly DefinedVariable[],
     services: Pick<ServiceReader, "get" | "has">,
 ): VariableSourceEntity & { readonly definitions: readonly DefinedVariable[] } {
-    const answers = (ctx: VariableSourceContext): RecipeAnswers => computeAnswers(variables, buildLadder({ services, env: ctx.env, config: ctx.config }), homeDirectory(ctx.env));
+    // Read while the config is built, when the `overrides` service cannot be used; the override
+    // values are in `ctx.env` already, so the answers are the same.
+    const answers = (ctx: VariableSourceContext): RecipeAnswers =>
+        computeAnswers(variables, buildLadder({ services, env: ctx.env, config: ctx.config, overrides: {} }), homeDirectory(ctx.env));
     // The recipes with a scope of their own: each defining recipe, and each holder of a version
     // whose variable gets no answer, which renders it empty.
     const scopeKeys = new Set([

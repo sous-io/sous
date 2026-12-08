@@ -491,6 +491,9 @@ importers:
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-variables':
         specifier: workspace:*
         version: link:../sous-plugin-variables

@@ -6,6 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { definePlugin, type PluginDefinition } from "@sous-io/sous-plugin-api";
+import type { Overrides, OverrideWriteScope } from "@sous-io/sous-plugin-overrides/types";
 import { configFilesPlugin } from "../src/index.js";
 import { parseCliValue, resolveSetTarget } from "../src/set.js";
 import { makeEngine, makeProject, type TestProject } from "./helpers.js";
@@ -161,5 +163,84 @@ describe("parseCliValue() and resolveSetTarget()", () => {
         expect(resolveSetTarget(info, "configs/x.json")).toBe(path.join(project.root, "configs/x.json"));
         expect(resolveSetTarget(info, "/abs/x.json")).toBe("/abs/x.json");
         expect(resolveSetTarget(info, "~/x.json", "/home/me")).toBe(path.join("/home/me", "x.json"));
+    });
+});
+
+/**
+ * Stands in for sous-plugin-overrides: each scope writes to `<root>/overrides/<scope>`, and each
+ * entry added is recorded in `listed`.
+ */
+function overridesStandIn(root: string, listed: string[]): PluginDefinition {
+    const writeTarget = (scope: OverrideWriteScope) => {
+        const folder = path.join(root, "overrides", scope);
+
+        return {
+            scope,
+            folder,
+            confDir: path.join(folder, "conf.d"),
+            envFile: path.join(folder, ".env"),
+            applyTo: { type: "path", target: "**" },
+            ...(scope === "me" ? { notice: "This project has no name, so the override applies to /work and its worktrees." } : {}),
+            ensureEntry: async (kind: string) => {
+                listed.push(`${scope}:${kind}`);
+
+                return true;
+            },
+        };
+    };
+
+    return definePlugin({
+        name: "@sous-io/sous-plugin-overrides",
+        version: "1.0.0",
+        register: (sous) => sous.services.add("overrides", () => ({ writeTarget }) as unknown as Overrides, { lifetime: "singleton" }),
+    });
+}
+
+describe("config.set with an override flag", () => {
+    /**
+     * With --for-me the value goes to 100-config.jsonc in the override folder's conf.d, the
+     * folder is listed, the project's files stay as they were, and the target's notice is shown.
+     *
+     * sous config set compilation.includeSourceComments true --for-me
+     * // <overrides>/me/conf.d/100-config.jsonc: { "compilation": { "includeSourceComments": true } }
+     */
+    it("should write to the override folder the flag names", async () => {
+        const main = project.write("sous.config.json", "{}\n");
+        const listed: string[] = [];
+        const { engine, reporter } = makeEngine(project.info(), [configFilesPlugin], { extra: [overridesStandIn(project.root, listed)] });
+
+        await engine.buildConfig();
+
+        const result = (await engine.handle.submit({ intent: "config.set", input: { path: "compilation.includeSourceComments", value: "true", forMe: true } })).toPlain() as { file: string };
+        const file = path.join(project.root, "overrides/me/conf.d/100-config.jsonc");
+
+        expect(result.file).toBe(file);
+        expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ compilation: { includeSourceComments: true } });
+        expect(fs.readFileSync(main, "utf8")).toBe("{}\n");
+        expect(listed).toEqual(["me:config"]);
+        expect(reporter.at("notice").join("\n")).toContain("This project has no name");
+    });
+
+    /**
+     * --file names a file in the override's conf.d; a path is refused, and so are two flags.
+     *
+     * sous config set a.b 1 --for-me-everywhere --file 600-mine.jsonc   // <overrides>/me-everywhere/conf.d/600-mine.jsonc
+     * sous config set a.b 1 --for-me --file ./x.jsonc                   // Error
+     */
+    it("should read --file as a file name in the override folder", async () => {
+        project.write("sous.config.json", "{}\n");
+        const listed: string[] = [];
+        const { engine } = makeEngine(project.info(), [configFilesPlugin], { extra: [overridesStandIn(project.root, listed)] });
+
+        await engine.buildConfig();
+        await engine.handle.submit({ intent: "config.set", input: { path: "compilation.x", value: "1", forMeEverywhere: true, file: "600-mine.jsonc", dryRun: true } });
+        expect(fs.existsSync(path.join(project.root, "overrides/me-everywhere/conf.d/600-mine.jsonc"))).toBe(false);
+        expect(listed).toEqual([]);
+
+        await engine.handle.submit({ intent: "config.set", input: { path: "compilation.x", value: "1", forMeEverywhere: true, file: "600-mine.jsonc" } });
+        expect(fs.existsSync(path.join(project.root, "overrides/me-everywhere/conf.d/600-mine.jsonc"))).toBe(true);
+
+        await expect(engine.handle.submit({ intent: "config.set", input: { path: "compilation.x", value: "1", forMe: true, file: "./x.jsonc" } })).rejects.toThrow('The input to "config.set" is not valid.');
+        await expect(engine.handle.submit({ intent: "config.set", input: { path: "compilation.x", value: "1", forMe: true, forEveryone: true } })).rejects.toThrow('The input to "config.set" is not valid.');
     });
 });
