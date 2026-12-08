@@ -138,8 +138,8 @@ sous subscription add workflow/task-files --yes \
   --answer ticketIdExample=ACME-1234
 ```
 
-The answers land in `.sous/.env`, which is committed; a definition marked secret goes to the
-gitignored `.sous/.env.local`. [Recipe variables](repositories-variables.md) covers the rest.
+The answers land in `.sous/.env`, which is committed; a definition marked secret goes to the env
+override for this project on your machine, outside the project. [Recipe variables](repositories-variables.md) covers the rest.
 
 ## 5. Look at what landed
 

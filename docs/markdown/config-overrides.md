@@ -6,7 +6,9 @@ machine-wide file, `$SOUS_HOME/global.config.jsonc` (`~/.sous/global.config.json
 `SOUS_HOME`). Sous applies it to every project it matches, by the project's folder or by its name.
 
 Use one for a preference that is yours and not the team's: turning a tool on for yourself, an
-extra argument for your editor's agent, a secret every project you work on needs.
+extra argument for your editor's agent, a secret every project you work on needs. The commands
+that change config write overrides for you with `--for-me` and its siblings (see
+[Writing overrides from the command line](#writing-overrides-from-the-command-line)).
 
 ## global.config.jsonc
 
@@ -108,6 +110,60 @@ Warning: The override file ~/.sous/overrides/everywhere/.env sets SOUS_HOME, whi
 ```
 
 A plugin can reserve a key of its own the same way: it adds an `override-reserved-key` entity.
+
+## Writing overrides from the command line
+
+The commands that change config or answers take four flags that say who the change is for. Pass at
+most one; two at once is an error naming both.
+
+| Flag | Writes to | Applies to |
+| --- | --- | --- |
+| `--for-everyone` | the project's committed files (`.sous/conf.d/5xx-*.jsonc`, `.sous/.env`) | everyone using the project |
+| `--for-me` | `$SOUS_HOME/overrides/projects/<name>/` | this project on this machine, in every checkout and worktree |
+| `--for-me-everywhere` | `$SOUS_HOME/overrides/everywhere/` | every project on this machine |
+| `--for-this-checkout` | `$SOUS_HOME/overrides/paths/<project folder>/` | this checkout only, its worktrees left out |
+
+Each folder holds a `conf.d/`, whose managed files have the same names as the project's
+(`540-tools.jsonc`, `510-subscriptions.jsonc`, and so on), and a `.env`. The first write to a folder
+adds its entry to `global.config.jsonc`, marked `"managedBy": "sous"`, so the override applies from
+the next command on:
+
+```jsonc
+{
+    "configOverrides": [
+        { "load": "~/.sous/overrides/projects/Sous/conf.d/*", "applyTo": { "type": "name", "target": "Sous" }, "managedBy": "sous" }
+    ]
+}
+```
+
+`--for-me` matches the project by its `name`. A project with no `name` is matched by its main
+checkout's folder instead, worktrees included, and the command says so:
+
+```text
+Note: This project has no name, so the override applies to /home/ada/Projects/sous and its worktrees.
+```
+
+Its files then go to `$SOUS_HOME/overrides/paths/<main checkout folder>/with-worktrees/`. Give the
+project a `name` (`sous config set name Sous`) to keep its overrides when its folder moves.
+
+Each command's own default:
+
+- `--for-me`: `sous tool enable|disable|add-arg|remove-arg|set`.
+- `--for-everyone`: `sous plugin enable|disable`, `sous config set`, `sous set`, `sous unset`,
+  `sous subscription add|remove|enable|disable` and `sous repo add|remove|trust`.
+- `sous vars ask`: a shared variable's answer goes to `.sous/.env` (`--for-everyone`), a local
+  variable's or a secret's to the env override for this project (`--for-me`). `--for-this-checkout`
+  stores answers in `.sous/.env.local`. See
+  [Where answers are stored](repositories-variables.md#where-answers-are-stored).
+- `sous launch-config` commands take none of the flags: they write the project's committed config.
+
+`sous config set` writes `conf.d/100-config.jsonc` in the override folder, or the file `--file`
+names there. A subscription or repository only an override sets is pinned in the override lockfile
+([Repositories](repositories.md)), so `.sous/sous.lock.json` stays the same on every machine.
+
+A project renamed after `--for-me` wrote for it leaves its entry matching nothing. `sous doctor`
+lists every entry sous wrote that matches no project sous has written overrides for, and removes
+them when you agree (`--yes` agrees ahead of time).
 
 ## Seeing which overrides apply
 

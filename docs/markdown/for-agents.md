@@ -67,8 +67,8 @@ before changing any of the agent's own instructions or settings:
 
 - The project's config is `.sous/sous.config.jsonc` (or another `sous.config.*`), with layers in
   `.sous/conf.d/` applied over it. `sous config show` prints the result.
-- A recipe's variables are answered in `.sous/.env` (shared, committed) and `.sous/.env.local`
-  (this machine only). `sous vars` lists them with their answers, and `sous vars ask` answers them.
+- A recipe's variables are answered in `.sous/.env` (shared, committed) and, for machine-specific
+  answers and secrets, the env override for this project on this machine (`--for-me`). `sous vars` lists them with their answers, and `sous vars ask` answers them.
 
 ## New worktrees
 

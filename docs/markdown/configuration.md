@@ -630,7 +630,7 @@ removing](commands.md#backups-before-overwriting-or-removing) for the details.
 
 ## Where to go next
 
-- [Discovery and overrides](config-discovery.md): how sous finds the config, and the flags and
+- [Discovery and location flags](config-discovery.md): how sous finds the config, and the flags and
   environment variables that override it
 - [Layers and merging](config-layers.md): the order files apply in, how values merge, the
   `configure()` function, patch files

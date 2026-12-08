@@ -118,7 +118,7 @@ schema validation alone cannot: variable cycles, undefined `${refs}`, and bad su
 entry points and destinations. On success it prints a short summary of the config and exits 0; on failure it prints the `ConfigError` and exits non-zero.
 
 All three commands honor the same config-locating flags and env vars as every other command; see
-[Discovery and overrides](config-discovery.md).
+[Discovery and location flags](config-discovery.md).
 
 ## sous config set
 
@@ -131,6 +131,15 @@ which is created in `.sous/conf.d/` when it does not exist:
 
 ```bash
 sous config set compilation.includeSourceComments false --file 600-settings.jsonc
+```
+
+With `--for-me`, `--for-me-everywhere` or `--for-this-checkout` the value goes to an
+[override](config-overrides.md#writing-overrides-from-the-command-line) instead, outside the project:
+`conf.d/100-config.jsonc` in the override folder, or the file name `--file` gives there. Its number puts it
+before the managed `5xx` files in that folder, as the main config comes before the project's own `conf.d/`.
+
+```bash
+sous config set compilation.includeSourceComments true --for-me
 ```
 
 Every other line of the file stays byte for byte, in YAML as in JSON. Two YAML cases are the

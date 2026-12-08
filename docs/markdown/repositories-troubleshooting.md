@@ -342,7 +342,7 @@ It is also the one `SOUS_*` variable that may be set in a project's env file, be
 decide which project is active, so a project needing its own store can say
 `SOUS_HOME=~/caches/sous-home` in `.sous/.env.local`. An env override file cannot set it, because it
 decides where the overrides are listed. A bare or whitespace-only value counts as unset, and a leading `~` expands;
-compare [Discovery and overrides](config-discovery.md), where `SOUS_CONFIG`, `SOUS_DIR` and
+compare [Discovery and location flags](config-discovery.md), where `SOUS_CONFIG`, `SOUS_DIR` and
 `SOUS_CONFD` are read from the real environment only.
 
 ## A private repository sous cannot read

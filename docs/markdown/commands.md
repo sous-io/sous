@@ -33,12 +33,28 @@ missing first.
 Every command that works on a project takes `-c, --config <path>` (also `--sous-config`), `--sous-dir <path>`
 and `--sous-confd <path>`. They point sous at a config file, a `.sous/` directory or a `conf.d/` directory
 instead of the one walk-up discovery would find. The environment variables `SOUS_CONFIG`, `SOUS_DIR` and
-`SOUS_CONFD` do the same; a flag beats its variable. See [Discovery and overrides](config-discovery.md).
+`SOUS_CONFD` do the same; a flag beats its variable. See [Discovery and location flags](config-discovery.md).
 
 ?> `repo init`, `repo release` and `repo submit` take none of these. They work on a recipe repository, which
 they find by its `sous.repo.yaml`, not through a project's config. (A recipe repository is also a sous project,
 with a `.sous/` of its own, but these commands do not locate the repository through it.) `repo submit` may also be run from a project, which it
 finds by walking up from the working directory.
+
+## Override flags
+
+The commands that change config or answers take four flags that say who the change is for; pass at most
+one. Each command's help names its default. See [Overrides](config-overrides.md#writing-overrides-from-the-command-line).
+
+- `--for-everyone`: the project's committed config (`.sous/conf.d/`, `.sous/.env`).
+- `--for-me`: an override on this machine for this project, in every checkout and worktree
+  (`$SOUS_HOME/overrides/projects/<name>/`).
+- `--for-me-everywhere`: an override on this machine for every project (`$SOUS_HOME/overrides/everywhere/`).
+- `--for-this-checkout`: an override on this machine for this checkout alone
+  (`$SOUS_HOME/overrides/paths/<project folder>/`).
+
+`tool` commands default to `--for-me`; `plugin enable|disable`, `config set`, `set`, `unset`, `repo add|remove|trust`
+and `subscription add|remove|enable|disable` default to `--for-everyone`; `vars ask` stores a shared variable's
+answer `--for-everyone` and a local one's or a secret's `--for-me`. `launch-config` commands take none.
 
 ## Flags that answer questions
 
@@ -576,8 +592,9 @@ See [Version settings](repositories-consuming.md#version-settings) for what each
   `null` and `unset` clear a setting. It writes the subscription or repository entry when one exists, and the
   `versions` entry otherwise, then resolves the lockfile again and builds. `--dry-run` shows what would change
   and writes nothing, `--no-build` skips the build, and `--yes` answers the question a range no published
-  version satisfies asks.
-- `unset` clears a setting on the refs named, or on every subscription with `--all`.
+  version satisfies asks. The [override flags](#override-flags) choose where it writes, `--for-everyone` by
+  default: `sous set always-pull workflow on --for-me` writes the override for this project instead.
+- `unset` clears a setting on the refs named, or on every subscription with `--all`; it takes the same flags.
 - `get` shows the value in effect and where it comes from: `sous get <setting> <ref...>` for the refs named,
   `sous get <ref>` every setting of one ref, and `sous get <setting>` one setting for every recipe the lockfile
   pins.
@@ -626,6 +643,11 @@ problem it finds, asking before each fix. Its checks, in order:
 7. Every assertion on the files sous edits holds, checked without writing anything. A failed assertion at level
    error is a problem; one at level warn is a warning. No fix.
 8. The files sous wrote are present and unchanged (fix: build).
+
+Between checks 5 and 6, a check that every override entry sous wrote into `$SOUS_HOME/global.config.jsonc`
+still applies to a project sous has written overrides for (fix: remove the entries that do not). A project
+renamed or moved after `--for-me` wrote for it leaves its entry behind; see
+[Overrides](config-overrides.md#writing-overrides-from-the-command-line). It is a warning, not a problem.
 
 Plugins add checks of their own. `--dry-run` reports and changes nothing (a recipe it has to download to
 read goes to a temporary directory removed when it ends, and it says so); `--yes` applies every fix without asking and takes the
@@ -709,7 +731,8 @@ sous plugin show
 ### `sous plugin enable NAME`, `sous plugin disable NAME`
 
 Lets a plugin load in this project, or stops it from loading, by writing `plugins."<name>".enabled` to
-`.sous/conf.d/540-tools.jsonc`, then builds. `NAME` is the plugin's package name, or its short name when one
+`.sous/conf.d/540-tools.jsonc`, then builds. The [override flags](#override-flags) choose another place, with
+`--for-everyone` the default: `--for-me` writes `540-tools.jsonc` in the override for this project instead. `NAME` is the plugin's package name, or its short name when one
 loaded plugin has it (`codex` for `@sous-io/sous-plugin-codex`); the setting is stored under the full name.
 `--no-build` skips the build and `--dry-run` shows the change and writes nothing. A file applied after
 `540-tools.jsonc` that sets the same value still decides it, and the command warns naming that file.
@@ -730,9 +753,11 @@ sous help repo add
 
 ## tool
 
-Turns coding agents on or off for the project and changes how `sous launch` starts them. Each command writes
-`.sous/conf.d/540-tools.jsonc` key by key, so comments there survive, and `--dry-run` shows the change and writes
-nothing.
+Turns coding agents on or off and changes how `sous launch` starts them. Each command writes a
+`540-tools.jsonc` key by key, so comments there survive, and `--dry-run` shows the change and writes nothing.
+Where it writes is chosen by the [override flags](#override-flags), with `--for-me` the default: the override for
+this project on this machine, so turning a tool on for yourself changes nothing the project commits.
+`--for-everyone` writes the project's `.sous/conf.d/540-tools.jsonc`.
 
 - `sous tool list` lists every tool sous knows (those a plugin knows, and those written under `tools`), whether
   it is on, and which file set that ("its default" when nothing did).
@@ -748,6 +773,7 @@ nothing.
 sous tool enable codex
 sous tool add-arg claude-code -- --model opus
 sous tool disable claude-code --no-build
+sous tool enable codex --for-everyone
 ```
 
 ## launch-config
@@ -781,10 +807,18 @@ Inspects the built configuration; see [Inspecting and validating](config-inspect
   changed it, each named in full, and each value as pretty-printed JSON, never cut short.
 - `sous config validate` checks the config against its schema, then resolves every variable, which is what
   finds circular and undefined `${var}` references.
+- `sous config set PATH [VALUE]` writes one value, key by key, so comments and formatting stay; the value is
+  read as JSON when it is valid JSON, else as text, and `--unset` removes the key. It writes `sous.config.*`,
+  or the file `--file` names (a `conf.d/` file name, or a path from the project root). The
+  [override flags](#override-flags) choose another place, with `--for-everyone` the default: with one of the
+  others it writes `conf.d/100-config.jsonc` in that override, or the file name `--file` gives there.
+  `--dry-run` shows the change and writes nothing.
 
 ```bash
 sous config show | jq .compilation
 sous config get repos.the-pantry.url --layers
+sous config set compilation.includeSourceComments false
+sous config set compilation.includeSourceComments true --for-me
 ```
 
 ## override
@@ -812,6 +846,8 @@ Manages the recipe repositories the project trusts; see [Repositories](repositor
 - `repo remove` stops trusting a repository and removes everything it brought in, after listing what goes.
 - `repo list` lists the trusted repositories, with each one's always-pull setting and range; `--verbose` adds
   the namespaces each publishes.
+- `repo add`, `repo remove` and `repo trust` take the [override flags](#override-flags), `--for-everyone` by
+  default; `--for-me` trusts a repository for yourself, in the override for this project.
 
 ```bash
 sous repo add https://github.com/sous-io/the-pantry --name recipes
@@ -945,10 +981,14 @@ Manages which recipes the project subscribes to. `REF` is `namespace` or `namesp
   `conf.d/510-subscriptions.jsonc`, leaving the rest of that file as it is.
 - `subscription list` lists the subscriptions, switched-off ones included, with the range and always-pull setting
   in effect, their pins and latest versions.
+- `add`, `remove`, `enable` and `disable` take the [override flags](#override-flags), `--for-everyone` by
+  default. With another one they write `510-subscriptions.jsonc` in that override, and a subscription only an
+  override holds is pinned in the override lockfile, never in `.sous/sous.lock.json`.
 
 ```bash
 sous subscribe workflow/task-files@^1.2.0 --answer apiUrl=https://api.example.com
 sous subscription disable tool-usage/automated-browser-tasks
+sous subscription add workflow/task-files --for-me
 sous sub ls
 ```
 
@@ -996,9 +1036,12 @@ Inspects the questions the project's recipes ask, and the answers they hold; see
   recipes names it as "this project's own recipe (its working copy)" instead of a version and a repository.
 - `vars show NAME` shows everything about one variable. `NAME` may also be an environment variable name that
   answers it.
-- `vars ask [NAME]` asks the questions and stores the answers in the `.sous` env files. `--save-shared` stores
-  every answer of the run in `.sous/.env` (committed), and `--save-locally` in `.sous/.env.local` (this machine
-  only); the two cannot be used together. A secret or machine-specific variable headed for the committed `.env` is warned about and needs a yes (`--yes`).
+- `vars ask [NAME]` asks the questions and stores the answers: a shared variable's in `.sous/.env`
+  (`--for-everyone`), a local variable's or a secret's in the env override for this project on this machine
+  (`--for-me`). One of the [override flags](#override-flags) sends every answer of the run to one place:
+  `--for-everyone`, `--for-me`, `--for-me-everywhere`, or `--for-this-checkout` (`.sous/.env.local`). The older
+  `--save-shared` and `--save-locally` still mean `--for-everyone` and `--for-this-checkout`. A secret or
+  machine-specific variable headed for the committed `.env` is warned about and needs a yes (`--yes`).
 
 ```bash
 sous vars show workflow/task-files.apiUrl

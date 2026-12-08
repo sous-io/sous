@@ -139,9 +139,10 @@ question takes yes or no, in any of the [yes-or-no spellings](commands.md#yes-or
 default capitalized in `[Y/n]` or `[y/N]`. An answer that does not fit
 the definition is refused with the reason, and the question is asked again.
 
-An answer goes to the file its definition's `scope` names: `.sous/.env`, or `.sous/.env.local` for a
-machine-specific variable or a secret. `--save-locally` and `--save-shared` send every answer of a run to
-one file instead. Sending a secret, or a variable the publisher declared machine-specific, to the committed
+An answer goes where its definition's `scope` says: `.sous/.env` for a shared variable, or the env
+[override](config-overrides.md) for this project on this machine for a machine-specific variable or a secret
+(see [Where answers are stored](#where-answers-are-stored)). An override flag sends every answer of a run to
+one place instead. Sending a secret, or a variable the publisher declared machine-specific, to the committed
 file is allowed; sous says what that means and asks you to confirm, which is informed consent rather than a
 locked door:
 
@@ -191,12 +192,28 @@ compares with `== nil` (unanswered) and `== ""` (answered empty).
 
 ## Where answers are stored
 
-Answers live in your project's env files, and nowhere else:
+Answers live in env files:
 
-| File | Committed | Holds |
+| File | Committed | Holds by default |
 |------|-----------|-------|
 | `.sous/.env` | yes | Shared answers (`scope: shared`), the team's defaults |
-| `.sous/.env.local` | no, gitignored | Machine-specific answers (`scope: local`) and every secret |
+| `$SOUS_HOME/overrides/projects/<name>/.env` | no, outside the project | Machine-specific answers (`scope: local`) and every secret, for this project in every checkout and worktree |
+| `.sous/.env.local` | no, gitignored | Answers stored with `--for-this-checkout`, for this checkout alone |
+
+`sous vars ask` takes the [override flags](config-overrides.md#writing-overrides-from-the-command-line), which
+send every answer of the run to one place:
+
+| Flag | Stores every answer in |
+|------|------------------------|
+| `--for-everyone` | `.sous/.env`; the default for shared variables |
+| `--for-me` | the env override for this project, `$SOUS_HOME/overrides/projects/<name>/.env`; the default for local variables and secrets |
+| `--for-me-everywhere` | the env override for every project on this machine, `$SOUS_HOME/overrides/everywhere/.env` |
+| `--for-this-checkout` | `.sous/.env.local` |
+
+The first answer stored in an override folder lists its `.env` in `$SOUS_HOME/global.config.jsonc`, so every
+later command reads it. A project with no `name` keeps its `--for-me` answers under its main checkout's folder
+instead, and the command says so. `--save-shared` and `--save-locally`, the older spellings of
+`--for-everyone` and `--for-this-checkout`, still work.
 
 Sous edits them the way a careful person would: exactly one value line is rewritten or appended, and
 comments, blank lines, ordering and quoting survive untouched. A new entry gets a generated header comment:
@@ -230,7 +247,7 @@ mean different things, move one answer up a rung and the more specific name wins
 Each rung is looked up in four places, in this order: the real shell environment, then `.sous/.env.local`,
 then the env [override](config-overrides.md) files, then `.sous/.env`. So `SOUS_VAR_API_URL=... sous build`
 beats every file, and a machine-specific answer beats the team's committed default; see
-[Discovery and overrides](config-discovery.md). `sous vars show` says which of the four gave an answer.
+[Discovery and location flags](config-discovery.md). `sous vars show` says which of the four gave an answer.
 
 !> Candidate names are only ever GENERATED and looked up, never parsed back into scopes. The underscore is
 both the delimiter and a legal identifier character, so no parse would be trustworthy.
@@ -310,8 +327,10 @@ lists them and asks which one, and `--accept-first` takes the first.
 | `sous vars ask --all` | Asks every variable again, including the ones already answered |
 | `sous vars ask --accept-first` | When the name matches several things, takes the first one listed |
 | `sous vars ask --file <path>` | Reads definitions from a standalone definitions file |
-| `sous vars ask --save-locally` | Stores every answer of the run in `.sous/.env.local` (gitignored, this machine only) |
-| `sous vars ask --save-shared` | Stores every answer of the run in `.sous/.env` (committed); a secret or machine-specific variable sent there needs a yes (`--yes`). It cannot be used with `--save-locally` |
+| `sous vars ask --for-everyone` | Stores every answer of the run in `.sous/.env` (committed); a secret or machine-specific variable sent there needs a yes (`--yes`) |
+| `sous vars ask --for-me` | Stores every answer of the run in the env override for this project on this machine |
+| `sous vars ask --for-me-everywhere` | Stores every answer of the run in the env override for every project on this machine |
+| `sous vars ask --for-this-checkout` | Stores every answer of the run in `.sous/.env.local` (gitignored, this checkout only). Only one of the four flags may be given |
 | `sous vars ask --answer <name>=<value>` | Answers one question ahead of time; repeat it for each answer |
 | `sous vars ask --answers-file <path>` | Reads answers from a YAML, JSON, JSONC or `.env` file of `name: value` pairs |
 | `sous vars ask --dry-run` | Reports what would be asked and written, without writing anything; with no terminal, it lists the questions it would ask instead of failing |
