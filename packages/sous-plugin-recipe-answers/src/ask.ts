@@ -5,8 +5,9 @@
  * nothing answers it, or when the answer in scope no longer fits the definition. An answer already
  * there is kept and reported with where it came from.
  *
- * Answers are stored in the project's env files: `.sous/.env` for shared ones, committed with the
- * project, and `.sous/.env.local` for machine-specific values and every secret, which git ignores.
+ * Answers are stored in `.sous/.env` for shared ones, committed with the project, and in the env
+ * override for this project (`--for-me`) for machine-specific values and every secret, which stays
+ * on this machine. An override flag sends every answer of a run to one place instead.
  *
  * Several recipes may define a variable of the same name. Their definitions arrive already combined
  * (`combineSharedNames` in `definitions.ts`), so one question is asked under the strictest of them,
@@ -20,30 +21,29 @@
  */
 
 import { indicatesEnabled, LogLevel, NonInteractiveError, type Prompter, type Reporter } from "@sous-io/sous-plugin-api";
-import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
 import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import { recipeKey } from "./definitions.js";
 import { describeSource, ENV_FILE_NAMES, type Ladder, RUNG_LABELS } from "./ladder.js";
 import { formatMappingTarget, mappingTargetFor } from "./mappings.js";
 import { answerFileFor, displayValue } from "./sources.js";
-import type { AnsweredVariable, ApplicableAnswer, DefinedVariable, LadderCandidate, ResolvedAnswer, VarsAskResult } from "./types.js";
+import type { AnsweredVariable, AnswerFile, ApplicableAnswer, DefinedVariable, LadderCandidate, ResolvedAnswer, VarsAskResult } from "./types.js";
 import { allowsEmpty, isEmptyAnswer, validateAnswer } from "./validate.js";
 
 /** Where an answer is stored: which env file, under which name. */
 export interface StoragePlan {
-    readonly file: EnvFileKind;
+    readonly file: AnswerFile;
     readonly envName: string;
 }
 
 /** Writing what `vars.ask` stores. Its methods do nothing on a dry run but say where they would write. */
 export interface AnswerStore {
-    /** The path of an env file. */
-    envPath(file: EnvFileKind): string;
+    /** The path of an env file; for `override`, the `.env` of the run's override folder. */
+    envPath(file: AnswerFile): string;
     /** The path of the mapping file. */
     mappingPath(): string;
     /** Writes one answer. */
-    writeAnswer(file: EnvFileKind, envName: string, value: string, comment: string): Promise<void>;
+    writeAnswer(file: AnswerFile, envName: string, value: string, comment: string): Promise<void>;
     /** Writes one mapping record; returns the file. */
     writeMapping(envName: string, target: string): Promise<string>;
 }
@@ -56,8 +56,8 @@ export interface AskRun {
     /** What a hidden value prints as. */
     readonly hidden: string;
     readonly dryRun: boolean;
-    /** The env file every answer of this run goes to (`--save-locally` or `--save-shared`); unset means each answer's own. */
-    readonly envFile?: EnvFileKind;
+    /** The env file every answer of this run goes to (an override flag); unset means each answer's own. */
+    readonly envFile?: AnswerFile;
     /** `--yes`: the committed file may receive a secret or machine-specific answer without asking. */
     readonly yes?: boolean;
     /** Called once, before the run reports anything while it runs (a warning, a note, a question). */
@@ -250,12 +250,12 @@ export function committedFileWarning(variable: DefinedVariable, file: string): s
 }
 
 /**
- * Where an answer goes: the file `--save-locally` or `--save-shared` chose for the run, else the file given. Returns
+ * Where an answer goes: the file an override flag chose for the run, else the file given. Returns
  * false when the answer would reach the committed file against its recipe's wishes and the
  * person answering declined (or `--yes` was not passed and nobody can be asked).
  */
-async function allowedFile(variable: DefinedVariable, file: EnvFileKind, run: AskRun): Promise<boolean> {
-    if (file !== "shared" || run.envFile !== "shared" || answerFileFor(variable.definition) !== "local" || run.yes === true) {
+async function allowedFile(variable: DefinedVariable, file: AnswerFile, run: AskRun): Promise<boolean> {
+    if (file !== "shared" || run.envFile !== "shared" || answerFileFor(variable.definition) === "shared" || run.yes === true) {
         return true;
     }
 
@@ -727,7 +727,7 @@ export function askSummary(result: VarsAskResult, hidden: string): string[] {
         lines.push(result.dryRun ? "Answers that would be stored:" : "Answers stored:");
 
         for (const entry of result.answered) {
-            lines.push(`  ${entry.variable.definition.name}  ${entry.value}  (${entry.envName} in ${ENV_FILE_NAMES[entry.file]})`);
+            lines.push(`  ${entry.variable.definition.name}  ${entry.value}  (${entry.envName} in ${entry.file === "override" ? entry.filePath : ENV_FILE_NAMES[entry.file]})`);
 
             if (entry.mapping !== undefined) {
                 lines.push(`    mapped to ${entry.mapping.target} in the conf.d layer`);

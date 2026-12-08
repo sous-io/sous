@@ -1134,6 +1134,9 @@ importers:
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
     devDependencies:
       '@sous-io/sous-lib-core':
         specifier: workspace:*

@@ -14,6 +14,7 @@
  */
 
 import { LogLevel, SousError, type Context } from "@sous-io/sous-plugin-api";
+import { chosenOverrideScope, OVERRIDE_SCOPE_FLAGS, type OverrideScopeInput, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
 import type { AnswerFlags, OutstandingRecommendation, RecommendationFlags, RecommendationOutcome, SubscriptionAddResult } from "../types.js";
 import { setRecommendationDeclined } from "./project.js";
 import { stillOutstanding } from "./recommendations.js";
@@ -77,9 +78,12 @@ export const PENDING_FOOTER =
  */
 export async function offerRecommendations(
     ctx: Context,
-    flags: RecommendationFlags & AnswerFlags & { readonly yes?: boolean },
+    flags: RecommendationFlags & AnswerFlags & OverrideScopeInput & { readonly yes?: boolean },
     found: readonly OutstandingRecommendation[],
 ): Promise<RecommendationOutcome> {
+    // An accepted or declined recommendation is written where the command writes.
+    const scope = chosenOverrideScope(flags, "everyone", "subscription.add");
+    const scopeFlag = scope === "everyone" ? {} : { [OVERRIDE_SCOPE_FLAGS[scope].property]: true };
     const accepted: OutstandingRecommendation[] = [];
     const declined: OutstandingRecommendation[] = [];
     const pending: OutstandingRecommendation[] = [];
@@ -101,7 +105,7 @@ export async function offerRecommendations(
         }
 
         if (choice === "decline") {
-            await setRecommendationDeclined(ctx.services.get("confd.managed"), recommendation.target, true);
+            await setRecommendationDeclined(writeTargetFor(ctx, scope, { quiet: true }).managed, recommendation.target, true);
             ctx.configChanged();
             await ctx.refreshConfig();
             declined.push(recommendation);
@@ -114,6 +118,7 @@ export async function offerRecommendations(
                     ref: recommendation.ref,
                     recommendedBy: recommendation.recommendedBy,
                     noBuild: true,
+                    ...scopeFlag,
                     ...(flags.yes === true ? { yes: true } : {}),
                     ...(flags.acceptRecommendations === true ? { acceptRecommendations: true } : {}),
                     ...(flags.declineRecommendations === true ? { declineRecommendations: true } : {}),

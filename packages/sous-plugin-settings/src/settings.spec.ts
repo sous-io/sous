@@ -113,23 +113,25 @@ describe("runSet() and runUnset()", () => {
      * runSet and runUnset should hand the setting the changes and the flags, `--all` with the
      * value alone, and refuse refs beside `--all`.
      *
-     * runSet({ setting: "always-pull", refs: ["on"], all: true }, ctx); // change({ changes: [], all: { value: true } })
+     * runSet({ setting: "always-pull", refs: ["on"], all: true }, ctx); // change({ changes: [], all: { value: true }, scope: "everyone" })
+     * runUnset({ setting: "always-pull", all: true, forMe: true }, ctx); // change({ changes: [], all: { value: undefined }, scope: "me" })
      */
-    it("should hand the setting what to change", async () => {
+    it("should hand the setting what to change, and where", async () => {
         const setting = fakeSetting("always-pull");
         const ctx = contextWith([setting]);
 
         await runSet({ setting: "always-pull", refs: ["workflow", "on"], dryRun: true }, ctx);
-        await runSet({ setting: "always-pull", refs: ["off"], all: true }, ctx);
+        await runSet({ setting: "always-pull", refs: ["off"], all: true, forMeEverywhere: true }, ctx);
         await runUnset({ setting: "always-pull", refs: ["workflow"], noBuild: true }, ctx);
-        await runUnset({ setting: "always-pull", all: true }, ctx);
+        await runUnset({ setting: "always-pull", all: true, forMe: true }, ctx);
 
         expect(setting.changes).toEqual([
-            { changes: [{ ref: "workflow", value: true }], dryRun: true },
-            { changes: [], all: { value: false } },
-            { changes: [{ ref: "workflow", value: undefined }], noBuild: true },
-            { changes: [], all: { value: undefined } },
+            { scope: "everyone", changes: [{ ref: "workflow", value: true }], dryRun: true },
+            { scope: "me-everywhere", changes: [], all: { value: false } },
+            { scope: "everyone", changes: [{ ref: "workflow", value: undefined }], noBuild: true },
+            { scope: "me", changes: [], all: { value: undefined } },
         ]);
+        await expect(runSet({ setting: "always-pull", refs: ["a", "on"], forMe: true, forThisCheckout: true }, ctx)).rejects.toThrow('The input to "set" is not valid.');
         await expect(runSet({ setting: "always-pull", refs: ["a", "on"], all: true }, ctx)).rejects.toThrow("With --all, 'sous set always-pull' takes the value alone, and no refs.");
         await expect(runUnset({ setting: "always-pull", refs: ["a"], all: true }, ctx)).rejects.toThrow("Name refs or pass --all, not both.");
         await expect(runUnset({ setting: "always-pull" }, ctx)).rejects.toThrow("'sous unset always-pull' needs at least one ref, or --all.");

@@ -22,7 +22,8 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@sous-io/sous-plugin-api": "workspace:*"
+    "@sous-io/sous-plugin-api": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*"
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*"

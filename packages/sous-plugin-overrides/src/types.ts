@@ -209,7 +209,8 @@ export interface OverrideWriteTarget {
 
 /**
  * Where a config write for a scope goes: the project's managed files for `everyone`, else the
- * override folder's (reporting the target's notice, if any, through `ctx.reporter`).
+ * override folder's, reporting the target's notice, if any, through `ctx.reporter` (unless `quiet`,
+ * for a second write in the same command).
  *
  * ```ts
  * const { managed } = writeTargetFor(ctx, "me");
@@ -217,7 +218,11 @@ export interface OverrideWriteTarget {
  * // writes ~/.sous/overrides/projects/Sous/conf.d/540-tools.jsonc, and lists that folder in global.config.jsonc
  * ```
  */
-export function writeTargetFor(ctx: Pick<Context, "services" | "reporter">, scope: OverrideScope): { readonly managed: ConfdManaged; readonly target?: OverrideWriteTarget } {
+export function writeTargetFor(
+    ctx: Pick<Context, "services" | "reporter">,
+    scope: OverrideScope,
+    options: { readonly quiet?: boolean } = {},
+): { readonly managed: ConfdManaged; readonly target?: OverrideWriteTarget } {
     if (scope === "everyone") {
         // Looked up only when used: a command that writes its own files reads only `target`.
         return {
@@ -235,7 +240,7 @@ export function writeTargetFor(ctx: Pick<Context, "services" | "reporter">, scop
 
     const target = ctx.services.get("overrides").writeTarget(scope);
 
-    if (target.notice !== undefined) {
+    if (target.notice !== undefined && options.quiet !== true) {
         ctx.reporter.note(target.notice);
     }
 

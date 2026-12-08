@@ -5,6 +5,7 @@
  */
 
 import { SousError, type Context } from "@sous-io/sous-plugin-api";
+import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
 import type { NamedRef } from "@sous-io/sous-plugin-refs/types";
 import type { SubscriptionEntry } from "../types.js";
@@ -63,9 +64,9 @@ export interface SubscriptionRemoval {
  * itself is switched off, keeping its pins as `subscription disable` does; one written in the project's own files is not sous's to edit, so that is
  * an error naming the file and `subscription disable`, which switches it off from the managed file.
  */
-export async function planSubscriptionRemoval(ctx: Context, key: string, lock: Lockfile): Promise<SubscriptionRemoval> {
+export async function planSubscriptionRemoval(ctx: Context, key: string, lock: Lockfile, files: ConfdManaged = ctx.services.get("confd.managed")): Promise<SubscriptionRemoval> {
     const configured = configuredSubscriptions(ctx.config);
-    const managed = await managedEntries<SubscriptionEntry>(ctx.services.get("confd.managed"), SUBSCRIPTIONS_LAYER, "subscriptions");
+    const managed = await managedEntries<SubscriptionEntry>(files, SUBSCRIPTIONS_LAYER, "subscriptions");
     const held = keysHeldBySubscription(lock, key);
     const removable = Object.hasOwn(managed, key) && managed[key]?.enabled !== false;
     const builtIn = !removable && isBuiltInEntry(configured[key]);
@@ -103,9 +104,11 @@ export async function planSubscriptionRemoval(ctx: Context, key: string, lock: L
     return { key, optedOut: false, after, stayed: stayedAfter(after, held) };
 }
 
-/** Writes a planned removal to `conf.d/510`: deletes the entry, or records `enabled: false` for a built-in one. */
-export async function writeSubscriptionRemoval(ctx: Context, removal: SubscriptionRemoval): Promise<void> {
-    const managed = ctx.services.get("confd.managed");
+/**
+ * Writes a planned removal to the managed `510-subscriptions.jsonc` (the project's, or an override
+ * folder's): deletes the entry, or records `enabled: false` for a built-in one.
+ */
+export async function writeSubscriptionRemoval(managed: ConfdManaged, removal: SubscriptionRemoval): Promise<void> {
 
     if (removal.optedOut) {
         await writeSubscriptionEntry(managed, removal.key, { enabled: false });

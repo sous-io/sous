@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import { ConfigError, LogLevel, SousError, type Context, type Reporter, type Sous } from "@sous-io/sous-plugin-api";
+import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
+import { chosenOverrideScope, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
 import type { VariableRef } from "@sous-io/sous-plugin-refs/types";
 import semver from "semver";
@@ -127,17 +129,19 @@ export async function addRepo(input: RepoAddInput, ctx: Context): Promise<RepoAd
         return result;
     }
 
+    const { managed } = writeTargetFor(ctx, chosenOverrideScope(input, "everyone", "repo.add"));
+
     // Trust first, fetch second: this is the last gate before its recipes can put files on this machine.
     if (!alreadyTrusted) {
         await ctx.services.get("recipes.trust").confirm(
             [{ name, url, identity: wanted, provider, requiredBy: [{ ref: name, requestedBy: "project" }] }],
-            { ...(input.yes === undefined ? {} : { yes: input.yes }) },
+            { ...(input.yes === undefined ? {} : { yes: input.yes }), managed },
             ctx,
         );
     }
 
     // Written again, so the entry records that a person added it on purpose.
-    await writeRepoEntry(ctx.services.get("confd.managed"), name, {
+    await writeRepoEntry(managed, name, {
         url,
         ...(input.provider === undefined ? {} : { provider: input.provider }),
         addedAt: nowIso(),
@@ -162,10 +166,10 @@ export async function addRepo(input: RepoAddInput, ctx: Context): Promise<RepoAd
 // --- repo.remove ----------------------------------------------------------------------------------
 
 /** The subscriptions that resolve into one repository, split by whether sous may remove them. */
-async function subscriptionsInto(ctx: Context, name: string, lock: Lockfile): Promise<{ removable: string[]; kept: string[] }> {
+async function subscriptionsInto(ctx: Context, name: string, lock: Lockfile, files: ConfdManaged): Promise<{ removable: string[]; kept: string[] }> {
     const fromRepo = new Set(Object.entries(lock.recipes).filter(([, recipe]) => recipe.repo === name).map(([key]) => key));
     const subscriptions = configuredSubscriptions(ctx.config);
-    const managed = await managedEntries(ctx.services.get("confd.managed"), SUBSCRIPTIONS_LAYER, "subscriptions");
+    const managed = await managedEntries(files, SUBSCRIPTIONS_LAYER, "subscriptions");
     const format = ctx.services.get("refs.format");
     const removable: string[] = [];
     const kept: string[] = [];
@@ -273,7 +277,8 @@ export async function removeRepo(input: RepoRemoveInput, ctx: Context): Promise<
         });
     }
 
-    const managedRepos = await managedEntries(ctx.services.get("confd.managed"), REPOS_LAYER, "repos");
+    const { managed } = writeTargetFor(ctx, chosenOverrideScope(input, "everyone", "repo.remove"));
+    const managedRepos = await managedEntries(managed, REPOS_LAYER, "repos");
     const builtIn = !Object.hasOwn(managedRepos, name) && isBuiltInEntry(entry);
 
     // Switching the sous repository off would make the config invalid (`config-keys.ts`); dropping core is the way out.
@@ -291,13 +296,13 @@ export async function removeRepo(input: RepoRemoveInput, ctx: Context): Promise<
 
     const lockService = ctx.services.get("recipes.lock");
     const before = lockService.read();
-    const { removable, kept } = await subscriptionsInto(ctx, name, before);
+    const { removable, kept } = await subscriptionsInto(ctx, name, before, managed);
     const removals = [];
     let after = before;
     const held: string[] = [];
 
     for (const key of removable) {
-        const removal = await planSubscriptionRemoval(ctx, key, after);
+        const removal = await planSubscriptionRemoval(ctx, key, after, managed);
 
         held.push(...keysHeldBySubscription(after, key));
         after = removal.after;
@@ -342,7 +347,7 @@ export async function removeRepo(input: RepoRemoveInput, ctx: Context): Promise<
     }
 
     for (const removal of removals) {
-        await writeSubscriptionRemoval(ctx, removal);
+        await writeSubscriptionRemoval(managed, removal);
     }
 
     const written = await lockService.write(after);
@@ -350,8 +355,6 @@ export async function removeRepo(input: RepoRemoveInput, ctx: Context): Promise<
     if (link !== undefined && link.scope === "project") {
         await ctx.services.get("recipes.links").remove(name, "project");
     }
-
-    const managed = ctx.services.get("confd.managed");
 
     if (builtIn) {
         await writeRepoEntry(managed, name, { enabled: false });
@@ -373,6 +376,7 @@ export async function removeRepo(input: RepoRemoveInput, ctx: Context): Promise<
 
 /** `repo.trust`: trusts a repository by name, URL or identity, or switches a switched-off one back on. */
 export async function trustRepo(input: RepoTrustInput, ctx: Context): Promise<RepoTrustResult> {
+    const { managed } = writeTargetFor(ctx, chosenOverrideScope(input, "everyone", "repo.trust"));
     const trust = ctx.services.get("recipes.trust");
     const already = trust.nameOf(input.repo);
     const dry = input.dryRun === true;
@@ -387,7 +391,7 @@ export async function trustRepo(input: RepoTrustInput, ctx: Context): Promise<Re
     if (off !== undefined && off.enabled === false && input.url === undefined) {
         // Naming a switched-off repository in `repo trust` is the consent; nothing else is asked.
         if (!dry) {
-            await ctx.services.get("confd.managed").edit(REPOS_LAYER, (root) => root.atPath(["repos", input.repo, "enabled"]).set(true));
+            await managed.edit(REPOS_LAYER, (root) => root.atPath(["repos", input.repo, "enabled"]).set(true));
             ctx.configChanged();
         }
 
@@ -407,7 +411,7 @@ export async function trustRepo(input: RepoTrustInput, ctx: Context): Promise<Re
     const provider = ctx.services.get("refs.locations").hostFor(url)?.id;
     const done = await trust.confirm(
         [{ name, url, ...(identity === undefined ? {} : { identity }), ...(provider === undefined ? {} : { provider }), requiredBy: [{ ref: input.repo, requestedBy: "project" }] }],
-        { ...(input.yes === undefined ? {} : { yes: input.yes }), dryRun: dry },
+        { ...(input.yes === undefined ? {} : { yes: input.yes }), dryRun: dry, managed },
         ctx,
     );
 
@@ -613,6 +617,8 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
 
 /** Registers the repository intents. */
 export function registerRepoIntents(sous: Sous): void {
+    const scopes = overrideScopeFlags("everyone");
+
     sous.intents.add({
         intent: "repo.add",
         requiresProject: true,
@@ -628,6 +634,7 @@ export function registerRepoIntents(sous: Sous): void {
                 },
                 yes,
                 dryRun,
+                ...scopes,
             },
             ["url"],
         ),
@@ -640,7 +647,7 @@ export function registerRepoIntents(sous: Sous): void {
         intent: "repo.remove",
         requiresProject: true,
         summary: "Stop trusting a repository, removing the subscriptions that resolve into it",
-        input: inputSchema<RepoRemoveInput>({ repo: { type: "string", description: "The repository's short name" }, yes, dryRun, noBuild }, ["repo"]),
+        input: inputSchema<RepoRemoveInput>({ repo: { type: "string", description: "The repository's short name" }, yes, dryRun, noBuild, ...scopes }, ["repo"]),
         changesConfig: true,
         cli: { aliases: [["repo", "rm"]], positional: ["repo"], flags: { yes: yesFlagNoTrust } },
         handle: async (input, ctx) => repoRemoveOutputs(ctx, await removeRepo(input, ctx)),
@@ -651,7 +658,7 @@ export function registerRepoIntents(sous: Sous): void {
         requiresProject: true,
         summary: "Trust a repository by name, URL or identity",
         input: inputSchema<RepoTrustInput>(
-            { repo: { type: "string", description: "A short name, URL or identity" }, url: { type: "string", description: "Its URL, when the name has none recorded" }, yes, dryRun },
+            { repo: { type: "string", description: "A short name, URL or identity" }, url: { type: "string", description: "Its URL, when the name has none recorded" }, yes, dryRun, ...scopes },
             ["repo"],
         ),
         changesConfig: true,

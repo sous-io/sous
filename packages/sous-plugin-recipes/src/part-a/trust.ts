@@ -8,6 +8,7 @@
  */
 
 import { LogLevel, NonInteractiveError, SousError, type ConfigReader, type Reporter, type ServiceReader, type VariableEntry } from "@sous-io/sous-plugin-api";
+import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
 import type { ChainIo, ConfirmTrustOptions, ConfirmTrustResult, MissingRepo, RecipesTrust, RepoEntry } from "../types.js";
 import { USER_ADDED_BY } from "./defaults.js";
 import { trustedRepos, writeRepoEntry } from "./project.js";
@@ -70,8 +71,8 @@ export class Trust implements RecipesTrust {
         }
     }
 
-    async record(missing: readonly MissingRepo[], options: { dryRun?: boolean } = {}): Promise<{ added: string[]; needUrl: string[] }> {
-        const managed = this.services.get("confd.managed");
+    async record(missing: readonly MissingRepo[], options: { dryRun?: boolean; managed?: ConfdManaged } = {}): Promise<{ added: string[]; needUrl: string[] }> {
+        const managed = options.managed ?? this.services.get("confd.managed");
         const added: string[] = [];
         const needUrl: string[] = [];
 

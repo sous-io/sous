@@ -6,6 +6,7 @@
  */
 
 import { definePlugin, jsonSchema, type JsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
+import { overrideScopeFlags } from "@sous-io/sous-plugin-overrides/types";
 import { runGet, runSet, runUnset } from "./settings.js";
 import type { GetInput, SetInput, SettingEntity, UnsetInput } from "./types.js";
 import "./types.js";
@@ -32,6 +33,8 @@ const dryRun: JsonSchema = { type: "boolean", description: "Show what would chan
 const yes: JsonSchema = { type: "boolean", description: "Answer yes to every confirmation" };
 const noBuild: JsonSchema = { type: "boolean", description: "Change it without rebuilding the project afterwards" };
 const acceptFirst: JsonSchema = { type: "boolean", description: "When a ref matches several things, take the first one listed" };
+/** Where `set` and `unset` write: the project's committed config, unless another flag says otherwise. */
+const scopes = overrideScopeFlags("everyone");
 
 function inputSchema<T>(properties: Record<string, JsonSchema>, required: readonly string[]) {
     return jsonSchema<T>({ type: "object", properties, required, additionalProperties: false });
@@ -65,6 +68,7 @@ export const settingsPlugin: PluginDefinition = definePlugin({
                     yes,
                     noBuild,
                     acceptFirst,
+                    ...scopes,
                 },
                 ["setting", "refs"],
             ),
@@ -82,6 +86,7 @@ export const settingsPlugin: PluginDefinition = definePlugin({
                     "sous set always-pull workflow default",
                     "sous set always-pull --all on",
                     "sous set range workflow ^2.0.0 --dry-run",
+                    "sous set always-pull workflow on --for-me",
                 ],
             },
             agent: {
@@ -104,6 +109,7 @@ export const settingsPlugin: PluginDefinition = definePlugin({
                     yes,
                     noBuild,
                     acceptFirst,
+                    ...scopes,
                 },
                 ["setting"],
             ),

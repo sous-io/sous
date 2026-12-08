@@ -9,6 +9,7 @@
  */
 
 import type { Context, IntentOutputs } from "@sous-io/sous-plugin-api";
+import type { OverrideScope, OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
 
 /** One ref and the value it takes; `value: undefined` clears the setting there. */
 export interface SettingChange {
@@ -23,6 +24,11 @@ export interface SettingChangeRequest {
     readonly changes: readonly SettingChange[];
     /** Every target the setting covers (`--all`), with the value they all take. */
     readonly all?: { readonly value: unknown };
+    /**
+     * Where the change is written, as the override flags chose: the project's committed config
+     * (`everyone`, the default when left out) or an override folder.
+     */
+    readonly scope?: OverrideScope;
     readonly dryRun?: boolean;
     readonly yes?: boolean;
     readonly noBuild?: boolean;
@@ -85,8 +91,8 @@ export interface SettingEntity {
     show(request: SettingShowRequest, ctx: Context): Promise<SettingShown[]>;
 }
 
-/** `set`. */
-export interface SetInput {
+/** `set`; the override flags choose where it is written (`--for-everyone` by default). */
+export interface SetInput extends OverrideScopeInput {
     /** The setting's name or one of its aliases. */
     setting: string;
     /** The refs, then the value; or `ref@value` words. With `all`, the value alone. */
@@ -98,8 +104,8 @@ export interface SetInput {
     acceptFirst?: boolean;
 }
 
-/** `unset`. */
-export interface UnsetInput {
+/** `unset`; the override flags choose where it is written (`--for-everyone` by default). */
+export interface UnsetInput extends OverrideScopeInput {
     setting: string;
     refs?: string[];
     all?: boolean;

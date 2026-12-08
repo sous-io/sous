@@ -21,7 +21,7 @@ function sourceLabel(file: string): string {
 }
 
 function envFileName(file: string): string {
-    return (ENV_FILE_NAMES as Readonly<Record<string, string>>)[file] ?? file;
+    return file === "override" ? OVERRIDE_FILE_SHOWN : ((ENV_FILE_NAMES as Readonly<Record<string, string>>)[file] ?? file);
 }
 
 /** `namespace/recipe.name`. */
@@ -143,8 +143,15 @@ export function variableListOutput(listings: readonly VariableListing[], hidden:
     });
 }
 
+/** What an `override` answer file is called where its path is not at hand. */
+const OVERRIDE_FILE_SHOWN = "the env override for this project on this machine (--for-me)";
+
 /** An env file by its full path when the project's `.sous/` directory is known, else by its name. */
 function envFileShown(file: string, sousDir: string | undefined): string {
+    if (file === "override") {
+        return OVERRIDE_FILE_SHOWN;
+    }
+
     return sousDir === undefined ? envFileName(file) : path.join(sousDir, envFileName(file));
 }
 

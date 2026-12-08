@@ -140,6 +140,11 @@ export interface ConfigFilesEnv {
     readSync(): EnvFileValues;
     /** Sets values in one file, surgically: other lines and comments stay; `undefined` removes a name. */
     write(kind: EnvFileKind, entries: Readonly<Record<string, string | undefined>>, options?: EnvFileWriteOptions): Promise<EnvFileChange>;
+    /**
+     * The same edit to an env file anywhere, such as an override folder's `.env`, creating it and its
+     * folder when missing.
+     */
+    writeFile(file: string, entries: Readonly<Record<string, string | undefined>>, options?: EnvFileWriteOptions): Promise<EnvFileChange>;
     /** Parses env file text. */
     parse(text: string): Record<string, string>;
 }
