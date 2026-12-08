@@ -10,7 +10,8 @@ of the `about-sous-recipes` skill; how to handle a missing value is in
 
 - `name` (REQUIRED): camelCase, unique in the manifest. A template reads the answer by this name.
 - `type` (REQUIRED): `string`, `number`, `boolean`, `enum`, `path` or `url`. An `enum` MUST list
-  its options under `validate.enum`.
+  its options under `validate.enum`. A `path` answer (or default) that starts with `~` renders with
+  the home directory in its place (`~/notes` gives `/home/me/notes`); nothing else about it changes.
 - `prompt` (REQUIRED): one plain question.
 - `description` (REQUIRED): in full sentences, what the setting is for, what the default does,
   and what else is acceptable. Shown above the question and by `sous vars show`.

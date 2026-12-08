@@ -4,6 +4,7 @@
  */
 
 import path from "node:path";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { SkillTargetEntity } from "./types.js";
 
 /** One directory skills are written to. */
@@ -24,12 +25,13 @@ export function transformIdFor(targetId: string): string {
 }
 
 /**
- * Turns a configured directory into an output directory. Absolute paths are normalized; a path
- * starting with a variable is left alone; anything else is under the project root, which
- * `sous-plugin-variables` publishes as `${projectRoot}`.
+ * Turns a configured directory into an output directory. A leading `~` is expanded to the home
+ * directory and absolute paths are normalized; a path starting with a variable is left alone;
+ * anything else is under the project root, which `sous-plugin-variables` publishes as
+ * `${projectRoot}`.
  */
 export function outputDir(directory: string): string {
-    const trimmed = directory.trim();
+    const trimmed = expandHome(directory.trim());
 
     if (path.isAbsolute(trimmed)) {
         return stripTrailingSlash(path.normalize(trimmed));

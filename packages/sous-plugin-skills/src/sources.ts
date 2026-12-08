@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { globSync } from "glob";
 import type { ProjectInfo } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { ActiveRecipeContent, ActiveRecipeEntity } from "@sous-io/sous-plugin-recipes/types";
 import type { SkillSource } from "./types.js";
 
@@ -175,12 +176,13 @@ function listFiles(cwd: string, pattern: string, exclude: readonly string[]): st
 }
 
 /**
- * Resolves one of the user's skill directories: absolute, or relative to the project root.
+ * Resolves one of the user's skill directories: absolute (a leading `~` is the home directory), or
+ * relative to the project root.
  * `${projectRoot}` and `${sousDir}` are the project's own directories; any other variable cannot be
  * known while the config is built, so the directory is reported and skipped.
  */
-function resolveProjectDir(entry: string, project: ProjectInfo | undefined): string | { reason: string } {
-    const substituted = entry.replace(/\$\{(projectRoot|sousDir)\}/g, (_match, name: string) => {
+export function resolveProjectDir(entry: string, project: ProjectInfo | undefined): string | { reason: string } {
+    const substituted = expandHome(entry).replace(/\$\{(projectRoot|sousDir)\}/g, (_match, name: string) => {
         if (!project) {
             return _match;
         }

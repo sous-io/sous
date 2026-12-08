@@ -77,14 +77,14 @@ function write(name: string, text: string): string {
 }
 
 /** Evaluates data whose `$file` paths are relative to the temporary folder. */
-function run(data: unknown, options: { vars?: Record<string, string>; harness?: string } = {}) {
+function run(data: unknown, options: { vars?: Record<string, string>; harness?: string; env?: Record<string, string> } = {}) {
     const evaluator = createEvaluator({
         services: services(),
         entities: noEntities,
         project: undefined,
         platform: "linux",
     });
-    const { builder } = fakeBuilder({ _vars: options.vars ?? {} });
+    const { builder } = fakeBuilder({ _vars: options.vars ?? {} }, {}, options.env ?? {});
 
     // The engine gives each config build its harness on the builder.
     Object.assign(builder, { harness: { id: options.harness ?? "" } });
@@ -131,6 +131,17 @@ describe("$file", () => {
         write("hook.txt", 'bash "${CLAUDE_PLUGIN_ROOT}/x.sh"');
 
         expect(run({ command: { $file: "hook.txt" } }).value).toEqual({ command: 'bash "$${CLAUDE_PLUGIN_ROOT}/x.sh"' });
+    });
+
+    /**
+     * A leading `~` is the home directory (the environment's `HOME`).
+     *
+     * { $file: "~/rules.json" } // with HOME=/home/me -> reads /home/me/rules.json
+     */
+    it("should expand a leading tilde to the home directory", () => {
+        write("home/rules.json", "[2]");
+
+        expect(run({ v: { $file: "~/rules.json" } }, { env: { HOME: path.join(dir, "home") } }).value).toEqual({ v: [2] });
     });
 
     /** The path is interpolated for variables: `${shared}/rules.json`. */

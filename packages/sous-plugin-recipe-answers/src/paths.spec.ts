@@ -18,4 +18,13 @@ describe("resolveUserPath()", () => {
     it("should keep an absolute path", () => {
         expect(resolveUserPath("/abs/answers.yaml", { cwd: "/work", project })).toBe("/abs/answers.yaml");
     });
+
+    /**
+     * A leading `~` is the home directory, read from the environment's `HOME`.
+     *
+     * resolveUserPath("~/answers.yaml", { project, env: { HOME: "/home/me" } }); // -> "/home/me/answers.yaml"
+     */
+    it("should expand a leading tilde to the home directory", () => {
+        expect(resolveUserPath("~/answers.yaml", { cwd: "/work", project, env: { HOME: "/home/me" } })).toBe("/home/me/answers.yaml");
+    });
 });

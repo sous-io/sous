@@ -256,6 +256,7 @@ describe("what a handler receives", () => {
     /**
      * The full context (`run`, `services`, the finished config) plus the helpers: `project.root`,
      * `config.get`, `vars.get`, `utils.process.run`, `utils.file.*` and `utils.files.removeMatching`.
+     * A file path starting with `~/` is under the home directory (the engine's `HOME`, here the project).
      */
     it("should give the context and the helpers, working on the project's files", async () => {
         write(tmp.path, "keep.txt", "kept");
@@ -283,6 +284,7 @@ describe("what a handler receives", () => {
                             exists: await tools.utils.file.exists("keep.txt"),
                             missing: await tools.utils.file.exists("nope.txt"),
                             read: await tools.utils.file.read("keep.txt"),
+                            readFromHome: await tools.utils.file.read("~/keep.txt"),
                             readMissing: await tools.utils.file.read("nope.txt"),
                             removed: await tools.utils.file.remove("gone.txt"),
                             removedMissing: await tools.utils.file.remove("gone.txt"),
@@ -307,6 +309,7 @@ describe("what a handler receives", () => {
             exists: true,
             missing: false,
             read: "kept",
+            readFromHome: "kept",
             readMissing: undefined,
             removed: true,
             removedMissing: false,

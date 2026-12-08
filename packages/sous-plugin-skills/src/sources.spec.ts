@@ -1,8 +1,9 @@
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ActiveRecipeEntity } from "@sous-io/sous-plugin-recipes/types";
 import { activeRecipe, contentsConfig, makeTmpDir, standInContents, projectIn, type TmpDir, write } from "../test/helpers.js";
-import { findSkills as findSkillsIn, type FindSkillsInput } from "./sources.js";
+import { findSkills as findSkillsIn, type FindSkillsInput, resolveProjectDir } from "./sources.js";
 
 /**
  * findSkills over active recipes: their manifests' `contents` become `recipes.contents` entries,
@@ -196,5 +197,17 @@ describe("findSkills()", () => {
         const [skill] = findSkills({ recipes: [activeRecipe(recipeDir)], contents: standInContents, include: [], project: undefined }).skills;
 
         expect(skill).toMatchObject({ name: "notes", dir: path.join(recipeDir, "skills"), files: ["notes.tpl.md"] });
+    });
+});
+
+describe("resolveProjectDir()", () => {
+    /**
+     * resolveProjectDir should expand a leading `~` to the home directory, with or without a project.
+     *
+     * resolveProjectDir("~/skills", project); // -> "/home/me/skills"
+     */
+    it("should expand a leading tilde to the home directory", () => {
+        expect(resolveProjectDir("~/skills", projectIn(projectRoot))).toBe(path.join(os.homedir(), "skills"));
+        expect(resolveProjectDir("~/skills", undefined)).toBe(path.join(os.homedir(), "skills"));
     });
 });

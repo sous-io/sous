@@ -10,6 +10,9 @@ path), and in the JSON Schema the package ships as `sous.config.schema.json`.
 Some keys are written by sous commands into the reserved `conf.d/500-*` to `conf.d/599-*` files;
 change those through the command named, never by hand.
 
+A path in any key (and in an env file, a flag, or the answer to a `path` recipe variable) may start
+with `~`: a lone `~` or a leading `~/` is the home directory. `~user/...` is left as written.
+
 ## File Bookkeeping
 
 - `$schema` (`string`): a JSON Schema the file points at, for an editor's completion. Sous ignores

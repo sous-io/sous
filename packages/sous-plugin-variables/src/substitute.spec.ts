@@ -147,12 +147,12 @@ describe("substituteValue()", () => {
 describe("normalizePath()", () => {
     /** Collapses `..` in an absolute path, so prune's prefix checks match. */
     it("should collapse . and .. in an absolute path", () => {
-        expect(normalizePath("/repo/.sous/../.claude/./skills", undefined)).toBe("/repo/.claude/skills");
+        expect(normalizePath("/repo/.sous/../.claude/./skills", "/home/me")).toBe("/repo/.claude/skills");
     });
 
     /** Leaves a relative path alone. */
     it("should leave a relative path alone", () => {
-        expect(normalizePath("docs/../x", undefined)).toBe("docs/../x");
+        expect(normalizePath("docs/../x", "/home/me")).toBe("docs/../x");
     });
 
     /** Expands a leading `~`. */
@@ -160,7 +160,6 @@ describe("normalizePath()", () => {
         expect(normalizePath("~/notes/../x", "/home/me")).toBe("/home/me/x");
         expect(normalizePath("~", "/home/me")).toBe("/home/me");
         expect(normalizePath("~other/x", "/home/me")).toBe("~other/x");
-        expect(normalizePath("~/x", undefined)).toBe("~/x");
     });
 });
 

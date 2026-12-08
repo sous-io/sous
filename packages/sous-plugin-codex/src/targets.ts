@@ -11,6 +11,7 @@
 
 import path from "node:path";
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { SkillTargetEntity } from "@sous-io/sous-plugin-skills/types";
 import { isToolOn } from "@sous-io/sous-plugin-harnesses";
 import { codexHarness, DEFAULT_COMMAND, HARNESS_ID } from "./harness.js";
@@ -41,16 +42,20 @@ const EDITOR_EDITS_KEY = ["editor", "edits"];
 const PROJECT_ROOT_PREFIX = "${projectRoot}/";
 
 /**
- * A path from this plugin's options as a config path: one that starts with `${...}` or is absolute
- * stays as it is; a relative one is put under `${projectRoot}`.
+ * A path from this plugin's options as a config path: a leading `~` is expanded to the home
+ * directory; one that starts with `${...}` or is absolute stays as it is; a relative one is put
+ * under `${projectRoot}`.
  *
  * ```ts
  * configPath("docs/AGENTS.override.md");              // -> "${projectRoot}/docs/AGENTS.override.md"
  * configPath("${projectRoot}/AGENTS.override.md");    // -> unchanged
  * configPath("/srv/app/AGENTS.override.md");          // -> unchanged
+ * configPath("~/AGENTS.override.md");                 // -> "/home/me/AGENTS.override.md"
  * ```
  */
-export function configPath(value: string): string {
+export function configPath(written: string): string {
+    const value = expandHome(written);
+
     if (value.startsWith("${") || path.isAbsolute(value)) {
         return value;
     }

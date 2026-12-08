@@ -5,6 +5,7 @@
 
 import path from "node:path";
 import { ConfigError, type JsonValue } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { VarScope } from "./types.js";
 
 /**
@@ -103,23 +104,15 @@ function walk(value: JsonValue, scope: VarScope, context: string): JsonValue {
 }
 
 /**
- * A substituted path with a leading `~` expanded to the home directory and, when absolute, its `.`
- * and `..` segments collapsed. Relative paths are otherwise left alone: they are resolved later,
- * against a directory this function does not know.
+ * A substituted path with a leading `~` expanded to the home directory (`expandHome`, owned by
+ * sous-plugin-host) and, when absolute, its `.` and `..` segments collapsed. Relative paths are
+ * otherwise left alone: they are resolved later, against a directory this function does not know.
  *
  * Collapsing matters: prune compares tracked files against a `destinationDir` by prefix, so
  * `/repo/.sous/../.claude/skills` must become `/repo/.claude/skills`.
  */
-export function normalizePath(value: string, home: string | undefined): string {
-    let result = value;
-
-    if (home !== undefined && home !== "") {
-        if (result === "~") {
-            result = home;
-        } else if (result.startsWith("~/")) {
-            result = path.join(home, result.slice(2));
-        }
-    }
+export function normalizePath(value: string, home: string): string {
+    const result = expandHome(value, home);
 
     return path.isAbsolute(result) ? path.normalize(result) : result;
 }

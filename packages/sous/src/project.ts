@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Environment, ProjectInfo } from "@sous-io/sous-plugin-api";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 
 /** The config file names looked for in `.sous/`, in this order. */
 export const CONFIG_FILE_NAMES = [
@@ -159,13 +160,7 @@ function blank(value: string | undefined): string | undefined {
 }
 
 function resolvePath(value: string, cwd: string, env: Environment): string {
-    const home = env.HOME;
-
-    if (home !== undefined && (value === "~" || value.startsWith("~/"))) {
-        return path.join(home, value.slice(1));
-    }
-
-    return path.resolve(cwd, value);
+    return path.resolve(cwd, expandHome(value, homeDirectory(env)));
 }
 
 function isDirectory(file: string): boolean {

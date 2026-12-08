@@ -7,6 +7,7 @@
  */
 
 import { definePlugin, jsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
+import { homeDirectory } from "@sous-io/sous-plugin-host";
 import { AnswersService, computeAnswers } from "./answers.js";
 import { DefinitionsService } from "./definitions.js";
 import { asking, varsIntents } from "./intents.js";
@@ -42,7 +43,7 @@ export const recipeAnswersPlugin: PluginDefinition = definePlugin({
         sous.services.add(
             "recipe-answers.answers",
             (_config, ctx) =>
-                new AnswersService(() => computeAnswers(ctx.services.get("recipe-answers.definitions").listSync(), ctx.services.get("recipe-answers.ladder"))),
+                new AnswersService(() => computeAnswers(ctx.services.get("recipe-answers.definitions").listSync(), ctx.services.get("recipe-answers.ladder"), homeDirectory(ctx.env))),
             { lifetime: "config" },
         );
         sous.services.add("recipe-answers.preanswers", (_config, ctx) => new PreanswersService(ctx), { lifetime: "factory" });

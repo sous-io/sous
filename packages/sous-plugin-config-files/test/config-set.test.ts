@@ -151,7 +151,7 @@ describe("parseCliValue() and resolveSetTarget()", () => {
         expect(parseCliValue('"quoted"')).toBe("quoted");
     });
 
-    /** Bare names are conf.d files or main config names; other paths are from the project root. */
+    /** Bare names are conf.d files or main config names; `~` is the home directory; other paths are from the project root. */
     it("should find the file to write", () => {
         const info = project.info();
 
@@ -160,5 +160,6 @@ describe("parseCliValue() and resolveSetTarget()", () => {
         expect(resolveSetTarget(info, "sous.config.yaml")).toBe(path.join(project.sousDir, "sous.config.yaml"));
         expect(resolveSetTarget(info, "configs/x.json")).toBe(path.join(project.root, "configs/x.json"));
         expect(resolveSetTarget(info, "/abs/x.json")).toBe("/abs/x.json");
+        expect(resolveSetTarget(info, "~/x.json", "/home/me")).toBe(path.join("/home/me", "x.json"));
     });
 });

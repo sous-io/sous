@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { outputDir, skillDestinations, transformIdFor } from "./destinations.js";
 import type { SkillFile } from "./types.js";
@@ -15,6 +17,16 @@ describe("outputDir()", () => {
         expect(outputDir("${home}/skills")).toBe("${home}/skills");
         expect(outputDir("/a/b/../c/")).toBe("/a/c");
         expect(outputDir(".")).toBe("${projectRoot}");
+    });
+
+    /**
+     * outputDir should expand a leading `~` to the home directory.
+     *
+     * outputDir("~/skills/"); // -> "/home/me/skills"
+     */
+    it("should expand a leading tilde to the home directory", () => {
+        expect(outputDir("~/skills/")).toBe(path.join(os.homedir(), "skills"));
+        expect(outputDir("~")).toBe(path.normalize(os.homedir()));
     });
 });
 

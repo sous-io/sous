@@ -8,8 +8,8 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import { ConfigError, LogLevel, SousError, type Context, type Reporter, type Sous } from "@sous-io/sous-plugin-api";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
 import type { VariableRef } from "@sous-io/sous-plugin-refs/types";
@@ -49,10 +49,8 @@ export function looksLikeLocalPath(typed: string): boolean {
 }
 
 /** A typed path made absolute: `~` expanded, a relative path resolved against `base`. */
-export function resolveLocalPath(typed: string, base: string, home: string | undefined): string {
-    const expanded = typed === "~" || typed.startsWith("~/") ? path.join(home ?? os.homedir(), typed.slice(1)) : typed;
-
-    return path.resolve(base, expanded);
+export function resolveLocalPath(typed: string, base: string, home: string): string {
+    return path.resolve(base, expandHome(typed, home));
 }
 
 // --- repo.add -------------------------------------------------------------------------------------
@@ -64,7 +62,7 @@ export async function addRepo(input: RepoAddInput, ctx: Context): Promise<RepoAd
     let url = typed;
 
     if (looksLikeLocalPath(typed)) {
-        url = resolveLocalPath(typed, ctx.cwd ?? ctx.project?.root ?? ".", ctx.env.HOME);
+        url = resolveLocalPath(typed, ctx.cwd ?? ctx.project?.root ?? ".", homeDirectory(ctx.env));
 
         // The host that reads the path explains a path mistake (sous-plugin-local: nothing there, a
         // file, no repository manifest); without one, sous checks only that it is a directory.

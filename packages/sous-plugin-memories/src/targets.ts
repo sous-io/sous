@@ -28,11 +28,11 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { parseDocument } from "@sous-io/sous-lib-documents";
 import type { ConfigBuilder, ContributorDefinition, ProjectInfo, ServiceReader } from "@sous-io/sous-plugin-api";
 import type { CompilationOutput, CompilationTarget, CompilationTransformEntity } from "@sous-io/sous-plugin-compiler/types";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import { selectMemories, type MemoryGlobs, type MemoryRecipe } from "./listing.js";
 import type { MemoriesSettings, Memory, MemoryTargetEntity } from "./types.js";
 
@@ -114,7 +114,7 @@ export function inlineMemory(content: string, virtualPath: string): string {
 export function configPath(file: string): string {
     const trimmed = file.trim();
 
-    if (trimmed.startsWith("${") || trimmed.startsWith("~/") || path.isAbsolute(trimmed)) {
+    if (trimmed.startsWith("${") || trimmed === "~" || trimmed.startsWith("~/") || path.isAbsolute(trimmed)) {
         return trimmed;
     }
 
@@ -126,8 +126,7 @@ export function configPath(file: string): string {
  * and `~/` are filled in. A path naming any other variable gives `undefined`.
  */
 export function diskPath(file: string, project: Pick<ProjectInfo, "root" | "sousDir">): string | undefined {
-    const filled = configPath(file)
-        .replace(/^~\//, `${os.homedir()}/`)
+    const filled = expandHome(configPath(file))
         .replace(/\$\{projectRoot\}/g, project.root)
         .replace(/\$\{sousDir\}/g, project.sousDir);
 

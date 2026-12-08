@@ -5,6 +5,7 @@
 
 import path from "node:path";
 import { jsonSchema, type Context } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type {} from "@sous-io/sous-plugin-variables/types";
 import type { LaunchConfig, ToolSettings } from "./types.js";
 
@@ -146,5 +147,5 @@ export function promptFilePath(settings: PartialToolSettings, ctx: Pick<Context,
         return undefined;
     }
 
-    return path.resolve(ctx.project?.root ?? process.cwd(), settings.promptFile);
+    return path.resolve(ctx.project?.root ?? process.cwd(), expandHome(settings.promptFile));
 }

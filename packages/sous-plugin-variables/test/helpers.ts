@@ -9,6 +9,7 @@ import {
     type ProjectInfo,
     type Sous,
 } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { HostPackage, HostSousHome } from "@sous-io/sous-plugin-host/types";
 import { variablesPlugin } from "../src/index.js";
 import type { VariableSourceEntity } from "../src/types.js";
@@ -46,6 +47,8 @@ export const hostStandIn: PluginDefinition = definePlugin({
                 };
             },
             resolve: (...segments) => ["/home/me/.sous", ...segments].join("/"),
+            home: () => "/home/me",
+            expandHome: (value) => expandHome(value, "/home/me"),
         };
 
         sous.services.add("host.package", () => pkg, { lifetime: "singleton" });

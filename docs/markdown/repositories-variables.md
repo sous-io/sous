@@ -427,7 +427,10 @@ answer while everything else, your templates included, renders the first definit
 tells you which names are in play.
 
 An answer is laid in exactly as it is stored: a path stays the string you typed, relative or absolute, and a
-number stays text. A `boolean` is the exception: its answer is `true` or `false` whatever word stored it
+number stays text. A `path` answer, or default, that starts with `~` is the one change: a lone `~` or a leading
+`~/` becomes your home directory, because the file tools agents use do not expand `~`, so `taskFileRoot=~/notes/tasks`
+renders as `/home/you/notes/tasks` and one shared answer in `.sous/.env` works on every machine. A `boolean` is
+the other exception: its answer is `true` or `false` whatever word stored it
 (`yes`, `off`, `1`, `enabled`; see [Yes-or-no values](commands.md#yes-or-no-values)), and a template or a config condition sees a real boolean, so `{% if jiraEnabled %}` and
 `$if: jiraEnabled` take the false branch for an answer, or a default, of `false`. `${jiraEnabled}` still gives
 the text `false`. Compare a boolean with `true`, not with the text `"true"`. A template that needs an absolute path from a relative answer composes one under another

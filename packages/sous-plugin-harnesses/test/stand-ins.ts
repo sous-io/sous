@@ -13,6 +13,7 @@ import { parseDocument } from "@sous-io/sous-lib-documents";
 import { BufferedReporter, definePlugin, IntentOutputs, type JsonObject, type PluginDefinition, type ProjectInfo } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
 import type { MigrationDefinition } from "@sous-io/sous-plugin-migrations/types";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { HostPackage, HostProcesses, HostSousHome, ProcessResult } from "@sous-io/sous-plugin-host/types";
 import harnessesPlugin from "../src/index.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -111,7 +112,7 @@ export function hostStandIn(calls: ProcessCall[]): PluginDefinition {
                 }),
                 resolve: (...segments) => ["/home/me/.sous", ...segments].join("/"),
                 home: () => "/home/me",
-                expandHome: (value) => (value === "~" ? "/home/me" : value.startsWith("~/") ? `/home/me/${value.slice(2)}` : value),
+                expandHome: (value) => expandHome(value, "/home/me"),
             };
 
             sous.services.add("host.processes", () => processesStandIn(calls), { lifetime: "singleton" });

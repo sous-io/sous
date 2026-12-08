@@ -273,7 +273,8 @@ variables:
 ```
 
 - **`name` is camelCase**, and it is how templates refer to the variable. `type` is `string`, `number`,
-  `boolean`, `enum`, `path` or `url`. `required` defaults to true.
+  `boolean`, `enum`, `path` or `url`. `required` defaults to true. A `path` answer that starts with `~` renders with
+  the home directory in its place (see [How a template reads an answer](repositories-variables.md#how-a-template-reads-an-answer)).
 - **A description explains, a prompt asks.** Both `description` and `example` are required, and a manifest missing
   either is refused. Write the description in full sentences: what the setting is for, what the default does, and
   what else is acceptable; write the prompt as one plain question. It is also what `sous vars show <name>` prints.

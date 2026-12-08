@@ -466,7 +466,8 @@ An object whose only key is `$file` stands in for the value a file holds, anywhe
 }
 ```
 
-The path is relative to the file that holds it, and `${name}` variables in it are filled in. A `.json`,
+The path is relative to the file that holds it (a leading `~` is your home directory), and `${name}`
+variables in it are filled in. A `.json`,
 `.jsonc`, `.yaml` or `.yml` file gives its structured value; any other file gives its text. A file whose name
 contains `.tpl.` is rendered as a Liquid template first; no other file's content is interpolated, so
 `${CLAUDE_PLUGIN_ROOT}` in it arrives as it is written. Watch mode rebuilds when the file changes.
@@ -645,3 +646,7 @@ removing](commands.md#backups-before-overwriting-or-removing) for the details.
   survive; put a file of your own outside the band.
 - Any config problem halts sous with a `ConfigError` naming the offending file; there is no
   warn-and-continue.
+- A path you write (in a config value, an env file, a flag such as `sous config set --file`, or the
+  answer to a `path` recipe variable) may start with `~`: a lone `~` or a leading `~/` is your home
+  directory (`$HOME`), so `~/notes/tasks` becomes `/home/you/notes/tasks`. `~user/...` and a `~`
+  anywhere else are left as written.

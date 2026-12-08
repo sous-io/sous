@@ -23,10 +23,11 @@
   },
   "dependencies": {
     "@sous-io/sous-plugin-api": "workspace:*",
-    "@sous-io/sous-plugin-recipes": "workspace:*",
     "@sous-io/sous-plugin-confd": "workspace:*",
     "@sous-io/sous-plugin-config-files": "workspace:*",
     "@sous-io/sous-plugin-formats": "workspace:*",
+    "@sous-io/sous-plugin-host": "workspace:*",
+    "@sous-io/sous-plugin-recipes": "workspace:*",
     "@sous-io/sous-plugin-refs": "workspace:*",
     "@sous-io/sous-plugin-variables": "workspace:*"
   },

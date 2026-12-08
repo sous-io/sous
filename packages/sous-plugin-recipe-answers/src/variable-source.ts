@@ -15,6 +15,7 @@
  */
 
 import type { ContributorDefinition, ServiceReader } from "@sous-io/sous-plugin-api";
+import { homeDirectory } from "@sous-io/sous-plugin-host";
 import type { VariableSourceContext, VariableSourceEntity, VarScope } from "@sous-io/sous-plugin-variables/types";
 import { answersForRecipe, booleanNames, computeAnswers } from "./answers.js";
 import { definitionsFromRecipes } from "./definitions.js";
@@ -37,7 +38,7 @@ export function recipeAnswersSource(
     variables: readonly DefinedVariable[],
     services: Pick<ServiceReader, "get" | "has">,
 ): VariableSourceEntity & { readonly definitions: readonly DefinedVariable[] } {
-    const answers = (ctx: VariableSourceContext): RecipeAnswers => computeAnswers(variables, buildLadder({ services, env: ctx.env, config: ctx.config }));
+    const answers = (ctx: VariableSourceContext): RecipeAnswers => computeAnswers(variables, buildLadder({ services, env: ctx.env, config: ctx.config }), homeDirectory(ctx.env));
     // The recipes with a scope of their own: each defining recipe, and each holder of a version
     // whose variable gets no answer, which renders it empty.
     const scopeKeys = new Set([

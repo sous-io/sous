@@ -13,6 +13,7 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { expandHome } from "@sous-io/sous-plugin-host";
 
 /** A URL that names its scheme, such as `https://` or `ssh://`. */
 const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -77,25 +78,6 @@ export function identityOwnerPath(directory: string, paths: path.PlatformPath = 
 }
 
 /**
- * A leading `~` expanded to a home directory. Only `~` and `~/...` are expanded.
- *
- * ```ts
- * expandHomePath("~/recipes", "/home/me"); // "/home/me/recipes"
- * ```
- */
-export function expandHomePath(value: string, home: string): string {
-    if (value === "~") {
-        return home;
-    }
-
-    if (value.startsWith("~/") || value.startsWith("~\\")) {
-        return path.join(home, value.slice(2));
-    }
-
-    return value;
-}
-
-/**
  * Whether a repository argument is a path rather than a URL. A `file://` URL, an absolute path, a
  * `~` path and an explicitly relative path count outright; a bare segment counts only when a
  * directory of that name is there.
@@ -120,7 +102,7 @@ export function looksLikeLocalPath(value: string, where: { cwd: string; home: st
         return false;
     }
 
-    const expanded = expandHomePath(trimmed, where.home);
+    const expanded = expandHome(trimmed, where.home);
 
     if (path.isAbsolute(expanded) || WINDOWS_ABSOLUTE_PATTERN.test(expanded) || expanded !== trimmed) {
         return true;
@@ -160,5 +142,5 @@ export function resolveRepoArgument(value: string, where: { cwd: string; home: s
         return localRepoPath(trimmed) ?? trimmed;
     }
 
-    return path.resolve(where.cwd, expandHomePath(trimmed, where.home));
+    return path.resolve(where.cwd, expandHome(trimmed, where.home));
 }
