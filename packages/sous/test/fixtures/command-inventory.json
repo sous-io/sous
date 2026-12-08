@@ -581,6 +581,22 @@
         {
           "name": "no-build",
           "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
@@ -611,6 +627,22 @@
         },
         {
           "name": "no-build",
+          "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
           "type": "boolean"
         }
       ],
@@ -735,6 +767,22 @@
         },
         {
           "name": "dry-run",
+          "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
           "type": "boolean"
         }
       ],
@@ -1125,6 +1173,22 @@
         {
           "name": "no-build",
           "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
@@ -1363,6 +1427,22 @@
         {
           "name": "answers-file",
           "type": "string"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
@@ -1428,6 +1508,22 @@
         },
         {
           "name": "no-build",
+          "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
           "type": "boolean"
         }
       ],
@@ -1517,6 +1613,22 @@
         {
           "name": "dry-run",
           "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
@@ -1548,6 +1660,22 @@
         {
           "name": "no-build",
           "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
@@ -1578,6 +1706,22 @@
         },
         {
           "name": "no-build",
+          "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
           "type": "boolean"
         }
       ],
@@ -1627,6 +1771,22 @@
         {
           "name": "dry-run",
           "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
@@ -1661,6 +1821,22 @@
         },
         {
           "name": "dry-run",
+          "type": "boolean"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
           "type": "boolean"
         }
       ],
@@ -1797,6 +1973,22 @@
         {
           "name": "answers-file",
           "type": "string"
+        },
+        {
+          "name": "for-everyone",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me",
+          "type": "boolean"
+        },
+        {
+          "name": "for-me-everywhere",
+          "type": "boolean"
+        },
+        {
+          "name": "for-this-checkout",
+          "type": "boolean"
         }
       ],
       "hidden": false
