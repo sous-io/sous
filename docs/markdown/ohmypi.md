@@ -1,7 +1,7 @@
 # Oh My Pi
 
-Sous can write its instructions and skills for Oh My Pi, the coding agent started with the `omp`
-command, and start it with `sous launch ohmypi`. The part of Sous that does this is the built-in
+Sous can write its instructions and skills for [Oh My Pi](https://omp.sh)
+([source](https://github.com/can1357/oh-my-pi)), the coding agent started with the `omp` command, and start it with `sous launch ohmypi`. The part of Sous that does this is the built-in
 plugin `@sous-io/sous-plugin-ohmypi`.
 
 !> **Untested against Oh My Pi itself.** The files Sous writes follow where Oh My Pi's source code
