@@ -198,6 +198,13 @@ the same major version unless an `@` range says otherwise; a recipe in another r
 by its location, such as `github://example-org/team-recipes/review/wording@^1.0`
 ([references/manifest.md](references/manifest.md) has every form).
 
+A bare sibling ref with no range is fixed at release to `^<the sibling's version at release>`, and
+a published version's range never changes. So when a recipe moves to a new major version, every
+sibling that names it MUST be released again too, or projects cannot resolve the older sibling's
+range. For example, `team/bundle` names `team/helper` with no range while `team/helper` is at
+1.4.0; `team/helper` moves to 2.0.0; until `team/bundle` is released again, its published range
+stays `^1.4.0`.
+
 A `recommends` entry is a ref, or `{ ref, reason }`. Use it for a recipe that makes this one work
 better but that a subscriber could do without, and keep `subscribes` for what this recipe needs.
 The `reason` tells the subscriber what the other recipe adds and when to skip it, point first:

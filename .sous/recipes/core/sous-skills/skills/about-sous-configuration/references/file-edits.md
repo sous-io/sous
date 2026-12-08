@@ -444,6 +444,13 @@ recipe cannot silence another recipe's.
 - **A recipe edit cannot be removed by the project** except by switching the recipe off, or by a
   `conf.d/*.patch.json` file that removes the list item (fragile: its index is never recomputed).
   Overriding the value with a later entry is the usual answer.
+- **A recipe edit that a `$if` on `harness.id` gives to one harness only is skipped** (a known
+  gap, up to at least sous 1.7.0), such as one under `"$if": "harness.id == 'claude-code'"`. The
+  configuration page says such an entry is added to `editor.edits` marked with its harness, but the mark is a `harness` key the entry check does not accept, so the build warns
+  `editor.edits[N] was skipped: 'harness' is not an operation or a setting of an entry.` Condition
+  the edit on one of the recipe's own variable answers instead; for example, a `team/helper` edit
+  to `.claude/settings.json` with `"$if": "useClaudeCode"` rather than
+  `"$if": "harness.id == 'claude-code'"`.
 
 The full page, with more examples and the plugin API for adding entries from code, is
 `editing-files.md` in the installed sous package's `docs/markdown/` folder (the
