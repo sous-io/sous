@@ -14,7 +14,8 @@ import { expandHome, toPosix } from "@sous-io/sous-plugin-host";
 import { LIST_KEYS, readGlobalOverrides } from "./global-file.js";
 import { entryApplies } from "./match.js";
 import { shownPath } from "./reserved.js";
-import { MANAGED_BY_SOUS, type ListedOverride, type OverrideKind, type OverrideSubject, type OverrideTarget, type OverrideWriteScope, type OverrideWriteTarget } from "./types.js";
+import { MANAGED_BY_SOUS } from "./names.js";
+import type { ListedOverride, OverrideKind, OverrideSubject, OverrideTarget, OverrideWriteScope, OverrideWriteTarget } from "./types.js";
 
 /** The file recording the project folders sous wrote overrides for, inside `$SOUS_HOME/overrides`. */
 export const PROJECTS_RECORD_NAME = "projects.json";

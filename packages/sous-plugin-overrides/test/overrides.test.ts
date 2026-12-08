@@ -7,7 +7,8 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { isOverrideContributor, overrideContributorId, type OverrideListResult } from "../src/types.js";
+import { isOverrideContributor, overrideContributorId } from "../src/names.js";
+import type { OverrideListResult } from "../src/types.js";
 import { makeEngine, makeMachine, type TestMachine } from "./helpers.js";
 
 let machine: TestMachine;

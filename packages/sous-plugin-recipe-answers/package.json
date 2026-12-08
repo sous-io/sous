@@ -30,7 +30,8 @@
     "@sous-io/sous-plugin-overrides": "workspace:*",
     "@sous-io/sous-plugin-recipes": "workspace:*",
     "@sous-io/sous-plugin-refs": "workspace:*",
-    "@sous-io/sous-plugin-variables": "workspace:*"
+    "@sous-io/sous-plugin-variables": "workspace:*",
+    "@sous-io/sous-lib-override-flags": "workspace:*"
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*"

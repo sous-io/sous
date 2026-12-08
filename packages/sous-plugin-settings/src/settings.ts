@@ -5,7 +5,7 @@
  */
 
 import { IntentOutput, IntentOutputs, SousError, Table, VariableSet, type Context, type EntityReader, type TableColumn } from "@sous-io/sous-plugin-api";
-import { chosenOverrideScope, type OverrideScope } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope, type OverrideScope } from "@sous-io/sous-lib-override-flags";
 import type { GetInput, GetResult, SetInput, SettingChange, SettingEntity, SettingShown, UnsetInput } from "./types.js";
 
 /** The words that clear a setting, whatever its type. */

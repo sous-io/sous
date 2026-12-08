@@ -7,7 +7,7 @@ import nodePath from "node:path";
 import { applyPatch, getAtPath, isPatch, isPathPrefix, parsePath, pathsOverlap } from "@sous-io/sous-lib-documents";
 import "@sous-io/sous-plugin-variables/types";
 import "@sous-io/sous-plugin-confd/types";
-import { overrideFileOf } from "@sous-io/sous-plugin-overrides/types";
+import { overrideFileOf } from "@sous-io/sous-plugin-overrides";
 import {
     IntentOutputs,
     NotFoundError,

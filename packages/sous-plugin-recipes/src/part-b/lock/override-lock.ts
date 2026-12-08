@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { BuiltConfig, JsonValue, Patch } from "@sous-io/sous-plugin-api";
 import type { LockedRecipe, Lockfile } from "@sous-io/sous-plugin-formats/types";
-import { isOverrideContributor, OVERRIDES_DIR_NAME } from "@sous-io/sous-plugin-overrides/types";
+import { isOverrideContributor, OVERRIDES_DIR_NAME } from "@sous-io/sous-plugin-overrides";
 import { PROJECT_HOLDER } from "../constants.js";
 import { sortKeys } from "../support.js";
 import { emptyLockfile, keysHeldBySubscription, lockedClosure, sortRecipes, withHolders } from "./lockfile-ops.js";

@@ -7,7 +7,7 @@
  */
 
 import type { ConfigBuilder, Environment, JsonValue, Patch, PatchSet } from "@sous-io/sous-plugin-api";
-import type { OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 
 // ---------------------------------------------------------------------------------------------
 // config-files.loader

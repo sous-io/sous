@@ -14,7 +14,7 @@
  */
 
 import { LogLevel, SousError, type Context } from "@sous-io/sous-plugin-api";
-import { chosenOverrideScope, OVERRIDE_SCOPE_FLAGS, type OverrideScopeInput, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope, OVERRIDE_SCOPE_FLAGS, type OverrideScopeInput, writeTargetFor } from "@sous-io/sous-lib-override-flags";
 import type { AnswerFlags, OutstandingRecommendation, RecommendationFlags, RecommendationOutcome, SubscriptionAddResult } from "../types.js";
 import { setRecommendationDeclined } from "./project.js";
 import { stillOutstanding } from "./recommendations.js";

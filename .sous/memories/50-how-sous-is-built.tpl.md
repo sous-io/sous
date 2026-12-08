@@ -21,6 +21,8 @@ The repository is a pnpm workspace. Every package is in `packages/`; run `ls pac
   `src/built-ins.ts`, starts the engine with them and hands the command line to the CLI. Its bundle
   (`packages/sous/dist`) is what ships.
 - `packages/sous-lib-repository-hosts`: code shared by the GitHub, GitLab and local host plugins.
+- `packages/sous-lib-override-flags`: the override flags (`--for-me` and the rest) and where a write for each goes,
+  used by every plugin that writes config.
 
 Rules for working here:
 

@@ -8,7 +8,8 @@ import path from "node:path";
 import { parseDocument } from "@sous-io/sous-lib-documents";
 import { ConfigError, type Environment } from "@sous-io/sous-plugin-api";
 import { resolveSousHomePaths } from "@sous-io/sous-plugin-host";
-import { GLOBAL_CONFIG_FILE_NAME, OVERRIDES_DIR_NAME, type ListedOverride, type OverrideKind, type OverrideTarget } from "./types.js";
+import { GLOBAL_CONFIG_FILE_NAME, OVERRIDES_DIR_NAME } from "./names.js";
+import type { ListedOverride, OverrideKind, OverrideTarget } from "./types.js";
 
 /** The `type` values `applyTo` accepts, in the order error messages list them. */
 export const TARGET_TYPES = ["path", "name"] as const;

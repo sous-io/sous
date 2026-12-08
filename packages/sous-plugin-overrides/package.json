@@ -28,7 +28,8 @@
     "@sous-io/sous-plugin-config-files": "workspace:*",
     "@sous-io/sous-plugin-doctor": "workspace:*",
     "@sous-io/sous-plugin-git": "workspace:*",
-    "@sous-io/sous-plugin-host": "workspace:*"
+    "@sous-io/sous-plugin-host": "workspace:*",
+    "@sous-io/sous-lib-override-flags": "workspace:*"
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*",

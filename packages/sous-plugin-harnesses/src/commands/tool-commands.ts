@@ -3,7 +3,7 @@
  * settings (`tools.<id>`). Every write goes through {@link applyChange}.
  */
 
-import { chosenOverrideScope } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope } from "@sous-io/sous-lib-override-flags";
 import { InputError, IntentOutput, IntentOutputs, Table, type Context, type TableColumn } from "@sous-io/sous-plugin-api";
 import { isKnownTool, toolName } from "../resolve.js";
 import { TOOLS_KEY } from "../settings.js";

@@ -36,7 +36,7 @@ import type {
 } from "@sous-io/sous-plugin-formats/types";
 import type {} from "@sous-io/sous-plugin-compiler/types";
 import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
-import type { OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 import type { CanonicalRepository, NamedRef, RefLocation, RepositoryLocator, SousRef } from "@sous-io/sous-plugin-refs/types";
 
 // =============================================================================================

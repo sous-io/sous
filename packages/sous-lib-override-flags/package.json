@@ -1,0 +1,30 @@
+{
+  "name": "@sous-io/sous-lib-override-flags",
+  "version": "1.7.0",
+  "description": "The override flags (--for-everyone, --for-me, --for-me-everywhere, --for-this-checkout) that every command writing config or env values takes, and where a write for each goes.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@sous-io/sous-plugin-api": "workspace:*"
+  },
+  "devDependencies": {
+    "@sous-io/sous-plugin-confd": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false
+}

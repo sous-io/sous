@@ -6,7 +6,7 @@
 
 import type { Context, DocumentNode } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-confd/types";
-import { type OverrideScope, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
+import { type OverrideScope, writeTargetFor } from "@sous-io/sous-lib-override-flags";
 
 /** The managed `conf.d` file these commands write, in the project or in an override folder. */
 export const TOOLS_LAYER = "540-tools.jsonc";

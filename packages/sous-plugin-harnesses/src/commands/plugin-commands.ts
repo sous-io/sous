@@ -3,7 +3,7 @@
  * loads, through {@link applyChange}.
  */
 
-import { chosenOverrideScope } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope } from "@sous-io/sous-lib-override-flags";
 import { SousError, type Context, type IntentOutputs, type PluginInfo } from "@sous-io/sous-plugin-api";
 import type { PluginToggleInput, SettingChangeResult } from "../types.js";
 import { applyChange, warnIfOverruled } from "./change.js";

@@ -15,7 +15,8 @@ import {
     ReportEntryStyle,
     TextBlock,
 } from "@sous-io/sous-plugin-api";
-import { chosenOverrideScope, overrideScopeFlagsWithNotes, type OverrideWriteScope, type OverrideWriteTarget, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope, overrideScopeFlagsWithNotes, type OverrideWriteScope, writeTargetFor } from "@sous-io/sous-lib-override-flags";
+import type { OverrideWriteTarget } from "@sous-io/sous-plugin-overrides/types";
 import { askForMissing, type AnswerStore, storeGivenAnswers } from "./ask.js";
 import { namesVariable, recipeKey } from "./definitions.js";
 import type { Ladder } from "./ladder.js";

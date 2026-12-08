@@ -4,7 +4,7 @@
  */
 
 import { jsonSchema, type JsonSchema, type Sous, type SousSchema } from "@sous-io/sous-plugin-api";
-import { overrideScopeFlags } from "@sous-io/sous-plugin-overrides/types";
+import { overrideScopeFlags } from "@sous-io/sous-lib-override-flags";
 
 /** An object schema of the given properties, the `required` ones listed. */
 function inputSchema<T>(properties: Record<string, JsonSchema>, required: readonly string[] = []): SousSchema<T, T> {

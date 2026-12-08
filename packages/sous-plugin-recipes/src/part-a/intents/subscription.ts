@@ -86,7 +86,8 @@ import {
     yesNotRecommendations,
     updateAnswerFlags,
 } from "./schema.js";
-import { chosenOverrideScope, isOverrideContributor, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-lib-override-flags";
+import { isOverrideContributor } from "@sous-io/sous-plugin-overrides";
 import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
 import { builtInMoveNote, recipeUpdateOutputs, subscriptionAddOutputs, subscriptionRemoveOutputs, subscriptionToggleOutputs, subscriptionUpdateOutputs } from "./subscription-outputs.js";
 

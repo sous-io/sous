@@ -14,7 +14,7 @@ import type { Context, IntentOutputs, Prompter, Reporter } from "@sous-io/sous-p
 import type {} from "@sous-io/sous-plugin-confd/types";
 import type {} from "@sous-io/sous-plugin-recipes/types";
 import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
-import type { OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 import type { VariableDefinition, VariableScalar } from "@sous-io/sous-plugin-formats/types";
 import type { VariableRef } from "@sous-io/sous-plugin-refs/types";
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";

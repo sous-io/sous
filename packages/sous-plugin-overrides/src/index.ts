@@ -25,7 +25,8 @@ import { entryApplies, matchEntries } from "./match.js";
 import { keyName, OWN_RESERVED_KEYS, PLUGIN_NAME, reservedWarning, shownPath, withoutReserved } from "./reserved.js";
 import { staleEntriesCheck } from "./doctor-check.js";
 import { createOverridesService, configSubject } from "./service.js";
-import { type ListedOverride, overrideContributorId, type OverridesConfig, type ReservedOverrideKeyEntity } from "./types.js";
+import { overrideContributorId } from "./names.js";
+import type { ListedOverride, OverridesConfig, ReservedOverrideKeyEntity } from "./types.js";
 import "./types.js";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -329,4 +330,5 @@ export { globalConfigPath, overridesRoot, readGlobalOverrides } from "./global-f
 export { listOverrideFiles, matchEntries, matchTarget } from "./match.js";
 export { ensureGlobalEntry, nameAsFolder, pathAsFolders, placementFor, recordedProjects, removeGlobalEntries, staleManagedEntries } from "./write-target.js";
 
-export * from "./types.js";
+export * from "./names.js";
+export type * from "./types.js";

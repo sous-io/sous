@@ -12,7 +12,7 @@
 
 import type { ConfigBuilder, Context } from "@sous-io/sous-plugin-api";
 import type { BuildResult } from "@sous-io/sous-plugin-build/types";
-import type { OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 
 /** How an interactive session ended. */
 export interface HarnessLaunchResult {

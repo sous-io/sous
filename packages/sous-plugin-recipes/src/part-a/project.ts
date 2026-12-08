@@ -9,7 +9,7 @@
 
 import type { BuiltConfig, ConfigReader } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged, ManagedEditResult } from "@sous-io/sous-plugin-confd/types";
-import { overrideContributorId, overrideFileOf } from "@sous-io/sous-plugin-overrides/types";
+import { overrideContributorId, overrideFileOf } from "@sous-io/sous-plugin-overrides";
 import type { RepoEntry, SubscriptionEntry, VersionsEntry } from "../types.js";
 import { withoutDisabled } from "./defaults.js";
 import { entryMap } from "./util.js";

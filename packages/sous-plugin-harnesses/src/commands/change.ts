@@ -7,7 +7,7 @@ import path from "node:path";
 import { IntentOutputs, type Context, type PathInput } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-build/types";
 import type {} from "@sous-io/sous-plugin-confd/types";
-import { overrideFileOf } from "@sous-io/sous-plugin-overrides/types";
+import { overrideFileOf } from "@sous-io/sous-plugin-overrides";
 import type { SettingChangeResult } from "../types.js";
 import { writeToolSetting, type SettingEdit, type SettingTarget } from "../write.js";
 

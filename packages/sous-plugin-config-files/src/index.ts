@@ -10,7 +10,7 @@ import { type ConfigBuilder, ConfigError, type ContributorDefinition, definePlug
 import { EnvFilesService } from "./env/service.js";
 import { ConfigFilesLoaderImpl, mainCandidates } from "./loader.js";
 import { MAIN_CONFIG_BASE_NAME } from "./names.js";
-import { overrideScopeFlags } from "@sous-io/sous-plugin-overrides/types";
+import { overrideScopeFlags } from "@sous-io/sous-lib-override-flags";
 import { CONFIG_SET, configSet } from "./set.js";
 import type { ConfigSetInput } from "./types.js";
 import "./types.js";

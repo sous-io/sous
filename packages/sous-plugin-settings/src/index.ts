@@ -6,7 +6,7 @@
  */
 
 import { definePlugin, jsonSchema, type JsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
-import { overrideScopeFlags } from "@sous-io/sous-plugin-overrides/types";
+import { overrideScopeFlags } from "@sous-io/sous-lib-override-flags";
 import { runGet, runSet, runUnset } from "./settings.js";
 import type { GetInput, SetInput, SettingEntity, UnsetInput } from "./types.js";
 import "./types.js";

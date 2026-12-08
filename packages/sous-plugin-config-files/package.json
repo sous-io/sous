@@ -26,12 +26,13 @@
     "@sous-io/sous-plugin-api": "workspace:*",
     "@sous-io/sous-plugin-expressions": "workspace:*",
     "@sous-io/sous-plugin-host": "workspace:*",
-    "@sous-io/sous-plugin-overrides": "workspace:*",
     "@sous-io/sous-plugin-variables": "workspace:*",
-    "tsx": "^4.21.0"
+    "tsx": "^4.21.0",
+    "@sous-io/sous-lib-override-flags": "workspace:*"
   },
   "devDependencies": {
-    "@sous-io/sous-lib-core": "workspace:*"
+    "@sous-io/sous-lib-core": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*"
   },
   "engines": {
     "node": ">=22"

@@ -35,7 +35,8 @@
     "@sous-io/sous-plugin-refs": "workspace:*",
     "@sous-io/sous-plugin-settings": "workspace:*",
     "@sous-io/sous-plugin-variables": "workspace:*",
-    "semver": "^7.8.5"
+    "semver": "^7.8.5",
+    "@sous-io/sous-lib-override-flags": "workspace:*"
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*",

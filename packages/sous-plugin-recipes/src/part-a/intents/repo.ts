@@ -12,7 +12,7 @@ import path from "node:path";
 import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import { ConfigError, LogLevel, SousError, type Context, type Reporter, type Sous } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
-import { chosenOverrideScope, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-plugin-overrides/types";
+import { chosenOverrideScope, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-lib-override-flags";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
 import type { VariableRef } from "@sous-io/sous-plugin-refs/types";
 import semver from "semver";

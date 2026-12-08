@@ -9,7 +9,7 @@
  */
 
 import type { Context, IntentOutputs } from "@sous-io/sous-plugin-api";
-import type { OverrideScope, OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
+import type { OverrideScope, OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 
 /** One ref and the value it takes; `value: undefined` clears the setting there. */
 export interface SettingChange {
