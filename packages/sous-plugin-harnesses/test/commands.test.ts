@@ -5,7 +5,7 @@ import { definePlugin } from "@sous-io/sous-plugin-api";
 import { moveDisabledInFile } from "../src/migrations.js";
 import { pluginNamed } from "../src/commands/plugin-commands.js";
 import type { LaunchConfigListResult, SettingChangeResult, ToolListResult } from "../src/types.js";
-import { makeEngine, makeTmpDir, projectConfig, toolsLayer } from "./stand-ins.js";
+import { makeEngine, makeTmpDir, overrideFolder, projectConfig, toolsLayer } from "./stand-ins.js";
 
 const tmps: Array<{ cleanup(): void }> = [];
 
@@ -62,7 +62,7 @@ describe("tool.enable and tool.disable", () => {
      */
     it("should write enabled to the managed file, rebuild the config and build", async () => {
         const { engine, file, builds } = await project([knownTool("codex", "Codex", false)]);
-        const result = (await engine.submit({ intent: "tool.enable", input: { tool: "codex" } })).toPlain() as unknown as SettingChangeResult;
+        const result = (await engine.submit({ intent: "tool.enable", input: { tool: "codex", forEveryone: true } })).toPlain() as unknown as SettingChangeResult;
 
         expect(written(file)).toEqual({ tools: { codex: { enabled: true } } });
         expect(result).toMatchObject({ changed: true, dryRun: false, built: true, path: "tools.codex.enabled" });
@@ -77,7 +77,7 @@ describe("tool.enable and tool.disable", () => {
      */
     it("should write nothing on a dry run", async () => {
         const { engine, file, builds } = await project([knownTool("claude-code", "Claude Code", true)]);
-        const outputs = await engine.submit({ intent: "tool.disable", input: { tool: "claude-code", dryRun: true } });
+        const outputs = await engine.submit({ intent: "tool.disable", input: { tool: "claude-code", dryRun: true, forEveryone: true } });
 
         expect(fs.existsSync(file)).toBe(false);
         expect(builds.count).toBe(0);
@@ -96,7 +96,7 @@ describe("tool.enable and tool.disable", () => {
         });
         const { engine, reporter } = await project([knownTool("codex", "Codex", false), later]);
 
-        await engine.submit({ intent: "tool.enable", input: { tool: "codex", noBuild: true } });
+        await engine.submit({ intent: "tool.enable", input: { tool: "codex", noBuild: true, forEveryone: true } });
 
         expect(reporter.at("warning").join("\n")).toContain("later also sets tools.codex.enabled and is applied after .sous/conf.d/540-tools.jsonc, so its value still wins.");
     });
@@ -113,10 +113,10 @@ describe("tool.add-arg, tool.remove-arg and tool.set", () => {
     it("should add and remove a run of arguments", async () => {
         const { engine, file } = await project([knownTool("claude-code", "Claude Code", true)]);
 
-        await engine.submit({ intent: "tool.add-arg", input: { tool: "claude-code", args: ["--model", "opus"] } });
+        await engine.submit({ intent: "tool.add-arg", input: { tool: "claude-code", args: ["--model", "opus"], forEveryone: true } });
         expect(written(file)).toEqual({ tools: { "claude-code": { args: ["--model", "opus"] } } });
 
-        await engine.submit({ intent: "tool.remove-arg", input: { tool: "claude-code", args: ["--model", "opus"] } });
+        await engine.submit({ intent: "tool.remove-arg", input: { tool: "claude-code", args: ["--model", "opus"], forEveryone: true } });
         expect(written(file)).toEqual({ tools: { "claude-code": {} } });
     });
 
@@ -137,10 +137,58 @@ describe("tool.add-arg, tool.remove-arg and tool.set", () => {
     it("should set a command, for a tool no plugin knows too", async () => {
         const { engine, file } = await project();
 
-        await engine.submit({ intent: "tool.set", input: { tool: "aider", command: "aider", promptFile: "AIDER.md" } });
+        await engine.submit({ intent: "tool.set", input: { tool: "aider", command: "aider", promptFile: "AIDER.md", forEveryone: true } });
 
         expect(written(file)).toEqual({ tools: { aider: { command: "aider", promptFile: "AIDER.md" } } });
         expect(engine.config.get("launch.aider")).toEqual({ tool: "aider" });
+    });
+});
+
+describe("where the tool and plugin commands write", () => {
+    /**
+     * The tool commands write an override for this project by default (--for-me): the same file
+     * name in the override folder, leaving the project's committed file alone, and the notice the
+     * target carries is shown.
+     *
+     * sous tool enable codex
+     * // <override folder for me>/conf.d/540-tools.jsonc: { "tools": { "codex": { "enabled": true } } }
+     */
+    it("should write a tool setting to the override for this project by default", async () => {
+        const { engine, file, dir, reporter } = await project([knownTool("codex", "Codex", false)]);
+
+        await engine.submit({ intent: "tool.enable", input: { tool: "codex", noBuild: true } });
+
+        expect(fs.existsSync(file)).toBe(false);
+        expect(written(path.join(overrideFolder(dir, "me"), "conf.d", "540-tools.jsonc"))).toEqual({ tools: { codex: { enabled: true } } });
+        expect(reporter.at("notice").join("\n")).toContain("The override for me applies here.");
+    });
+
+    /**
+     * Each override flag picks its own folder, and plugin.enable|disable take them too.
+     *
+     * sous tool add-arg codex --for-me-everywhere -- --fast
+     * sous plugin disable extra --for-this-checkout
+     */
+    it("should write to the folder each override flag names", async () => {
+        const { engine, dir } = await project([knownTool("codex", "Codex", false)]);
+
+        await engine.submit({ intent: "tool.add-arg", input: { tool: "codex", args: ["--fast"], forMeEverywhere: true } });
+        await engine.submit({ intent: "plugin.disable", input: { name: "extra", noBuild: true, forThisCheckout: true } });
+
+        expect(written(path.join(overrideFolder(dir, "me-everywhere"), "conf.d", "540-tools.jsonc"))).toEqual({ tools: { codex: { args: ["--fast"] } } });
+        expect(written(path.join(overrideFolder(dir, "this-checkout"), "conf.d", "540-tools.jsonc"))).toEqual({ plugins: { extra: { enabled: false } } });
+    });
+
+    /**
+     * The override flags are mutually exclusive.
+     *
+     * sous tool set codex --command x --for-me --for-everyone
+     * // Error: ... --for-everyone and --for-me cannot be used together ...
+     */
+    it("should refuse two override flags at once", async () => {
+        const { engine } = await project([knownTool("codex", "Codex", false)]);
+
+        await expect(engine.submit({ intent: "tool.set", input: { tool: "codex", command: "x", forMe: true, forEveryone: true } })).rejects.toThrow('The input to "tool.set" is not valid.');
     });
 });
 

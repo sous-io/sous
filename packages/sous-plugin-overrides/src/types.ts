@@ -21,7 +21,7 @@
  * which hold no state.
  */
 
-import { type Context, type EntityBase, type Environment, InputError, type JsonSchema } from "@sous-io/sous-plugin-api";
+import { type Context, type EntityBase, type Environment, InputError, type JsonSchema, SousError } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged, LayerFile } from "@sous-io/sous-plugin-confd/types";
 import type { GitCheckout } from "@sous-io/sous-plugin-git/types";
 
@@ -220,6 +220,12 @@ export interface OverrideWriteTarget {
 export function writeTargetFor(ctx: Pick<Context, "services" | "reporter">, scope: OverrideScope): { readonly managed: ConfdManaged; readonly target?: OverrideWriteTarget } {
     if (scope === "everyone") {
         return { managed: ctx.services.get("confd.managed") };
+    }
+
+    if (!ctx.services.has("overrides")) {
+        throw new SousError(`The overrides plugin is turned off in this project, so sous cannot write to ${OVERRIDE_SCOPE_FLAGS[scope].flag}'s override.`, {
+            details: ["Pass --for-everyone to write to the project's committed config instead."],
+        });
     }
 
     const target = ctx.services.get("overrides").writeTarget(scope);

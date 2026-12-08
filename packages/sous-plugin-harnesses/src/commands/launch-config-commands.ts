@@ -74,7 +74,7 @@ export async function launchConfigSet(input: LaunchConfigSetInput, ctx: Context)
     }
 
     return applyChange(ctx, {
-        target: "project",
+        target: "everyone",
         path: [LAUNCH_KEY, input.name],
         apply: (node) => {
             for (const [field, value] of given) {
@@ -99,7 +99,7 @@ export function launchConfigArgs(adding: boolean) {
         const shown = input.args.join(" ");
 
         return applyChange(ctx, {
-            target: "project",
+            target: "everyone",
             path: [LAUNCH_KEY, input.name, "args"],
             apply: (node) => (adding ? addArgs(node, input.args) : removeArgs(node, input.args, setting)),
             description: adding ? `${shown} added to ${setting}` : `${shown} removed from ${setting}`,
@@ -124,7 +124,7 @@ export async function launchConfigRemove(input: LaunchConfigRemoveInput, ctx: Co
     }
 
     const result = await applyChange(ctx, {
-        target: "project",
+        target: "everyone",
         path: [LAUNCH_KEY, input.name],
         apply: (node) => node.delete(),
         description: `launch.${input.name} removed`,

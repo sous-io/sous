@@ -4,6 +4,7 @@
  */
 
 import { jsonSchema, type JsonSchema, type Sous, type SousSchema } from "@sous-io/sous-plugin-api";
+import { overrideScopeFlags } from "@sous-io/sous-plugin-overrides/types";
 
 /** An object schema of the given properties, the `required` ones listed. */
 function inputSchema<T>(properties: Record<string, JsonSchema>, required: readonly string[] = []): SousSchema<T, T> {
@@ -18,6 +19,11 @@ const dryRun: JsonSchema = { type: "boolean", description: "Show what would chan
 const noBuild: JsonSchema = { type: "boolean", description: "Change it without rebuilding the project afterwards" };
 const command: JsonSchema = { type: "string", description: "The command to run" };
 const promptFile: JsonSchema = { type: "string", description: "A file whose content is passed as the last argument" };
+
+/** Where `tool` commands write: an override for this project on this machine, unless another flag says otherwise. */
+const toolScopes = overrideScopeFlags("me");
+/** Where `plugin enable|disable` write: the project's committed config, unless another flag says otherwise. */
+const pluginScopes = overrideScopeFlags("everyone");
 
 const toolsModule = () => import("./tool-commands.js");
 const pluginsModule = () => import("./plugin-commands.js");
@@ -38,11 +44,11 @@ export function registerCommands(sous: Pick<Sous, "intents">): void {
 
         sous.intents.add({
             intent: `tool.${verb}`,
-            summary: enabled ? "Turn a tool on for this project, then build" : "Turn a tool off for this project, then build",
-            input: inputSchema({ tool, dryRun, noBuild }, ["tool"]),
+            summary: enabled ? "Turn a tool on, then build" : "Turn a tool off, then build",
+            input: inputSchema({ tool, dryRun, noBuild, ...toolScopes }, ["tool"]),
             requiresProject: true,
             changesConfig: true,
-            cli: { positional: ["tool"], examples: [`sous tool ${verb} codex`, `sous tool ${verb} claude-code --no-build`] },
+            cli: { positional: ["tool"], examples: [`sous tool ${verb} codex`, `sous tool ${verb} claude-code --no-build`, `sous tool ${verb} codex --for-everyone`] },
             load: async () => (await toolsModule()).toolToggle(enabled),
         });
     }
@@ -53,7 +59,7 @@ export function registerCommands(sous: Pick<Sous, "intents">): void {
         sous.intents.add({
             intent: `tool.${verb}`,
             summary: adding ? "Add arguments the tool is always started with" : "Remove arguments the tool is always started with",
-            input: inputSchema({ tool, args, dryRun }, ["tool", "args"]),
+            input: inputSchema({ tool, args, dryRun, ...toolScopes }, ["tool", "args"]),
             requiresProject: true,
             changesConfig: true,
             cli: { positional: ["tool", "args"], passThrough: true, examples: [`sous tool ${verb} claude-code -- --model opus`] },
@@ -64,7 +70,7 @@ export function registerCommands(sous: Pick<Sous, "intents">): void {
     sous.intents.add({
         intent: "tool.set",
         summary: "Set the command a tool runs or the prompt file passed to it",
-        input: inputSchema({ tool, command, promptFile, dryRun }, ["tool"]),
+        input: inputSchema({ tool, command, promptFile, dryRun, ...toolScopes }, ["tool"]),
         requiresProject: true,
         changesConfig: true,
         cli: { positional: ["tool"], examples: ["sous tool set codex --command /opt/codex/bin/codex", "sous tool set aider --command aider --prompt-file .sous/aider-prompt.md"] },
@@ -76,11 +82,11 @@ export function registerCommands(sous: Pick<Sous, "intents">): void {
 
         sous.intents.add({
             intent: `plugin.${verb}`,
-            summary: enabled ? "Let a plugin load in this project, then build" : "Stop a plugin from loading in this project, then build",
-            input: inputSchema({ name: plugin, dryRun, noBuild }, ["name"]),
+            summary: enabled ? "Let a plugin load, then build" : "Stop a plugin from loading, then build",
+            input: inputSchema({ name: plugin, dryRun, noBuild, ...pluginScopes }, ["name"]),
             requiresProject: true,
             changesConfig: true,
-            cli: { positional: ["name"], examples: [`sous plugin ${verb} codex`, `sous plugin ${verb} sous-plugin-diagrams --no-build`] },
+            cli: { positional: ["name"], examples: [`sous plugin ${verb} codex`, `sous plugin ${verb} sous-plugin-diagrams --no-build`, `sous plugin ${verb} codex --for-me`] },
             load: async () => (await pluginsModule()).pluginToggle(enabled),
         });
     }

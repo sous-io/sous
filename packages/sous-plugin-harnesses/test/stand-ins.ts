@@ -13,6 +13,7 @@ import { parseDocument } from "@sous-io/sous-lib-documents";
 import { BufferedReporter, definePlugin, IntentOutputs, type JsonObject, type PluginDefinition, type ProjectInfo } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
 import type { MigrationDefinition } from "@sous-io/sous-plugin-migrations/types";
+import type { Overrides, OverrideWriteScope, OverrideWriteTarget } from "@sous-io/sous-plugin-overrides/types";
 import { expandHome } from "@sous-io/sous-plugin-host";
 import type { HostPackage, HostProcesses, HostSousHome, ProcessResult } from "@sous-io/sous-plugin-host/types";
 import harnessesPlugin from "../src/index.js";
@@ -197,6 +198,38 @@ export function confdStandIn(confDir: string): PluginDefinition {
     });
 }
 
+/** The folder the overrides stand-in writes a scope to, inside the project's directory. */
+export function overrideFolder(root: string, scope: OverrideWriteScope): string {
+    return path.join(root, ".test-overrides", scope);
+}
+
+/**
+ * Stands in for sous-plugin-overrides: each scope writes to its own folder inside the project's
+ * directory, through the same managed-file stand-in, and says so in a notice.
+ */
+export function overridesStandIn(root: string): PluginDefinition {
+    const writeTarget = (scope: OverrideWriteScope): OverrideWriteTarget => {
+        const folder = overrideFolder(root, scope);
+
+        return {
+            scope,
+            folder,
+            confDir: path.join(folder, "conf.d"),
+            envFile: path.join(folder, ".env"),
+            applyTo: { type: "path", target: "**" },
+            notice: `The override for ${scope} applies here.`,
+            managed: managedStandIn(path.join(folder, "conf.d")),
+            ensureEntry: async () => false,
+        };
+    };
+
+    return definePlugin({
+        name: "@sous-io/sous-plugin-overrides",
+        version: packageJson.version,
+        register: (sous) => sous.services.add("overrides", () => ({ writeTarget }) as unknown as Overrides, { lifetime: "singleton" }),
+    });
+}
+
 /** Sets the `tools` config, as a config file would. */
 export function toolsConfig(tools: Record<string, unknown>): PluginDefinition {
     return projectConfig({ tools });
@@ -243,7 +276,7 @@ export async function makeEngine(root: string, extra: PluginDefinition[] = [], b
     const reporter = new BufferedReporter();
     const calls: ProcessCall[] = [];
     const engine = createEngine({
-        builtIns: [hostStandIn(calls), buildStandIn(builds), migrationsStandIn(), confdStandIn(path.join(root, ".sous", "conf.d")), harnessesPlugin, ...extra],
+        builtIns: [hostStandIn(calls), buildStandIn(builds), migrationsStandIn(), confdStandIn(path.join(root, ".sous", "conf.d")), overridesStandIn(root), harnessesPlugin, ...extra],
         reporter,
         project: projectAt(root),
     });

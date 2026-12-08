@@ -3,6 +3,7 @@
  * loads, through {@link applyChange}.
  */
 
+import { chosenOverrideScope } from "@sous-io/sous-plugin-overrides/types";
 import { SousError, type Context, type IntentOutputs, type PluginInfo } from "@sous-io/sous-plugin-api";
 import type { PluginToggleInput, SettingChangeResult } from "../types.js";
 import { applyChange, warnIfOverruled } from "./change.js";
@@ -62,7 +63,7 @@ export function pluginToggle(enabled: boolean) {
         const at = ["plugins", plugin.name, "enabled"];
 
         return applyChange(ctx, {
-            target: "project",
+            target: chosenOverrideScope(input, "everyone", enabled ? "plugin.enable" : "plugin.disable"),
             path: at,
             apply: (node) => node.set(enabled),
             description: `the plugin ${plugin.name} turned ${enabled ? "on" : "off"} (plugins."${plugin.name}".enabled set to ${enabled})`,

@@ -12,6 +12,7 @@
 
 import type { ConfigBuilder, Context } from "@sous-io/sous-plugin-api";
 import type { BuildResult } from "@sous-io/sous-plugin-build/types";
+import type { OverrideScopeInput } from "@sous-io/sous-plugin-overrides/types";
 
 /** How an interactive session ended. */
 export interface HarnessLaunchResult {
@@ -231,31 +232,31 @@ export interface ToolListResult {
     readonly tools: readonly ToolListEntry[];
 }
 
-/** `tool.enable` and `tool.disable`. */
-export interface ToolToggleInput {
+/** `tool.enable` and `tool.disable`; the override flags choose where it is written (`--for-me` by default). */
+export interface ToolToggleInput extends OverrideScopeInput {
     tool: string;
     dryRun?: boolean;
     noBuild?: boolean;
 }
 
-/** `tool.add-arg` and `tool.remove-arg`. */
-export interface ToolArgsInput {
+/** `tool.add-arg` and `tool.remove-arg`; the override flags choose where (`--for-me` by default). */
+export interface ToolArgsInput extends OverrideScopeInput {
     tool: string;
     /** The arguments, given after `--`. */
     args: string[];
     dryRun?: boolean;
 }
 
-/** `tool.set`. */
-export interface ToolSetInput {
+/** `tool.set`; the override flags choose where (`--for-me` by default). */
+export interface ToolSetInput extends OverrideScopeInput {
     tool: string;
     command?: string;
     promptFile?: string;
     dryRun?: boolean;
 }
 
-/** `plugin.enable` and `plugin.disable`. */
-export interface PluginToggleInput {
+/** `plugin.enable` and `plugin.disable`; the override flags choose where (`--for-everyone` by default). */
+export interface PluginToggleInput extends OverrideScopeInput {
     /** The plugin's package name, or its short name (`codex` for `@sous-io/sous-plugin-codex`). */
     name: string;
     dryRun?: boolean;

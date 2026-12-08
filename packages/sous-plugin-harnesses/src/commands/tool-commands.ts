@@ -3,6 +3,7 @@
  * settings (`tools.<id>`). Every write goes through {@link applyChange}.
  */
 
+import { chosenOverrideScope } from "@sous-io/sous-plugin-overrides/types";
 import { InputError, IntentOutput, IntentOutputs, Table, type Context, type TableColumn } from "@sous-io/sous-plugin-api";
 import { isKnownTool, toolName } from "../resolve.js";
 import { TOOLS_KEY } from "../settings.js";
@@ -54,7 +55,7 @@ export function toolToggle(enabled: boolean) {
         const at = ["tools", input.tool, "enabled"];
 
         return applyChange(ctx, {
-            target: "project",
+            target: chosenOverrideScope(input, "me", enabled ? "tool.enable" : "tool.disable"),
             path: at,
             apply: (node) => node.set(enabled),
             description: `${toolName(ctx, input.tool)} turned ${enabled ? "on" : "off"} (${at.join(".")} set to ${enabled})`,
@@ -78,7 +79,7 @@ export function toolArgs(adding: boolean) {
         const shown = input.args.join(" ");
 
         return applyChange(ctx, {
-            target: "project",
+            target: chosenOverrideScope(input, "me", adding ? "tool.add-arg" : "tool.remove-arg"),
             path: ["tools", input.tool, "args"],
             apply: (node) => (adding ? addArgs(node, input.args) : removeArgs(node, input.args, `tools.${input.tool}.args`)),
             description: adding ? `${shown} added to tools.${input.tool}.args` : `${shown} removed from tools.${input.tool}.args`,
@@ -97,7 +98,7 @@ export async function toolSet(input: ToolSetInput, ctx: Context): Promise<Intent
     }
 
     return applyChange(ctx, {
-        target: "project",
+        target: chosenOverrideScope(input, "me", "tool.set"),
         path: ["tools", input.tool],
         apply: (node) => {
             for (const [field, value] of given) {
