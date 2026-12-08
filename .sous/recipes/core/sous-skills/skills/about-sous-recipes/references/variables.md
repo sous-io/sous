@@ -39,8 +39,9 @@ of the `about-sous-recipes` skill; how to handle a missing value is in
   answered". Only sous 1.5.0 or later reads it, `sous repo release` warns about every recipe that
   uses it, and taking it away is a major version raise.
 - `scope` (`shared` or `local`; default `local` for a secret, `shared` otherwise): `shared`
-  stores the answer in the committed `.sous/.env`; `local` stores it in the gitignored
-  `.sous/.env.local`, for anything that belongs to one person or one machine.
+  stores the answer in the committed `.sous/.env`; `local` stores it outside the project, in the
+  env override for that project on the subscriber's machine (`sous vars ask --for-me`), for
+  anything that belongs to one person or one machine.
 - `secret` (`boolean = false`): hides the value wherever sous prints it. A secret that leaves
   `scope` out is scoped `local`; a secret declared `scope: shared` is refused.
 - `env`: the environment variable the answer binds to, for example to reuse a `GITHUB_TOKEN` the

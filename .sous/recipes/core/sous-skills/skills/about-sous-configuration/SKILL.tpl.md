@@ -95,9 +95,11 @@ prefer the on-disk copies.
   CLI writes. Change repositories, subscriptions and version settings with their commands
   (`sous repo`, `sous subscription`, `sous set`), never by editing the config: the commands keep
   the lockfile in step. `sous config set` changes any other single value without disturbing the
-  file's comments or formatting.
+  file's comments or formatting. A change meant only for you goes in an override: pass `--for-me`
+  (or `--for-me-everywhere`, `--for-this-checkout`) to the command that makes it.
 - Recipe variables are answered with `sous vars ask --answer <name>=<value>` (an agent cannot type
-  into a prompt), and the answers land in `.sous/.env` or `.sous/.env.local`, never in the config.
+  into a prompt), and the answers land in `.sous/.env` or an env override outside the project,
+  never in the config.
 - A value in a JSON, JSONC or YAML config may be a config expression (`$if`, `$elseif`, `$else`,
   `$expr`, or `$file` to read the value from a file), worked out when sous builds the config, for
   example to switch a subscription off on one platform. See `configuration.md` above for the

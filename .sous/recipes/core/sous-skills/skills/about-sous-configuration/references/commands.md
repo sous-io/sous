@@ -48,6 +48,9 @@ comments, key order and formatting stay. The value is read as JSON when it is va
   written as code (`.js`, `.ts`) cannot be edited, so pass `--file` there.
 - `--unset` removes the key instead of setting it.
 - `--dry-run` shows the change and writes nothing.
+- `--for-me`, `--for-me-everywhere` or `--for-this-checkout` writes an override instead of the
+  project's files: `conf.d/100-config.jsonc` in the override folder, or the name `--file` gives
+  there (see "Writing Overrides" in `location-and-environment.md`). `--for-everyone` is the default.
 
 ```bash
 sous config set compilation.includeSourceComments false
@@ -87,6 +90,8 @@ Flags both `set` and `unset` take:
 - `--yes` answers yes to every confirmation.
 - `--accept-first` takes the first match when a ref matches several things (also on `get`).
 - `--setting` and `--refs` are the flag forms of the words.
+- `--for-everyone` (the default), `--for-me`, `--for-me-everywhere` or `--for-this-checkout`: where
+  the change is written; any but the first writes an override outside the project.
 
 The change is written to the file sous keeps for it: a repository's entry in
 `conf.d/500-repos.jsonc`, a subscription's entry in `conf.d/510-subscriptions.jsonc`, and any other
@@ -96,8 +101,8 @@ the same field, the command says so, since that file may still win.
 ## Recipe Variables: the vars Commands
 
 Recipes ask for values (a team name, a URL, a token). The answers are environment variables stored
-in `.sous/.env` (committed, shared) or `.sous/.env.local` (gitignored, this machine; every secret
-and every answer a recipe marks local goes here). Each answer is also a config variable under the
+in `.sous/.env` (committed, shared) or, for every secret and every answer a recipe marks local, the
+env override for this project on this machine (`$SOUS_HOME/overrides/projects/<name>/.env`). Each answer is also a config variable under the
 variable's own name, usable as `${name}` in a config file and in config expressions. A config
 expression under `subscriptions` or `repos` may not read an answer: which recipes are active
 depends on those keys, so an answer could switch off the recipe that asked for it.
@@ -116,9 +121,11 @@ depends on those keys, so an answer could switch off the recipe that asked for i
   - `--answer <name>=<value>` (repeatable) and `--answers-file <file>` (YAML, JSON or `.env` of
     name and value pairs) answer ahead of the question. An agent MUST answer this way: it cannot
     type into a prompt.
-  - `--save-locally` stores every answer of the run in `.sous/.env.local`; `--save-shared` stores
-    every answer in `.sous/.env`. Without either, each answer goes to the file its definition
-    calls for.
+  - `--for-everyone` stores every answer of the run in `.sous/.env`, `--for-me` in the env
+    override for this project, `--for-me-everywhere` in the env override for every project, and
+    `--for-this-checkout` in `.sous/.env.local`. Without one, each answer goes where its
+    definition calls for. `--save-shared` and `--save-locally` are older spellings of
+    `--for-everyone` and `--for-this-checkout`.
   - `--yes` allows a secret or machine-specific answer into the committed `.sous/.env`.
   - `--dry-run` reports what would be asked and written.
 - `sous vars map <ENV_NAME> <target>` binds an environment variable of any name to one variable,

@@ -123,8 +123,7 @@ sous update workflow --yes --decline-recommendations
 - `sous subscription disable <ref>` switches a subscription off for everyone: it writes
   `enabled: false` into `.sous/conf.d/510-subscriptions.jsonc` and keeps the pins, so switching it
   back on needs no download. Its recipes stop building, except those another active subscription
-  still needs (the command names them). To switch one off on one machine only, set
-  `subscriptions.<key>.enabled: false` in a `conf.d` file kept out of git instead.
+  still needs (the command names them). To switch one off on this machine only, pass `--for-me`.
 - `sous subscription enable <ref>` removes what `disable` wrote. If a config file applied after
   `510-subscriptions.jsonc` also sets `enabled`, that file still decides, and the command warns.
 - `sous subscription remove <ref>` (aliases `sous unsubscribe`, `sous subscription rm`) deletes the
@@ -135,3 +134,8 @@ sous update workflow --yes --decline-recommendations
 
 All three take `--dry-run` and `--no-build`; `remove` also takes `--yes` (`-y`, `--force`). Each
 rebuilds afterwards when what is built changed.
+
+`subscription add`, `remove`, `enable` and `disable` take the override flags `--for-everyone` (the
+default), `--for-me`, `--for-me-everywhere` and `--for-this-checkout`: with any but the first they
+write `510-subscriptions.jsonc` in an override folder outside the project, so the change is yours
+alone (see `about-sous-configuration`).

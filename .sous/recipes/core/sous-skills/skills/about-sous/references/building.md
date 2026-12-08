@@ -100,7 +100,11 @@ sous launch claude-code -- -c
 
 ## `sous tool`, `sous launch-config`, `sous plugin enable|disable`
 
-These write `.sous/conf.d/540-tools.jsonc`; each takes `--dry-run`.
+These write a `540-tools.jsonc`; each takes `--dry-run`. `tool` commands write the override for
+this project on this machine by default (`--for-me`); `plugin enable|disable` write the project's
+`.sous/conf.d/540-tools.jsonc` by default (`--for-everyone`). Both take `--for-everyone`, `--for-me`,
+`--for-me-everywhere` and `--for-this-checkout`; `launch-config` commands write the project's file
+only.
 
 - `sous tool list`: every tool, whether it is on, and which file set that.
 - `sous tool enable|disable <tool>`: turns a tool on or off (`tools.<id>.enabled`), then builds
