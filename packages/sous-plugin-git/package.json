@@ -1,7 +1,7 @@
 {
   "name": "@sous-io/sous-plugin-git",
   "version": "1.6.5",
-  "description": "The one git runner.",
+  "description": "The one git runner, and the checkout a directory is in.",
   "type": "module",
   "license": "Apache-2.0",
   "private": true,

@@ -101,9 +101,44 @@ export interface GitRunner {
     readRemoteFile(url: string, path: string, options?: GitReadRemoteFileOptions): Promise<string>;
 }
 
+/**
+ * The git checkout a directory is in, found by reading files (no git process). A linked worktree's
+ * `.git` is a file, `gitdir: <main>/.git/worktrees/<name>`, whose folder holds `commondir`: the
+ * path to the main repository's `.git`.
+ */
+export interface GitCheckout {
+    /** The checkout's root: the nearest folder, at or above the directory, holding `.git`. */
+    readonly root: string;
+    /** True when the checkout is a linked worktree (`git worktree add`), not the main checkout. */
+    readonly isWorktree: boolean;
+    /**
+     * The main checkout's root: the folder holding the shared `.git`, or, for a bare main
+     * repository (its folder is not named `.git`), the bare repository's folder. Equals `root`
+     * outside a linked worktree.
+     */
+    readonly mainRoot: string;
+    /**
+     * The directory's counterpart in the main checkout: `mainRoot` plus the directory's path inside
+     * `root`. For a project at `<worktree>/apps/web` it is `<main>/apps/web`; for a project at the
+     * checkout's root it is `mainRoot`.
+     */
+    readonly mainPath: string;
+}
+
+/** Finding the git checkout a directory is in, and its main checkout. */
+export interface GitCheckouts {
+    /**
+     * The checkout holding `directory` (resolved to an absolute path), or `undefined` when no git
+     * checkout holds it. Reads files only, and caches the answer per directory.
+     */
+    find(directory: string): GitCheckout | undefined;
+}
+
 declare module "@sous-io/sous-plugin-api" {
     interface SousServices {
         /** The one git runner. */
         "git.runner": GitRunner;
+        /** The checkout a directory is in, and its main checkout. */
+        "git.checkouts": GitCheckouts;
     }
 }
