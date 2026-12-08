@@ -164,6 +164,9 @@ export function memoryManaged(files: Record<string, JsonObject> = {}): ConfdMana
             throw new Error("not used");
         },
         header: () => "",
+        in: () => {
+            throw new Error("not used");
+        },
     };
 }
 

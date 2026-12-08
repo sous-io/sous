@@ -182,6 +182,7 @@ export function managedStandIn(confDir: string): ConfdManaged {
         },
         set: (name, key, value, options) => managed.edit(name, (root) => root.atPath(key).set(value), options),
         delete: (name, key, options) => managed.edit(name, (root) => root.atPath(key).delete(), options),
+        in: (directory) => managedStandIn(directory),
     };
 
     return managed;

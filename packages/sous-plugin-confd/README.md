@@ -11,11 +11,17 @@ import type {} from "@sous-io/sous-plugin-confd/types";
 
 const managed = ctx.services.get("confd.managed");
 await managed.set("520-var-mappings.jsonc", "varMappings.MY_VAR", "workflow/x.name");
+
+// The same edits to managed files in another folder.
+await managed.in("/home/me/.sous/overrides/everywhere/conf.d").set("540-tools.jsonc", "tools.codex.enabled", true);
+
+// Any files and folders, filtered and ordered exactly as conf.d is.
+const layers = ctx.services.get("confd.files").order(["/home/me/extra.jsonc", "/home/me/more/conf.d"]);
 ```
 
 ## Where things are
 
-- `src/files.ts`: finds and lists the files, one config layer per file.
+- `src/files.ts`: finds, filters and orders layer files (`orderLayerFiles`), for `conf.d` and any other folder.
 - `src/managed.ts`: edits to the files sous manages.
 - `src/index.ts`: registers the layers and services.
 

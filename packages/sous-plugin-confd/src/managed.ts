@@ -1,5 +1,6 @@
 /**
- * `confd.managed`: surgical edits to the managed `conf.d/5xx` files.
+ * `confd.managed`: surgical edits to the managed `conf.d/5xx` files, and, through `in(directory)`,
+ * to managed files in any other folder.
  *
  * The managed files sit in the 5xx range of `conf.d`, which sous writes rather than a person:
  * `500-repos.jsonc` (the repositories a project trusts), `510-subscriptions.jsonc` (what it
@@ -88,7 +89,7 @@ export function managedHeader(name: string, description: readonly string[]): str
 
 /** What the managed files need from the engine. */
 export interface ManagedHost {
-    /** The `conf.d` directory, or `undefined` outside a project. */
+    /** The folder the managed files are in: the project's `conf.d`, or `undefined` outside a project. */
     readonly confDir: string | undefined;
     /** Creates `conf.d` with its README (sous-plugin-host's `host.directories`, when present). */
     ensureDirectory(directory: string): Promise<void>;
@@ -110,6 +111,15 @@ export class ConfdManagedImpl implements ConfdManaged {
 
     header(name: ManagedLayerName, description: readonly string[]): string {
         return managedHeader(name, description);
+    }
+
+    in(directory: string): ConfdManaged {
+        return new ConfdManagedImpl({
+            confDir: path.resolve(directory),
+            ensureDirectory: async (folder) => {
+                fs.mkdirSync(folder, { recursive: true });
+            },
+        });
     }
 
     async read(name: ManagedLayerName): Promise<JsonObject | undefined> {

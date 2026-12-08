@@ -230,4 +230,24 @@ describe("confd.managed", () => {
     it("should refuse outside a project", () => {
         expect(() => new ConfdManagedImpl({ confDir: undefined, ensureDirectory: async () => {} }).path(REPOS)).toThrow(/no sous project/);
     });
+
+    /**
+     * in(directory) should edit managed files in another folder the same way, creating the folder
+     * on the first write, even outside a project.
+     *
+     * managed.in("/home/me/.sous/overrides/everywhere/conf.d").set("540-tools.jsonc", "tools.codex.enabled", true);
+     * // -> that folder's 540-tools.jsonc, with the managed header
+     */
+    it("should edit managed files in any folder", async () => {
+        const elsewhere = path.join(tmp.path, "overrides", "everywhere", "conf.d");
+        const other = new ConfdManagedImpl({ confDir: undefined, ensureDirectory: async () => {} }).in(elsewhere);
+
+        const result = await other.set("540-tools.jsonc", "tools.codex.enabled", true);
+
+        expect(result.file).toBe(path.join(elsewhere, "540-tools.jsonc"));
+        expect(other.path("540-tools.jsonc")).toBe(path.join(elsewhere, "540-tools.jsonc"));
+        expect(fs.readFileSync(result.file, "utf8")).toContain(MANAGED_FILE_COMMENT.slice(0, 40));
+        expect(await other.read("540-tools.jsonc")).toEqual({ tools: { codex: { enabled: true } } });
+        expect(fs.existsSync(confDir)).toBe(false);
+    });
 });
