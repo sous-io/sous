@@ -6,7 +6,9 @@ import { createEngine } from "@sous-io/sous-lib-core";
 import { BufferedReporter, definePlugin, IntentOutputs, jsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type { HostProcesses } from "@sous-io/sous-plugin-host/types";
 import harnessesPlugin from "@sous-io/sous-plugin-harnesses";
+import type { MigrationDefinition } from "@sous-io/sous-plugin-migrations/types";
 import codexPlugin from "../src/index.js";
+import { hadCodexOn } from "../src/migrations.js";
 import packageJson from "../package.json" with { type: "json" };
 
 const dirs: string[] = [];
@@ -44,6 +46,7 @@ const processes: HostProcesses = {
 
 afterEach(() => {
     launched.splice(0);
+    migrations.splice(0);
 });
 
 const stubs: PluginDefinition[] = [
@@ -68,7 +71,16 @@ const stubs: PluginDefinition[] = [
         version: packageJson.version,
         register: (sous) => sous.entities.define("memory-target", jsonSchema({ type: "object", required: ["id", "outputPath"] })),
     }),
+    // sous.migrations, which the migrations plugin adds; what is added is kept in `migrations`.
+    definePlugin({
+        name: "@sous-io/sous-plugin-migrations",
+        version: packageJson.version,
+        register: (sous) => sous.extensions.add("migrations", () => ({ add: (migration) => void migrations.push(migration) })),
+    }),
 ];
+
+/** The migrations added through the stand-in. */
+const migrations: MigrationDefinition[] = [];
 
 /** A stand-in for the editor plugin: only its config key, which is what this plugin looks for. */
 const editorStub = definePlugin({
@@ -81,7 +93,7 @@ function config(values: Record<string, unknown>): PluginDefinition {
     return definePlugin({
         name: "test-config",
         version: "1.0.0",
-        register: (sous) => sous.config.contribute({ id: "test-config", contribute: (c) => c.root().merge(values as never) }),
+        register: (sous) => sous.config.contribute({ id: "test-config", applyOrder: 89900, contribute: (c) => c.root().merge(values as never) }),
     });
 }
 
@@ -95,11 +107,11 @@ async function engineFor(root: string, values: Record<string, unknown> = {}, ext
     return { engine, config: await engine.buildConfig() };
 }
 
-/** The config that turns Codex on with this plugin's options. */
-const on = (options: Record<string, unknown> = {}) => ({ plugins: { options: { "@sous-io/sous-plugin-codex": options } } });
+/** The config that turns Codex on, with this plugin's options. */
+const on = (options: Record<string, unknown> = {}) => ({ tools: { codex: { enabled: true } }, plugins: { options: { "@sous-io/sous-plugin-codex": options } } });
 
 describe("when Codex is on", () => {
-    it("is off in a project that names Codex nowhere: no harness, no targets, no extra build", async () => {
+    it("is off in a project that does not turn it on: no harness, no targets, no extra build", async () => {
         const { config: built } = await engineFor(tmp());
 
         expect(built.entities.get("harness", "codex")).toBeUndefined();
@@ -108,18 +120,53 @@ describe("when Codex is on", () => {
         expect(built.harnesses).toEqual([]);
     });
 
-    it("is on when the project writes the plugin's options, even as {}", async () => {
-        const { config: built } = await engineFor(tmp(), on());
+    /**
+     * Codex should stay off when the project only writes its options or its launch settings: it is
+     * on only with tools.codex.enabled: true.
+     *
+     * { plugins: { options: { "@sous-io/sous-plugin-codex": {} } }, tools: { codex: { args: [...] } } }
+     * // -> off
+     */
+    it("should stay off when the project only writes its options or tools.codex", async () => {
+        const { config: built } = await engineFor(tmp(), { plugins: { options: { "@sous-io/sous-plugin-codex": {} } }, tools: { codex: { args: ["--full-auto"] } } });
 
-        expect(built.entities.get("harness", "codex")).toMatchObject({ id: "codex" });
-        expect(built.harnesses).toEqual(["codex"]);
+        expect(built.entities.get("harness", "codex")).toBeUndefined();
+        expect(built.harnesses).toEqual([]);
+        expect(built.get("launch")).toEqual({});
     });
 
-    it("is on when the project writes tools.codex, with this plugin's harness rather than a generic tool", async () => {
-        const { config: built } = await engineFor(tmp(), { tools: { codex: { args: ["--full-auto"] } } });
+    /**
+     * With tools.codex.enabled: true, Codex should be on with this plugin's harness (not a generic
+     * tool), its default command and its launch config.
+     */
+    it("should be on with tools.codex.enabled, with this plugin's harness and defaults", async () => {
+        const { config: built } = await engineFor(tmp(), { tools: { codex: { enabled: true } } });
 
         expect(built.entities.describe("harness").map((r) => [r.id, r.plugin])).toEqual([["codex", "@sous-io/sous-plugin-codex"]]);
-        expect(built.entities.get("memory-target", "codex")).toBeDefined();
+        expect(built.harnesses).toEqual(["codex"]);
+        expect(built.get("tools.codex")).toEqual({ enabled: true, command: "codex" });
+        expect(built.get("launch.codex")).toEqual({ tool: "codex" });
+        expect(built.entities.get("tool", "codex")).toEqual({ id: "codex", name: "Codex", enabledByDefault: false });
+    });
+});
+
+describe("the codex/enabled migration", () => {
+    it("should be added for sous 1.7.0", async () => {
+        await engineFor(tmp());
+
+        expect(migrations.map((migration) => [migration.id, migration.version])).toContainEqual(["codex/enabled", "1.7.0"]);
+    });
+
+    /**
+     * hadCodexOn should say whether Codex was on under the old rule, which the migration keeps on.
+     */
+    it("should find Codex on where its options or tools.codex were written", () => {
+        const reader = (values: Record<string, unknown>) => ({ config: { get: (at: readonly string[]) => at.reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], values) } }) as never;
+
+        expect(hadCodexOn(reader({ plugins: { options: { "@sous-io/plugin-codex": {} } } }))).toBe(true);
+        expect(hadCodexOn(reader({ tools: { codex: { args: [] } } }))).toBe(true);
+        expect(hadCodexOn(reader({ tools: { codex: { enabled: false } } }))).toBe(false);
+        expect(hadCodexOn(reader({}))).toBe(false);
     });
 });
 
@@ -185,7 +232,7 @@ describe("the .gitignore line", () => {
 });
 
 describe("launch", () => {
-    it("runs `codex` in the project root when tools.codex names no command", async () => {
+    it("runs `codex` in the project root when the project names no command", async () => {
         const root = tmp();
         const { engine } = await engineFor(root, on());
 
@@ -195,7 +242,7 @@ describe("launch", () => {
     });
 
     it("runs the tools.codex command with its args, then the user's", async () => {
-        const { engine } = await engineFor(tmp(), { tools: { codex: { command: "/opt/codex", args: ["--full-auto"] } } });
+        const { engine } = await engineFor(tmp(), { tools: { codex: { enabled: true, command: "/opt/codex", args: ["--full-auto"] } } });
 
         await engine.submit({ intent: "launch", input: { tool: ["codex", "resume"], noBuild: true } });
 

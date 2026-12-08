@@ -23,7 +23,7 @@ interface ConfigFileRef {
     readonly path: string;
 }
 
-/** The main config file, its patch files, then each `conf.d` file in name order. */
+/** The main config file, its patch files, then each `conf.d` file in the order it applies. */
 function configFiles(project: ProjectInfo, services: ServiceReader): ConfigFileRef[] {
     const files: ConfigFileRef[] = [];
     const loader = services.has("config-files.loader") ? services.get("config-files.loader") : undefined;

@@ -26,12 +26,15 @@
  * - `secrets`: every name some definition declares secret.
  *
  * A definition's `default` is the answer of last resort. Values are laid in as stored: nothing
- * here resolves a path or coerces a number. A boolean is the exception (ADR 0038, amending ADR
- * 0002): its answer is given as `"true"` or `"false"`, and the source declares its name a boolean,
- * so templates and config expressions see `true` or `false`.
+ * here makes a path absolute or coerces a number. Two exceptions: a boolean's answer is given as
+ * `"true"` or `"false"` (ADR 0038, amending ADR 0002), and the source declares its name a boolean,
+ * so templates and config expressions see `true` or `false`; and a `path` answer has a leading `~`
+ * expanded to the home directory, since agent file tools do not expand it.
  */
 
+import os from "node:os";
 import { indicatesEnabled } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";
 import { recipeKey } from "./definitions.js";
 import { describeSource, type Ladder } from "./ladder.js";
@@ -45,9 +48,10 @@ export function noRecipeAnswers(): RecipeAnswers {
 /**
  * The answer one definition renders with: what the ladder found, else its default. A boolean's
  * answer is given in its one form, `"true"` or `"false"`, whatever word stored it (`yes`, `off`, `enabled`; `indicatesEnabled`),
- * so Liquid can see it as a boolean (ADR 0038).
+ * so Liquid can see it as a boolean (ADR 0038). A `path` answer has a leading `~` expanded to
+ * `home` (`~/notes` gives `/home/me/notes`); any other path is laid in as typed.
  */
-export function answerFor(variable: DefinedVariable, resolved: ResolvedAnswer | undefined): string | undefined {
+export function answerFor(variable: DefinedVariable, resolved: ResolvedAnswer | undefined, home: string = os.homedir()): string | undefined {
     if (variable.unanswerable !== undefined) {
         return undefined;
     }
@@ -55,7 +59,15 @@ export function answerFor(variable: DefinedVariable, resolved: ResolvedAnswer | 
     const fallback = variable.definition.default;
     const value = resolved !== undefined ? resolved.value : fallback === undefined ? undefined : String(fallback);
 
-    if (value === undefined || variable.definition.type !== "boolean") {
+    if (value === undefined) {
+        return value;
+    }
+
+    if (variable.definition.type === "path") {
+        return expandHome(value, home);
+    }
+
+    if (variable.definition.type !== "boolean") {
         return value;
     }
 
@@ -69,8 +81,11 @@ export function booleanNames(variables: readonly DefinedVariable[]): string[] {
     return [...new Set(variables.filter((variable) => variable.definition.type === "boolean").map((variable) => variable.definition.name))];
 }
 
-/** Resolves every definition through the ladder, in the views a build needs. */
-export function computeAnswers(variables: readonly DefinedVariable[], ladder: Pick<Ladder, "diagnose">): RecipeAnswers {
+/**
+ * Resolves every definition through the ladder, in the views a build needs. `home` is what a
+ * leading `~` in a `path` answer becomes; pass `homeDirectory(ctx.env)`.
+ */
+export function computeAnswers(variables: readonly DefinedVariable[], ladder: Pick<Ladder, "diagnose">, home: string = os.homedir()): RecipeAnswers {
     const merged: Record<string, string> = {};
     const byRecipe: Record<string, Record<string, string>> = {};
     const unanswered: DefinedVariable[] = [];
@@ -81,7 +96,7 @@ export function computeAnswers(variables: readonly DefinedVariable[], ladder: Pi
     for (const variable of variables) {
         const name = variable.definition.name;
         const diagnosis = ladder.diagnose(variable);
-        const value = answerFor(variable, diagnosis.resolved);
+        const value = answerFor(variable, diagnosis.resolved, home);
         const ignored = diagnosis.ignoredEmpty?.[0];
 
         if (ignored !== undefined && !emptyAnswers.some((entry) => entry.variable.definition.name === name)) {

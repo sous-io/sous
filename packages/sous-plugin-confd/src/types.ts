@@ -10,24 +10,37 @@
 import type { DocumentNode, JsonObject, PatchSet } from "@sous-io/sous-plugin-api";
 import type { ConfigFileFormat } from "@sous-io/sous-plugin-config-files/types";
 
-/** One file in `conf.d`. */
-export interface ConfdFile {
+/** One config layer file, listed the way `conf.d` lists them. */
+export interface LayerFile {
     /** The file name: `610-mac.jsonc`. */
     readonly name: string;
+    /** Its absolute path. */
     readonly path: string;
     readonly format: ConfigFileFormat;
+    /** Its place in the order: 90000 plus the number its name starts with (held at 9999), or 90500 with none. */
+    readonly applyOrder: number;
+}
+
+/** One file in `conf.d`. */
+export interface ConfdFile extends LayerFile {
     /** The contributor id that applies it: `confd/610-mac.jsonc`. */
     readonly contributor: string;
     /** True for a file sous manages (`5xx`). */
     readonly managed: boolean;
 }
 
-/** Finding the `conf.d` files, in bytewise order. */
+/** Finding the `conf.d` files, and ordering any set of layer files the same way. */
 export interface ConfdFiles {
     /** The `conf.d` directory, or `undefined` outside a project. */
     directory(): string | undefined;
-    /** Every file sous reads there, bytewise. */
+    /** Every file sous reads there, in apply order (by the number a name starts with, then bytewise). */
     list(): ConfdFile[];
+    /**
+     * Any files and folders, listed, filtered and ordered exactly as `conf.d` is: a folder stands for
+     * the files directly inside it, a file in a format sous does not read is skipped, patch files are
+     * kept, and the result is in apply order. A missing path gives nothing.
+     */
+    order(paths: Iterable<string>): LayerFile[];
 }
 
 /** The managed files sous writes; plugins may manage files of their own in the 5xx range. */
@@ -55,8 +68,8 @@ export interface ManagedEditResult {
 }
 
 /**
- * Surgical edits to the managed `conf.d/5xx` files: comments, key order and
- * formatting stay, and user edits outside the keys touched survive. An intent that edits one
+ * Surgical edits to the managed `conf.d/5xx` files (or managed files in any folder, through `in`):
+ * comments, key order and formatting stay, and user edits outside the keys touched survive. An intent that edits one
  * declares `changesConfig`, so the config is rebuilt after it.
  */
 export interface ConfdManaged {
@@ -72,6 +85,12 @@ export interface ConfdManaged {
     delete(name: ManagedLayerName, path: string, options?: ManagedEditOptions): Promise<ManagedEditResult>;
     /** The header comment sous writes at the top of a managed file. */
     header(name: ManagedLayerName, description: readonly string[]): string;
+    /**
+     * The same edits to managed files in another folder (an overrides folder, for example), with
+     * the same headers and the same key-by-key edits. The folder is created, without a README, on
+     * the first write; a caller that wants one creates it first through `host.directories`.
+     */
+    in(directory: string): ConfdManaged;
 }
 
 declare module "@sous-io/sous-plugin-api" {

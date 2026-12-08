@@ -4,7 +4,7 @@ import type { VariableSourceEntity } from "@sous-io/sous-plugin-variables/types"
 import { beforeEach, describe, expect, it } from "vitest";
 import { VariablePriority } from "@sous-io/sous-plugin-formats";
 import recipeAnswersPlugin from "../src/index.js";
-import { activeRecipe, definition, MemoryEnv, pinnedRecipe, type StandIns, standInPlugins } from "./stand-ins.js";
+import { activeRecipe, definition, MemoryEnv, overrideEnvFile, pinnedRecipe, type StandIns, standInPlugins } from "./stand-ins.js";
 
 /** An engine with the stand-ins, this plugin, and two active recipes. */
 async function engineWith(env: Record<string, string> = {}): Promise<{ engine: Engine; standIns: StandIns }> {
@@ -89,7 +89,7 @@ describe("sous-plugin-recipe-answers through the engine", () => {
 
         expect(listings.variables.map((entry) => [entry.variable.key, entry.answered, entry.value, entry.storeIn])).toEqual([
             ["misc/stuff.apiUrl", true, "https://shell.example.com", "shared"],
-            ["misc/stuff.apiToken", false, undefined, "local"],
+            ["misc/stuff.apiToken", false, undefined, "override"],
             ["workflow/task-files.taskRoot", false, ".sous/tasks", "shared"],
         ]);
     });
@@ -114,18 +114,23 @@ describe("sous-plugin-recipe-answers through the engine", () => {
         const result = (await engine.handle.submit({ intent: "vars.ask", input: { answer: ["apiToken=tok_123", "workflow/task-files.taskRoot=docs/tasks"] } }, { prompter: nonInteractivePrompter })).toPlain();
 
         expect(result.answered.map((entry) => [entry.envName, entry.file, entry.value])).toEqual([
-            ["SOUS_VAR_API_TOKEN", "local", "(hidden)"],
+            ["SOUS_VAR_API_TOKEN", "override", "(hidden)"],
             ["SOUS_VAR_TASK_ROOT", "shared", "docs/tasks"],
         ]);
-        expect(standIns.env.files).toEqual({ shared: { SOUS_VAR_TASK_ROOT: "docs/tasks" }, local: { SOUS_VAR_API_TOKEN: "tok_123" } });
+        expect(standIns.env.files).toEqual({ shared: { SOUS_VAR_TASK_ROOT: "docs/tasks" }, local: {} });
+        expect(standIns.env.others).toEqual({ [overrideEnvFile("me")]: { SOUS_VAR_API_TOKEN: "tok_123" } });
+        expect(standIns.listedOverrides).toEqual(["me"]);
         expect(engine.config.services.get("recipe-answers.answers").get().merged.taskRoot).toBe("docs/tasks");
     });
 
     /**
-     * `--save-locally` and `--save-shared` should send every answer of the run to one env file,
-     * whatever each variable's own file is, and refuse to be used together (gh-263).
+     * The override flags (and the hidden `--save-locally` and `--save-shared`, which mean
+     * `--for-this-checkout` and `--for-everyone`) should send every answer of the run to one env
+     * file, whatever each variable's own file is, and refuse to be used together (gh-263).
+     *
+     * vars ask --answer taskRoot=docs/mine --for-me-everywhere   // -> the "me-everywhere" override's .env
      */
-    it("should store every answer in the file a save switch names", async () => {
+    it("should store every answer in the file an override flag names", async () => {
         await engine.handle.submit({ intent: "vars.ask", input: { answer: ["workflow/task-files.taskRoot=docs/tasks"], saveLocally: true } }, { prompter: nonInteractivePrompter });
 
         expect(standIns.env.files.local).toEqual({ SOUS_VAR_TASK_ROOT: "docs/tasks" });
@@ -133,9 +138,30 @@ describe("sous-plugin-recipe-answers through the engine", () => {
         await engine.handle.submit({ intent: "vars.ask", input: { answer: ["apiToken=tok_123"], saveShared: true, yes: true } }, { prompter: nonInteractivePrompter });
 
         expect(standIns.env.files.shared).toEqual({ SOUS_VAR_API_TOKEN: "tok_123" });
+        await engine.handle.submit({ intent: "vars.ask", input: { answer: ["workflow/task-files.taskRoot=docs/mine"], forMeEverywhere: true } }, { prompter: nonInteractivePrompter });
+
+        expect(standIns.env.others[overrideEnvFile("me-everywhere")]).toEqual({ SOUS_VAR_TASK_ROOT: "docs/mine" });
         await expect(
             engine.handle.submit({ intent: "vars.ask", input: { answer: ["apiToken=x"], saveLocally: true, saveShared: true } }, { prompter: nonInteractivePrompter }),
-        ).rejects.toThrow("--save-locally and --save-shared cannot be used together");
+        ).rejects.toThrow('The input to "vars.ask" is not valid.');
+        await expect(
+            engine.handle.submit({ intent: "vars.ask", input: { answer: ["apiToken=x"], forMe: true, forThisCheckout: true } }, { prompter: nonInteractivePrompter }),
+        ).rejects.toThrow('The input to "vars.ask" is not valid.');
+    });
+
+    /**
+     * An answer stored with `--for-me` is read back from the env override: the next run's ladder
+     * finds it there and says so.
+     *
+     * vars ask --answer taskRoot=docs/mine --for-me; vars show taskRoot   // -> source file "override"
+     */
+    it("should read back an answer stored in the env override", async () => {
+        await engine.handle.submit({ intent: "vars.ask", input: { answer: ["workflow/task-files.taskRoot=docs/mine"], forMe: true } }, { prompter: nonInteractivePrompter });
+
+        const detail = (await engine.handle.submit({ intent: "vars.show", input: { name: "taskRoot" } })).toPlain();
+
+        expect(detail.source).toMatchObject({ envName: "SOUS_VAR_TASK_ROOT", file: "override" });
+        expect(engine.config.services.get("recipe-answers.answers").get().merged.taskRoot).toBe("docs/mine");
     });
 
     /** `vars ask <name>` should ask about that variable through the chain's prompter. */
@@ -365,13 +391,13 @@ describe("vars output (gh-204, gh-229)", () => {
      * apart from it (gh-229 defect 8).
      *
      * token: scope local; SOUS_VAR_TOKEN only in .sous/.env
-     * // -> Stored in: "/project/.sous/.env"; Saved to: "/project/.sous/.env.local (where new answers go)"
+     * // -> Stored in: "/project/.sous/.env"; Saved to: the env override for this project (where new answers go)
      */
     it("should say where the value is stored, apart from where new answers go", async () => {
         const { engine } = await engineOver([activeRecipe("misc/stuff", [definition({ name: "token", scope: "local" })])], { shared: { SOUS_VAR_TOKEN: "abc" } });
         const [, block, facts] = (await engine.handle.submit({ intent: "vars.show", input: { name: "token" } })).toArray();
 
-        expect((block!.result as VariableSet).toObject()).toMatchObject({ Value: "abc", "Stored in": "/project/.sous/.env", "Saved to": "/project/.sous/.env.local (where new answers go)" });
+        expect((block!.result as VariableSet).toObject()).toMatchObject({ Value: "abc", "Stored in": "/project/.sous/.env", "Saved to": "the env override for this project on this machine (--for-me) (where new answers go)" });
         expect((facts!.result as VariableSet).entries.map((entry) => entry.label)).not.toContain("storage-path");
     });
 

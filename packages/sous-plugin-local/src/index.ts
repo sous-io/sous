@@ -33,6 +33,6 @@ export default localPlugin;
 
 export { createLocalHost, LOCAL_HOST } from "./host.js";
 export { assertLocalRepoDirectory } from "./repo-directory.js";
-export { expandHomePath, localRepoPath, looksLikeLocalPath, resolveRepoArgument } from "./paths.js";
+export { localRepoPath, looksLikeLocalPath, resolveRepoArgument } from "./paths.js";
 
 export type * from "./types.js";

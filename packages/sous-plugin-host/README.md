@@ -17,6 +17,7 @@ const isTs = ctx.services.get("host.globs").isMatch("src/a.ts", "**/*.ts");
 
 - `src/processes.ts`, `src/http.ts`: running programs and HTTP.
 - `src/globs.ts`: glob matching and path checks.
+- `src/home.ts`: `expandHome` and `homeDirectory`, the one place sous expands `~` in a path.
 - `src/sous-home.ts`, `src/gitignore.ts`: the home folder and `.gitignore` block.
 - `src/directories.ts`: folders that explain themselves to an agent.
 

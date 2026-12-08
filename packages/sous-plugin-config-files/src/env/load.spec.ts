@@ -473,6 +473,23 @@ describe("loadEnvFiles()", () => {
   });
 
   /**
+   * loadEnvFiles() should place the env override values between `.env.local`
+   * and `.env`, recording which ones it set.
+   *
+   * shell > .env.local > overrides > .env, per key.
+   * loadEnvFiles("<tmp>", env, { FROM_LOCAL: "o", FROM_OVERRIDE: "o" }); // -> overrides === ["FROM_OVERRIDE"]
+   */
+  it("should place the override values between .env.local and .env", () => {
+    writeEnvDefaults("FROM_DEFAULTS=d\nFROM_OVERRIDE=d\n");
+    writeEnvLocal("FROM_LOCAL=l\n");
+    const env: MutableEnvironment = { FROM_SHELL: "s" };
+    const result = loadEnvFiles(tmp.path, env, { FROM_SHELL: "o", FROM_LOCAL: "o", FROM_OVERRIDE: "o" });
+    expect(env).toEqual({ FROM_SHELL: "s", FROM_LOCAL: "l", FROM_OVERRIDE: "o", FROM_DEFAULTS: "d" });
+    expect(result.overrides).toEqual(["FROM_OVERRIDE"]);
+    expect(result.defaults.skipped).toEqual(["FROM_OVERRIDE"]);
+  });
+
+  /**
    * loadEnvFiles() should report `.env` keys that lost to a higher layer as
    * skipped, so the result stays a truthful record of what was applied.
    *

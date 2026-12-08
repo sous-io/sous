@@ -157,8 +157,8 @@ describe("conf.d order", () => {
         expect(ids.indexOf("config-files.main")).toBeLessThan(ids.indexOf("confd/500-repos.jsonc"));
         expect(ids.indexOf("confd/500-repos.jsonc")).toBeLessThan(ids.indexOf("confd/610-mac.jsonc"));
         expect(config.services.get("confd.files").list()).toEqual([
-            { name: "500-repos.jsonc", path: path.join(project.confDir, "500-repos.jsonc"), format: "jsonc", contributor: "confd/500-repos.jsonc", managed: true },
-            { name: "610-mac.jsonc", path: path.join(project.confDir, "610-mac.jsonc"), format: "jsonc", contributor: "confd/610-mac.jsonc", managed: false },
+            { name: "500-repos.jsonc", path: path.join(project.confDir, "500-repos.jsonc"), format: "jsonc", applyOrder: 90500, contributor: "confd/500-repos.jsonc", managed: true },
+            { name: "610-mac.jsonc", path: path.join(project.confDir, "610-mac.jsonc"), format: "jsonc", applyOrder: 90610, contributor: "confd/610-mac.jsonc", managed: false },
         ]);
     });
 

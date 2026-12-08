@@ -6,27 +6,39 @@
 
 import type { Environment, ServiceReader } from "@sous-io/sous-plugin-api";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
-import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
+import type {} from "@sous-io/sous-plugin-overrides/types";
 import type { ConfigLookup } from "@sous-io/sous-plugin-variables/types";
 import { Ladder, layersFrom } from "./ladder.js";
+import type { AnswerFile } from "./types.js";
 
 /** What building a ladder reads. */
 export interface LadderInputs {
     readonly services: Pick<ServiceReader, "get" | "has">;
     readonly env: Environment;
     readonly config: ConfigLookup;
+    /**
+     * The env override values, when the caller has them; otherwise the `overrides` service is
+     * asked. Pass `{}` while the config is being built, when that service cannot be used: the
+     * values are in `env` already, so only the source a report names for them changes.
+     */
+    readonly overrides?: Readonly<Record<string, string>>;
 }
 
-/** A new ladder over the env files as they are now and the mapping records in the config. */
+/** A new ladder over the env files as they are now, the env overrides and the mapping records in the config. */
 export function buildLadder(inputs: LadderInputs): Ladder {
     const files = inputs.services.has("config-files.env") ? inputs.services.get("config-files.env").readSync() : undefined;
+    const overrides = inputs.overrides ?? (inputs.services.has("overrides") ? inputs.services.get("overrides").envValues().values : {});
 
-    return new Ladder(inputs.services.get("variables.names"), layersFrom(files, inputs.env), inputs.config.get<Record<string, string>>("varMappings") ?? {});
+    return new Ladder(inputs.services.get("variables.names"), layersFrom(files, inputs.env, overrides), inputs.config.get<Record<string, string>>("varMappings") ?? {});
 }
 
-/** The env file a definition's answer belongs in: secrets and local values go in the gitignored one. */
-export function answerFileFor(definition: Pick<VariableDefinition, "secret" | "scope">): EnvFileKind {
-    return definition.secret || definition.scope === "local" ? "local" : "shared";
+/**
+ * Where a definition's answer goes when the run names no place: a shared answer in the committed
+ * `.sous/.env` (`--for-everyone`), and a secret or local one in the override for this project
+ * (`--for-me`), which stays on this machine and follows the project into every checkout.
+ */
+export function answerFileFor(definition: Pick<VariableDefinition, "secret" | "scope">): AnswerFile {
+    return definition.secret || definition.scope === "local" ? "override" : "shared";
 }
 
 /** What is shown for a variable nothing has answered. */

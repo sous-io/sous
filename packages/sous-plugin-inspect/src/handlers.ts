@@ -7,6 +7,7 @@ import nodePath from "node:path";
 import { applyPatch, getAtPath, isPatch, isPathPrefix, parsePath, pathsOverlap } from "@sous-io/sous-lib-documents";
 import "@sous-io/sous-plugin-variables/types";
 import "@sous-io/sous-plugin-confd/types";
+import { overrideFileOf } from "@sous-io/sous-plugin-overrides";
 import {
     IntentOutputs,
     NotFoundError,
@@ -255,7 +256,10 @@ function valueAfter(patch: Patch, target: readonly PathSegment[]): JsonValue | u
     }
 }
 
-/** The config file behind each file contributor, from the `.sous` directory: `conf.d/610-mac.jsonc`. */
+/**
+ * The config file behind each file contributor: from the `.sous` directory (`conf.d/610-mac.jsonc`),
+ * or the absolute path of an override file, which lies outside the project.
+ */
 function sourcesOf(ctx: Context, config: BuiltConfig): Map<string, string> {
     const sources = new Map<string, string>();
     const project = ctx.project;
@@ -275,6 +279,12 @@ function sourcesOf(ctx: Context, config: BuiltConfig): Map<string, string> {
     }
 
     for (const contribution of config.contributions()) {
+        const override = overrideFileOf(contribution.contributor);
+
+        if (override !== undefined) {
+            sources.set(contribution.contributor, override);
+        }
+
         if (contribution.contributor.startsWith(MAIN_PATCH_PREFIX)) {
             sources.set(contribution.contributor, fromSousDir(nodePath.join(project.sousDir, contribution.contributor.slice(MAIN_PATCH_PREFIX.length))));
         }
@@ -448,7 +458,7 @@ export function pluginsShow(input: PluginsShowInput, ctx: Context): IntentOutput
 
     if (found.length === 0) {
         throw new NotFoundError("plugin", input.name, `No plugin named "${input.name}" is loaded.`, {
-            details: ["Run 'sous plugins show' to see every loaded plugin."],
+            details: ["Run 'sous plugin show' to see every loaded plugin."],
         });
     }
 

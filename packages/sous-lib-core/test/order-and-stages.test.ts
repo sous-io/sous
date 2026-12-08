@@ -274,7 +274,7 @@ describe("validation", () => {
 
         expect(built.get("diagrams")).toEqual({ enabled: true });
         expect(built.has("required-thing")).toBe(false);
-        expect(built.get("plugins")).toEqual({ discover: "dependencies", load: [], disabled: [], options: {} });
+        expect(built.get("plugins")).toEqual({ discover: "dependencies", load: [], options: {} });
     });
 
     /**

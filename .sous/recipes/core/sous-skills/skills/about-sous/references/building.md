@@ -1,6 +1,6 @@
 # Building and Output
 
-How sous writes the project's agent files, and the commands that write, remove or launch them. The
+How sous writes the project's agent files, and the commands that write, remove or launch them, or turn the agents on and off. The
 full, current flag list of any command is `sous <command> --help`; the installed sous's
 `docs/markdown/commands.md` holds every detail (the `about-sous` skill says where the installed
 docs are).
@@ -82,15 +82,41 @@ edited by hand since sous wrote it, it copies the file to
 output. A build also puts a hand-edited output back to its compiled content. Sous never deletes
 backups. To recover a hand edit, copy it from the backup into the source the output names.
 
-## `sous launch TOOL...`
+## `sous launch NAME...`
 
-Builds the project, then starts a coding agent: one an agent plugin provides (`claude-code`, or
-`codex` once the project turns Codex on), or one configured under the `tools` config key. A failed
-build starts nothing. `--no-build` skips the build; `--continuous` restarts the agent whenever it
-exits. Arguments `launch` does not know go to the agent; put one that clashes with a sous flag after
-a bare `--`.
+Builds the project, then starts a coding agent by the name of a launch config (`launch.<name>`). Every
+tool that is on has one named after it: `claude-code` (on by default), `codex` and `ohmypi` (once the
+project turns Codex or Oh My Pi on), and any tool under the `tools` config key with a `command`. A failed build starts
+nothing. `--no-build` skips the build; `--continuous` restarts the agent whenever it exits.
+Arguments `launch` does not know go to the agent; put one that clashes with a sous flag after a bare
+`--`. The agent gets the tool's `args`, the launch config's `args`, the command line's, then the
+prompt file's content; a launch config's `command` and `promptFile` replace the tool's. Launching a
+tool that is off fails and names `sous tool enable <tool>`.
 
 ```bash
 sous launch claude-code --continuous
 sous launch claude-code -- -c
+```
+
+## `sous tool`, `sous launch-config`, `sous plugin enable|disable`
+
+These write a `540-tools.jsonc`; each takes `--dry-run`. `tool` commands write the override for
+this project on this machine by default (`--for-me`); `plugin enable|disable` write the project's
+`.sous/conf.d/540-tools.jsonc` by default (`--for-everyone`). Both take `--for-everyone`, `--for-me`,
+`--for-me-everywhere` and `--for-this-checkout`; `launch-config` commands write the project's file
+only.
+
+- `sous tool list`: every tool, whether it is on, and which file set that.
+- `sous tool enable|disable <tool>`: turns a tool on or off (`tools.<id>.enabled`), then builds
+  (`--no-build` skips it). A tool that is off gets no files and no launch config.
+- `sous tool add-arg|remove-arg <tool> -- <args>`: the arguments it always starts with.
+- `sous tool set <tool> --command <cmd> --prompt-file <path>`: also sets up a tool no plugin knows.
+- `sous launch-config list | set <name> --tool <tool> | add-arg <name> -- <args> | remove-arg <name>
+  -- <args> | remove <name>`: named launch configs, such as one tool with another model.
+- `sous plugin enable|disable <name>`: whether a plugin loads (`plugins."<name>".enabled`), by its
+  package name or short name (`codex`); then builds.
+
+```bash
+sous tool enable codex
+sous launch-config set review --tool claude-code --prompt-file .sous/review.md
 ```

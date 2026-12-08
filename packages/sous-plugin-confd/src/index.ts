@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { ConfigError, type ContributorDefinition, definePlugin, type PluginDefinition, type Sous } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-config-files/types";
 import type {} from "@sous-io/sous-plugin-host/types";
-import { ConfdFilesImpl, contributorId, duplicateBaseNames, listConfdFiles } from "./files.js";
+import { ConfdFilesImpl, confdApplyOrder, contributorId, duplicateBaseNames, leadingFileNumber, listConfdFiles, MAX_FILE_NUMBER, USER_FILES_APPLY_ORDER } from "./files.js";
 import { ConfdManagedImpl } from "./managed.js";
 import type { ConfdFile } from "./types.js";
 import "./types.js";
@@ -16,15 +16,6 @@ import packageJson from "../package.json" with { type: "json" };
 
 /** The plugin's name. */
 export const PLUGIN_NAME = "@sous-io/sous-plugin-confd";
-
-/** The apply order a `conf.d` file adds the number its name starts with to. `sous.config.*` applies just before it. */
-const USER_FILES_APPLY_ORDER = 90000;
-
-/** The largest number at the start of a `conf.d` file name that counts (so the highest apply order is 99999). */
-const MAX_FILE_NUMBER = 9999;
-
-/** The apply order of a `conf.d` file whose name does not start with a number. */
-const UNNUMBERED_APPLY_ORDER = 90500;
 
 /** The id of the contributor that looks for `conf.d` files added since the plugin loaded. */
 export const SCAN_CONTRIBUTOR = "confd.files";
@@ -99,41 +90,6 @@ export const confdPlugin: PluginDefinition = definePlugin({
 });
 
 /**
- * The number a `conf.d` file name starts with, and the number that counts: the one read, held at
- * 9999. `number` is undefined for a name that starts with none.
- *
- * ```ts
- * leadingFileNumber("610-mac.jsonc");      // { read: 610, used: 610 }
- * leadingFileNumber("12345-big.jsonc");    // { read: 12345, used: 9999 }
- * leadingFileNumber("local.jsonc");        // undefined
- * ```
- */
-function leadingFileNumber(name: string): { read: number; used: number } | undefined {
-    const leading = /^\d+/.exec(name)?.[0];
-
-    return leading === undefined ? undefined : { read: Number(leading), used: Math.min(MAX_FILE_NUMBER, Number(leading)) };
-}
-
-/**
- * The apply order of a `conf.d` file: 90000 plus the number its name starts with
- * (`610-browser.jsonc` applies at 90610), or 90500 when it starts with none. A number above 9999
- * counts as 9999, so no file applies after 99999. Every plugin's contributor uses a lower number,
- * and `sous.config.*` applies at 89900, so the user's files apply after them and win; files with
- * the same number apply in id order.
- *
- * ```ts
- * confdApplyOrder("500-repos.jsonc");   // 90500
- * confdApplyOrder("local.jsonc");       // 90500
- * confdApplyOrder("12345-big.jsonc");   // 99999
- * ```
- */
-export function confdApplyOrder(name: string): number {
-    const number = leadingFileNumber(name);
-
-    return number === undefined ? UNNUMBERED_APPLY_ORDER : USER_FILES_APPLY_ORDER + number.used;
-}
-
-/**
  * One `conf.d` file as a contributor: its data as one merge at the root, so it monitors the whole
  * config, or its patches. Its apply order puts it after every plugin's contributor and after
  * `sous.config.*` and its patch files (89900), even when its name starts with `000`. The file is
@@ -145,7 +101,7 @@ function fileContributor(sous: Sous, file: ConfdFile): ContributorDefinition {
     return {
         id: contributorId(file.name),
         source: file.path,
-        applyOrder: confdApplyOrder(file.name),
+        applyOrder: file.applyOrder,
         // A patch file reads nothing, so it watches everything to re-apply after every change.
         ...(isPatch ? { monitors: [""] } : {}),
         async contribute(config) {
@@ -200,6 +156,7 @@ function isFile(file: string): boolean {
 
 export default confdPlugin;
 
+export { confdApplyOrder, duplicateBaseNames, listConfdFiles, orderLayerFiles } from "./files.js";
 export { managedHeader, MANAGED_FILE_COMMENT } from "./managed.js";
 
 export type * from "./types.js";

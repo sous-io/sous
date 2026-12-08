@@ -9,14 +9,19 @@ const pickTable = { type: "object", additionalProperties: { type: "string" }, de
 export const CORE_CONFIG_KEYS: readonly ConfigKeyEntity[] = [
     {
         id: "plugins",
-        description: "Which plugins load, which never load, and each plugin's own options.",
+        description: "Which plugins load, which are turned off (plugins.\"<name>\".enabled: false), and each plugin's own options.",
         schema: jsonSchema({
             type: "object",
             properties: {
                 discover: { enum: ["dependencies", "scan"], default: "dependencies" },
                 load: stringList,
-                disabled: stringList,
                 options: { type: "object", additionalProperties: { type: "object" }, default: {} },
+            },
+            // Any other key is a plugin's name: `plugins."sous-plugin-x".enabled`.
+            additionalProperties: {
+                type: "object",
+                properties: { enabled: { type: "boolean" } },
+                additionalProperties: false,
             },
         }),
     },

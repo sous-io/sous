@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous",
-  "version": "1.6.5",
+  "version": "1.7.0",
   "description": "Compiles AI coding agent configuration (CLAUDE.md, skills, memories) from LiquidJS templates",
   "type": "module",
   "license": "Apache-2.0",
@@ -19,6 +19,7 @@
     "claude",
     "claude-code",
     "codex",
+    "oh-my-pi",
     "prompts",
     "skills",
     "templates",
@@ -87,10 +88,13 @@
     "@sous-io/sous-plugin-doctor": "workspace:*",
     "@sous-io/sous-plugin-migrations": "workspace:*",
     "@sous-io/sous-plugin-codex": "workspace:*",
+    "@sous-io/sous-plugin-ohmypi": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*",
     "esbuild": "^0.27.4",
     "jsonc-parser": "^3.3.1",
     "yaml": "^2.9.0",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@sous-io/sous-lib-override-flags": "workspace:*"
   },
   "engines": {
     "node": ">=22"

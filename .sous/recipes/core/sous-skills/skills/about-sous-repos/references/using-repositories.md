@@ -21,6 +21,10 @@ the config key `repos`, written by these commands into `.sous/conf.d/500-repos.j
   on with no question. A URL or an identity (`github.com/owner/name`) is trusted under a short name
   made from it; a short name sous has no URL for needs `--url <url>`. `--yes` and `--dry-run` work
   as for `add`.
+- `repo add`, `repo trust` and `repo remove` write the project's committed file by default
+  (`--for-everyone`). `--for-me`, `--for-me-everywhere` or `--for-this-checkout` writes
+  `500-repos.jsonc` in an override folder outside the project instead, so the trust is yours alone
+  (see `about-sous-configuration`).
 
 ## Looking
 

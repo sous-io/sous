@@ -31,6 +31,15 @@ const pointerFileSchema = jsonSchema({
     required: ["id", "fileName"],
 });
 
+/**
+ * The keys this plugin owns that an override file cannot set. sous-plugin-overrides, which depends
+ * on this plugin, adds them as `override-reserved-key` entities and hands them to the env override
+ * loader, so this plugin works whether or not the overrides plugin is loaded.
+ */
+export const HOST_RESERVED_OVERRIDE_KEYS = [
+    { id: "env:SOUS_HOME", kind: "env", key: "SOUS_HOME", reason: "SOUS_HOME decides where the overrides are listed" },
+] as const;
+
 /** The plugin. */
 export const hostPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
@@ -63,6 +72,7 @@ export default hostPlugin;
 export { createDirectories, DEFAULT_POINTER_LINE, README_FILENAME, renderReadme } from "./directories.js";
 export { applyManagedBlock, createGitignore, IGNORE_BLOCK_END, IGNORE_BLOCK_START, readManagedBlock } from "./gitignore.js";
 export { compareBytewise, hasGlob, hostGlobs, staticBase, toGlobPattern, toPosix } from "./globs.js";
+export { expandHome, homeDirectory } from "./home.js";
 export { createHttp, DEFAULT_HTTP_TIMEOUT_MS, HttpError } from "./http.js";
 export { createPackage, SOUS_PACKAGE_NAMES } from "./package-identity.js";
 export { compilePatternFinder, compilePatternList, isRegexSpelling, type GlobMatcher } from "./pattern-list.js";

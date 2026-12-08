@@ -18,6 +18,8 @@
  * Other plugins import this file type-only.
  */
 
+import type { JsonValue } from "@sous-io/sous-plugin-api";
+
 /** One memory file. */
 export interface Memory {
     /** The recipe it came from, `namespace/recipe`. */
@@ -67,6 +69,18 @@ export interface MemoryTargetEntity {
      * `compilation.overwriteUntracked` says. Unset or false, the compiler's general rule applies.
      */
     backupExisting?: boolean;
+    /**
+     * Keys set in the YAML frontmatter at the top of the written file, for a harness that reads
+     * settings there. Each key is set over the same key in any frontmatter the compiled file
+     * already has; other keys stay. Unset, `{}` or every memory compiling to nothing: no
+     * frontmatter is added (and no file is written for nothing).
+     *
+     * ```ts
+     * { id: "ohmypi", outputPath: ".agents/rules/SOUS-MEMORIES.md", frontmatter: { alwaysApply: true } }
+     * // -> the file starts "---\nalwaysApply: true\n---\n"
+     * ```
+     */
+    frontmatter?: Record<string, JsonValue>;
 }
 
 /** Which memories go where. */

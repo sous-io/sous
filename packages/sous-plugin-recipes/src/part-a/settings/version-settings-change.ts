@@ -16,6 +16,9 @@
 import semver from "semver";
 import { SousError, type Context, type IntentOutput } from "@sous-io/sous-plugin-api";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
+import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
+import { OVERRIDE_SCOPE_FLAGS, writeTargetFor } from "@sous-io/sous-lib-override-flags";
+import { OVERRIDE_CONTRIBUTORS } from "@sous-io/sous-plugin-overrides";
 import type { IntentFollowUp, LockDiff, VersionSettingField } from "../../types.js";
 import type { SettingChangeRequest } from "@sous-io/sous-plugin-settings/types";
 import { loadCatalog, readingsOf } from "../catalog-context.js";
@@ -48,7 +51,7 @@ export interface PlannedSettingChange {
     readonly target: string;
     readonly kind: SettingTarget["kind"];
     readonly field: VersionSettingField | "enabled";
-    /** Where it is written: `conf.d/510-subscriptions.jsonc`. */
+    /** Where it is written: `conf.d/510-subscriptions.jsonc`, or the override file in full. */
     readonly file: string;
     readonly topKey: FieldLocation["topKey"];
     readonly before?: unknown;
@@ -160,9 +163,13 @@ function storedValue(ctx: Pick<Context, "config">, location: FieldLocation, fiel
     return entries[location.key]?.[field];
 }
 
-/** The files other than the managed one that set a field, as a person names them. */
-function otherSetters(ctx: Pick<Context, "config">, location: FieldLocation, field: string): string[] {
-    const own = managedContributor(managedLayerOf(location.topKey).file);
+/**
+ * The files other than the managed one that set a field, as a person names them.
+ *
+ * @param override - The managed files written, when they are an override folder's.
+ */
+function otherSetters(ctx: Pick<Context, "config">, location: FieldLocation, field: string, override?: ConfdManaged): string[] {
+    const own = managedContributor(managedLayerOf(location.topKey).file, override);
     const contributors = ctx.config.layers([location.topKey, location.key, field]).map((layer) => layer.contributor);
 
     return [...new Set(contributors.filter((contributor) => contributor !== own))].map(contributorLabel);
@@ -230,7 +237,9 @@ async function confirmRangeHasVersions(ctx: Context, targets: readonly SettingTa
  */
 export async function changeVersionSetting(setting: string, field: VersionSettingField, request: SettingChangeRequest, ctx: Context): Promise<VersionSettingChangeResult> {
     const dryRun = request.dryRun === true;
-    const planned = await planChanges(ctx, setting, field, request);
+    const { managed, target } = writeTargetFor(ctx, request.scope ?? "everyone");
+    const override = target === undefined ? undefined : managed;
+    const planned = await planChanges(ctx, setting, field, request, override);
 
     for (const range of new Set(planned.filter((change) => field === "range" && typeof change.after === "string").map((change) => change.after as string))) {
         const targets = planned.filter((change) => change.after === range).map((change) => ({ kind: change.kind, key: change.target }));
@@ -247,7 +256,7 @@ export async function changeVersionSetting(setting: string, field: VersionSettin
     const affected = new Set(planned.flatMap((change) => coveredKeys(before, { kind: change.kind, key: change.target })));
 
     // The config as it will be: written and built again, or, on a dry run, built in memory.
-    const after = dryRun ? await whatIf(ctx, planned) : await writeAndRefresh(ctx, planned);
+    const after = dryRun ? await whatIf(ctx, planned, override) : await writeAndRefresh(ctx, planned, managed);
     const diff = await relock(after, before, field, (key) => !pullingBefore.has(key) || affected.has(key), dryRun);
 
     const followUps: RanFollowUp[] = [await buildFollowUp(ctx, { ...(dryRun ? { dryRun } : {}), ...(request.noBuild === true ? { noBuild: true } : {}) })];
@@ -255,8 +264,18 @@ export async function changeVersionSetting(setting: string, field: VersionSettin
     return { setting, changes: planned, diff, dryRun, followUps };
 }
 
-/** The changes a request asks for, each with where it is written and its value now. */
-async function planChanges(ctx: Context, setting: string, field: VersionSettingField | "enabled", request: SettingChangeRequest): Promise<PlannedSettingChange[]> {
+/**
+ * The changes a request asks for, each with where it is written and its value now.
+ *
+ * @param override - The managed files written, when they are an override folder's.
+ */
+async function planChanges(
+    ctx: Context,
+    setting: string,
+    field: VersionSettingField | "enabled",
+    request: SettingChangeRequest,
+    override: ConfdManaged | undefined,
+): Promise<PlannedSettingChange[]> {
     const pairs: Array<{ target: SettingTarget; value: unknown }> = [];
 
     if (request.all !== undefined) {
@@ -283,16 +302,15 @@ async function planChanges(ctx: Context, setting: string, field: VersionSettingF
             kind: target.kind,
             field,
             topKey: location.topKey,
-            file: `conf.d/${managedLayerOf(location.topKey).file}`,
+            file: override === undefined ? `conf.d/${managedLayerOf(location.topKey).file}` : override.path(managedLayerOf(location.topKey).file),
             ...(storedValue(ctx, location, field) === undefined ? {} : { before: storedValue(ctx, location, field) }),
             ...(value === undefined ? {} : { after: value }),
         };
     });
 }
 
-/** Writes each change to its managed file, then builds the config again from the files. */
-async function writeAndRefresh(ctx: Context, planned: readonly PlannedSettingChange[]): Promise<Context> {
-    const managed = ctx.services.get("confd.managed");
+/** Writes each change to its managed file (the project's, or an override folder's), then builds the config again from the files. */
+async function writeAndRefresh(ctx: Context, planned: readonly PlannedSettingChange[], managed: ConfdManaged): Promise<Context> {
 
     for (const change of planned) {
         await setEntryField(managed, change.topKey, change.target, change.field, change.after);
@@ -308,13 +326,15 @@ async function writeAndRefresh(ctx: Context, planned: readonly PlannedSettingCha
  * A context whose config holds the changes, built in memory: nothing is written. A cleared field
  * is left out only when no file but the managed one sets it, as deleting it there would do.
  */
-async function whatIf(ctx: Context, planned: readonly PlannedSettingChange[]): Promise<Context> {
-    const cleared = new Set(planned.filter((change) => change.after === undefined && otherSetters(ctx, { topKey: change.topKey, key: change.target }, change.field).length === 0).map((change) => `${change.topKey}\u0000${change.target}`));
+async function whatIf(ctx: Context, planned: readonly PlannedSettingChange[], override: ConfdManaged | undefined): Promise<Context> {
+    const cleared = new Set(planned.filter((change) => change.after === undefined && otherSetters(ctx, { topKey: change.topKey, key: change.target }, change.field, override).length === 0).map((change) => `${change.topKey}\u0000${change.target}`));
     const built = await ctx.engine.buildConfig({
         extraContributors: [
             {
                 id: "recipes/settings-what-if",
                 applyOrder: 99999,
+                // The planned change is shown as it would land: after every layer, override files included.
+                after: ["*", OVERRIDE_CONTRIBUTORS],
                 contribute: (config) => {
                     for (const change of planned) {
                         if (change.after !== undefined) {
@@ -388,14 +408,24 @@ async function relock(ctx: Context, current: Lockfile, field: VersionSettingFiel
  */
 export async function changeEnabled(request: SettingChangeRequest, ctx: Context): Promise<VersionSettingChangeResult> {
     const dryRun = request.dryRun === true;
-    const planned = await planChanges(ctx, "enabled", "enabled", request);
-    const managed = ctx.services.get("confd.managed");
+    const scope = request.scope ?? "everyone";
+    // Each subscription switched goes through `toggleSubscription`, which shows the scope's notice itself.
+    const { managed, target } = writeTargetFor(ctx, scope, { quiet: true });
+    const planned = await planChanges(ctx, "enabled", "enabled", request, target === undefined ? undefined : managed);
+
+    if (target?.notice !== undefined && !planned.some((change) => change.topKey === "subscriptions" && change.after !== undefined)) {
+        ctx.reporter.note(target.notice);
+    }
     const lockService = ctx.services.get("recipes.lock");
     const before = lockService.read();
 
     for (const change of planned) {
         if (change.topKey === "subscriptions" && change.after !== undefined) {
-            await toggleSubscription({ ref: change.target, ...(dryRun ? { dryRun } : {}), noBuild: true }, ctx, change.after === true);
+            await toggleSubscription(
+                { ref: change.target, ...(dryRun ? { dryRun } : {}), noBuild: true, [OVERRIDE_SCOPE_FLAGS[scope].property]: true },
+                ctx,
+                change.after === true,
+            );
         } else if (!dryRun) {
             await setEntryField(managed, change.topKey, change.target, "enabled", change.after);
         }

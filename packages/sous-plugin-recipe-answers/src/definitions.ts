@@ -21,6 +21,7 @@ import type { ActiveRecipeEntity, RepoEntry } from "@sous-io/sous-plugin-recipes
 import type { VariableRef } from "@sous-io/sous-plugin-refs/types";
 import { combineDefinitions, type Definer } from "./combine.js";
 import { resolveUserPath } from "./paths.js";
+import { answerFileFor } from "./sources.js";
 import type { AnswerDefinition, DefinedVariable, DefiningRecipe, DefinitionOptions, RecipeAnswersDefinitions } from "./types.js";
 
 /** The repository name recorded for definitions read from a file. */
@@ -429,5 +430,15 @@ export class DefinitionsService implements RecipeAnswersDefinitions {
 
     combine(variables: readonly DefinedVariable[]): DefinedVariable[] {
         return combineSharedNames(variables);
+    }
+
+    storagePath(definition: Pick<VariableDefinition, "secret" | "scope">): string | undefined {
+        const file = answerFileFor(definition);
+
+        if (file !== "override") {
+            return this.ctx.services.get("config-files.env").paths()?.[file];
+        }
+
+        return this.ctx.project !== undefined && this.ctx.services.has("overrides") ? this.ctx.services.get("overrides").writeTarget("me").envFile : undefined;
     }
 }

@@ -2,16 +2,18 @@
  * The `claude-code` harness: Claude Code's `claude` command, started interactively or headless.
  *
  * The user's settings are `tools.claude-code` (`command`, `args`, `promptFile`, `headless`), read
- * when a method runs. With nothing set, the command is `claude`.
+ * when a method runs; the plugin's own default, `command: "claude"`, is config too (see
+ * `contributeTargets`). The `launch` intent works out the command and arguments of an interactive
+ * session.
  *
  * The id was `claude` before 1.1.0. It names the tool, not the company or the command, so a later
  * harness for another Claude product cannot be confused with it ("its better to be overly verbose
  * than regret inspecificity later"; Luke, 2026-11-17).
  */
 
-import { SousError } from "@sous-io/sous-plugin-api";
+import { ConfigError, SousError } from "@sous-io/sous-plugin-api";
 import type { HarnessEntity, HeadlessRun, Transcript } from "@sous-io/sous-plugin-harnesses/types";
-import { launchArguments, toolSettings } from "@sous-io/sous-plugin-harnesses";
+import { startInteractive, toolSettings } from "@sous-io/sous-plugin-harnesses";
 import type {} from "@sous-io/sous-plugin-host/types";
 import { finalText, parseStream, transcriptEntries, type ClaudeRaw } from "./transcript.js";
 import type { ClaudeCodePluginOptions, ClaudeCodeHarness } from "./types.js";
@@ -19,8 +21,11 @@ import type { ClaudeCodePluginOptions, ClaudeCodeHarness } from "./types.js";
 /** The harness's id, and the key its settings are under. */
 export const HARNESS_ID = "claude-code";
 
-/** The command used when `tools.claude-code.command` is not set. */
+/** The command this plugin sets as `tools.claude-code.command`, which the project may change. */
 export const DEFAULT_COMMAND = "claude";
+
+/** Claude Code's name, as messages write it. */
+export const TOOL_NAME = "Claude Code";
 
 /** The arguments every headless run gets. */
 export const HEADLESS_ARGS = ["-p", "--output-format", "stream-json", "--verbose"] as const;
@@ -30,20 +35,17 @@ export const claudeHarness: ClaudeCodeHarness = {
     id: HARNESS_ID,
     description: "Claude Code, started with the `claude` command.",
 
-    async launch(args, ctx) {
-        const settings = toolSettings(ctx, HARNESS_ID);
-
-        return ctx.services.get("host.processes").runInteractive(settings.command ?? DEFAULT_COMMAND, launchArguments(settings, args, ctx), {
-            ...(ctx.project ? { cwd: ctx.project.root } : {}),
-            env: ctx.env,
-            label: HARNESS_ID,
-        });
-    },
+    launch: (request, ctx) => startInteractive(HARNESS_ID, request, ctx),
 
     async runHeadless(request, ctx): Promise<HeadlessRun> {
         const settings = toolSettings(ctx, HARNESS_ID);
         const model = request.model ?? ctx.options<ClaudeCodePluginOptions>()?.model;
-        const command = settings.headless?.command ?? settings.command ?? DEFAULT_COMMAND;
+        const command = settings.headless?.command ?? settings.command;
+
+        if (command === undefined) {
+            throw new ConfigError(`tools.${HARNESS_ID} has no "command".`, { details: [`Set tools.${HARNESS_ID}.command in your config.`] });
+        }
+
         const args = [...(settings.headless?.args ?? []), ...HEADLESS_ARGS, ...(model === undefined ? [] : ["--model", model]), ...passed(request.options)];
         const cwd = request.cwd ?? ctx.project?.root;
 

@@ -4,6 +4,7 @@ import { type Budget, createEngine, DEFAULT_BUDGETS, type Engine } from "@sous-i
 import type { Environment, ProjectInfo, RunPlan, TimingCategory } from "@sous-io/sous-plugin-api";
 import { indicatesEnabled, isSousError } from "@sous-io/sous-plugin-api";
 import { projectEnvironment } from "@sous-io/sous-plugin-config-files";
+import { BUILT_IN_RESERVED_KEYS, readEnvOverrides } from "@sous-io/sous-plugin-overrides";
 import { BUILT_IN_PLUGINS } from "./built-ins.js";
 import { findProject, locateProject, readOverrides } from "./project.js";
 import { loadsOnlyBuiltIns, recordStartupFact, startupKey } from "./startup-fact.js";
@@ -43,7 +44,8 @@ export interface MainOptions {
  *
  * The project is found from `--config`/`-c`/`--sous-config`/`--sous-dir`/`--sous-confd` and their
  * `SOUS_*` variables when given, else by walking up from the working directory; the project's
- * `.env` files fill in the environment before the engine starts. `SOUS_BUDGETS=off` (or any "off"
+ * `.env` files and the env overrides that apply to it fill in the environment before the engine
+ * starts. `SOUS_BUDGETS=off` (or any "off"
  * spelling `indicatesEnabled` reads) turns every time-budget warning off (the test suites set it,
  * since busy test machines run slow).
  */
@@ -60,9 +62,12 @@ export async function main(argv: readonly string[], options: MainOptions): Promi
         return;
     }
 
+    // The env override files apply before the engine starts, since its environment is fixed then;
+    // the overrides plugin reports their warnings during the config build.
+    const envOverrides = readEnvOverrides({ project, env: options.env, reserved: BUILT_IN_RESERVED_KEYS });
     const engine = createEngine({
         project,
-        env: projectEnvironment(project, options.env),
+        env: projectEnvironment(project, options.env, envOverrides.values),
         cwd: options.cwd,
         app: { name: "sous", version: sousVersion() },
         builtIns: BUILT_IN_PLUGINS,

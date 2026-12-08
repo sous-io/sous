@@ -1,10 +1,11 @@
 /**
  * Layering the env files over an environment. Precedence, highest first:
  *
- *   the environment sous was started with  >  `.sous/.env.local`  >  `.sous/.env`
+ *   the environment sous was started with  >  `.sous/.env.local`  >  env overrides  >  `.sous/.env`
  *
  * No load overwrites a value already set, so the first writer of a key wins: `.env.local` loads
- * first, then `.env` fills in only the keys nobody else supplied.
+ * first, then the values the env override files give (read by `sous-plugin-overrides`, passed in
+ * by the caller), then `.env` fills in only the keys nobody else supplied.
  */
 
 import fs from "node:fs";
@@ -32,7 +33,9 @@ export interface EnvFileLoadResult {
 export interface EnvFilesLoadResult {
     /** `.sous/.env.local`, loaded first, so it wins. */
     local: EnvFileLoadResult;
-    /** `.sous/.env`, loaded second. */
+    /** The override values set (those `.env.local` and the environment did not already set). */
+    overrides: string[];
+    /** `.sous/.env`, loaded last. */
     defaults: EnvFileLoadResult;
 }
 
@@ -68,18 +71,31 @@ export function loadEnvLocal(sousDir: string, env: MutableEnvironment): EnvFileL
     return loadEnvFile(path.join(sousDir, ENV_LOCAL_NAME), env);
 }
 
-/** Loads both env files into `env`: `.env.local` first, then `.env`. */
-export function loadEnvFiles(sousDir: string, env: MutableEnvironment): EnvFilesLoadResult {
+/**
+ * Loads both env files into `env`: `.env.local` first, then the override values, then `.env`.
+ *
+ * @param overrides - The values the env override files give, already merged; none by default.
+ */
+export function loadEnvFiles(sousDir: string, env: MutableEnvironment, overrides: Readonly<Record<string, string>> = {}): EnvFilesLoadResult {
     const local = loadEnvLocal(sousDir, env);
+    const applied: string[] = [];
+
+    for (const [key, value] of Object.entries(overrides)) {
+        if (env[key] === undefined) {
+            env[key] = value;
+            applied.push(key);
+        }
+    }
+
     const defaults = loadEnvDefaults(sousDir, env);
 
-    return { local, defaults };
+    return { local, overrides: applied, defaults };
 }
 
 /**
  * The environment a project's sous runs with: the given environment, with the project's env files
- * filling in what it does not set. Returns a new object; nothing is changed. Outside a project it
- * is a copy of the environment.
+ * (and the env override values, between `.env.local` and `.env`) filling in what it does not set.
+ * Returns a new object; nothing is changed. Outside a project it is a copy of the environment.
  *
  * The engine's environment (`ctx.env`) is fixed when the engine starts, so the bin calls this on
  * `process.env` before starting it.
@@ -89,11 +105,11 @@ export function loadEnvFiles(sousDir: string, env: MutableEnvironment): EnvFiles
  * createEngine({ project, env, ... });
  * ```
  */
-export function projectEnvironment(project: Pick<ProjectInfo, "sousDir"> | undefined, env: Environment): Environment {
+export function projectEnvironment(project: Pick<ProjectInfo, "sousDir"> | undefined, env: Environment, overrides: Readonly<Record<string, string>> = {}): Environment {
     const result: MutableEnvironment = { ...env };
 
     if (project !== undefined) {
-        loadEnvFiles(project.sousDir, result);
+        loadEnvFiles(project.sousDir, result, overrides);
     }
 
     return Object.freeze(result);

@@ -20,9 +20,10 @@ Sous builds certain files in this project from sources. The agent MUST NEVER edi
 directly: the next build puts it back. Sous copies the edited file to `.sous/backups/<date>/<time>/`
 first and says so in its output, but the edit no longer takes effect. Built files include:
 
-- `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex): the compiled skills
-- `.claude/rules/SOUS-MEMORIES.md` and `AGENTS.override.md`: the memories files Sous compiles for
-  Claude Code and Codex
+- `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex, or Oh My Pi when no other tool
+  writes skills where it reads them): the compiled skills
+- `.claude/rules/SOUS-MEMORIES.md`, `AGENTS.override.md` and `.agents/rules/SOUS-MEMORIES.md`: the
+  memories files Sous compiles for Claude Code, Codex and Oh My Pi
 - Any other output the config compiles; a compiled skill names its source at its end
 
 Change the source instead, then run `sous build`. Files sous only edits in part, such as
@@ -33,7 +34,8 @@ Change the source instead, then run `sous build`. Files sous only edits in part,
 In a project `sous init` set up, Sous owns all agent configuration. Each coding tool's plugin
 compiles one memories file that tool reads in every session: `.claude/rules/SOUS-MEMORIES.md` for
 Claude Code, which Claude Code loads beside any `CLAUDE.md` the project has, and, once a project
-turns Codex on, `AGENTS.override.md`, which holds the project's `AGENTS.md` first. They and
+turns Codex on (`sous tool enable codex`), `AGENTS.override.md`, which holds the project's `AGENTS.md` first;
+once it turns Oh My Pi on (`sous tool enable ohmypi`), `.agents/rules/SOUS-MEMORIES.md`. They and
 `.claude/skills/` are gitignored build output, so `sous build` recreates them after a clone.
 Their source is `.sous/MEMORIES.tpl.md`, which holds no instructions itself; it includes:
 
@@ -145,7 +147,7 @@ source. YOU MUST load `about-sous-recipes` before creating or changing one.
 A recipe's Sous plugin runs inside sous while sous builds the project's config, with the user's
 own permissions, so it is code from that recipe's repository like any other. A recipe may also
 require plugins from npm; `sous subscription add` refuses it while one is missing or outside
-its version range, and offers to install it. Run `sous plugins show` to list every loaded plugin
+its version range, and offers to install it. Run `sous plugin show` to list every loaded plugin
 and what it added.
 
 ## Migrations After an Upgrade
@@ -167,10 +169,11 @@ so pass that flag and run again. `sous <command> --help` lists every flag. Load 
 reference before running a command it covers:
 
 - [references/building.md](references/building.md): `build` and every one of its flags, `compile`,
-  `prune`, `clear`, backups, and `launch`.
+  `prune`, `clear`, backups, `launch`, and turning tools and plugins on or off (`tool`,
+  `launch-config`, `plugin enable|disable`).
 - [references/setup-and-maintenance.md](references/setup-and-maintenance.md): `init`, `init hooks`
   (how a new checkout or worktree gets its agent files, and what to run when they are missing),
-  `doctor`, `migrate`, `upgrade`, `plugins show`, `plugins install`, `lock show` and `lock rebuild`.
+  `doctor`, `migrate`, `upgrade`, `plugin show`, `plugin install`, `lock show` and `lock rebuild`.
 - [references/running-sous.md](references/running-sous.md): the flags every command takes
   (`--non-interactive`, `--json`, `--log-level`, `--debug`, `--timings`, `--yes`,
   `--skip-failed-migrations`, the config-location flags), exit codes, `help`, `version`,

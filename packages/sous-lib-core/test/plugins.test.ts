@@ -228,7 +228,11 @@ describe("plugin lifecycle", () => {
     });
 
     /**
-     * plugins.disabled keeps a plugin from loading, built-ins included, by name or by specifier.
+     * plugins."<name>".enabled: false keeps a plugin from loading, built-ins included, by name or by
+     * specifier.
+     *
+     * plugins: { "sous-plugin-old-thing": { enabled: false }, "./relative.mjs": { enabled: false } }
+     * // -> neither loads
      */
     it("should never load a disabled plugin, built-ins included", async () => {
         const builtIn = contributorsPlugin("sous-plugin-old-thing", [{ id: "old", contribute: (config) => config.atPath("loaded.old").set(true) }]);
@@ -240,7 +244,8 @@ describe("plugin lifecycle", () => {
                 contributorsPlugin("disabler", [
                     {
                         id: "disabler",
-                        contribute: (config) => config.atPath("plugins.disabled").set(["sous-plugin-old-thing", "./relative.mjs"]),
+                        contribute: (config) =>
+                            config.atPath("plugins").merge({ "sous-plugin-old-thing": { enabled: false }, "./relative.mjs": { enabled: false } }),
                     },
                 ]),
             ],
@@ -256,13 +261,13 @@ describe("plugin lifecycle", () => {
     /**
      * A project's config written before 1.1.0 names the built-in plugins `@sous-io/plugin-<name>`.
      * Those names still work: in plugins.options (read by config.options(), ctx.options() and
-     * pluginInfo), in plugins.disabled and in the replace tables. The current name wins when both
+     * pluginInfo), in plugins."<name>".enabled and in the replace tables. The current name wins when both
      * are written.
      *
      * plugins.options."@sous-io/plugin-thing": { model: "opus" }   -> config.options() of @sous-io/sous-plugin-thing
-     * plugins.disabled: ["@sous-io/plugin-old"]                     -> @sous-io/sous-plugin-old does not load
+     * plugins."@sous-io/plugin-old".enabled: false                  -> @sous-io/sous-plugin-old does not load
      */
-    it("should accept a built-in plugin's name from before 1.1.0 in plugins.options, plugins.disabled and replace", async () => {
+    it("should accept a built-in plugin's name from before 1.1.0 in plugins.options, plugins.<name>.enabled and replace", async () => {
         const seen: unknown[] = [];
         const thing = plugin("@sous-io/sous-plugin-thing", (sous) => {
             sous.config.contribute({ id: "reads-own", contribute: (config) => void seen.push(config.options()) });
@@ -278,7 +283,7 @@ describe("plugin lifecycle", () => {
             old,
             other,
             user({
-                plugins: { options: { "@sous-io/plugin-thing": { model: "opus" } }, disabled: ["@sous-io/plugin-old"] },
+                plugins: { options: { "@sous-io/plugin-thing": { model: "opus" } }, "@sous-io/plugin-old": { enabled: false } },
                 intents: { replace: { "thing.options": "@sous-io/plugin-thing" } },
             }),
         ]);
@@ -321,7 +326,7 @@ describe("plugin lifecycle", () => {
         const disabled = makeEngine([
             keysPlugin("loaded"),
             parent,
-            contributorsPlugin("d", [{ id: "d", contribute: (config) => config.atPath("plugins.disabled").append("sous-plugin-mcp-extras") }]),
+            contributorsPlugin("d", [{ id: "d", contribute: (config) => config.atPath(["plugins", "sous-plugin-mcp-extras", "enabled"]).set(false) }]),
         ]);
 
         expect((await disabled.engine.buildConfig()).get("loaded")).toBeUndefined();

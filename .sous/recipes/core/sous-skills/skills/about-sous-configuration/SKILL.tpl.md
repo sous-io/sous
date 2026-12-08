@@ -21,8 +21,10 @@ metadata:
 Sous builds one configuration per project, from the project's `.sous/` directory: exactly ONE
 primary config (`sous.config.` plus `ts`, `mts`, `js`, `mjs`, `jsonc`, `json`, `yaml` or `yml`;
 two of them is an error), optionally extended by `conf.d/` drop-in files. One config describes one
-project; every setting lives at the top level of a single flat object. There is no user-level
-config, no multi-project map and no separate bootstrap config.
+project; every setting lives at the top level of a single flat object. There is no multi-project
+map and no separate bootstrap config. Config and env files outside the project apply to it only as
+overrides, listed in `$SOUS_HOME/global.config.jsonc` and applied after the project's own files;
+`sous override list` shows which apply here and why.
 
 Plugins and subscribed recipes may change the config too. The primary config, then the `conf.d/`
 files in the order of the number each name starts with (`500-repos.jsonc` before
@@ -52,7 +54,7 @@ Read the one that matches the work:
   `sous build --ignore-failed-assertions`.
 - [references/location-and-environment.md](references/location-and-environment.md): how sous finds the config (`--config`,
   `--sous-config`, `--sous-dir`, `--sous-confd`), the `.sous/.env` and `.sous/.env.local` files,
-  and every `SOUS_*` environment variable.
+  overrides from `$SOUS_HOME/global.config.jsonc`, and every `SOUS_*` environment variable.
 
 ## This Project's Configuration
 
@@ -72,6 +74,8 @@ Read these files for anything beyond this page; do not guess and do not search t
   precedence; env-file layering; discovery errors
 - `{{ sousRootPath }}/docs/markdown/config-layers.md`: how the files combine; the JS
   `configure()` contract; the builder API; patch files; the 5xx band the sous CLI writes
+- `{{ sousRootPath }}/docs/markdown/config-overrides.md`: overrides; `global.config.jsonc`,
+  matching by folder, worktree or name, env override order, keys an override cannot set
 - `{{ sousRootPath }}/docs/markdown/config-variables.md`: the scope chain; auto-vars; how values
   settle; error anatomy; `stateFilePath`/`pidFilePath`
 - `{{ sousRootPath }}/docs/markdown/config-inspection.md`: the validation pipeline; the JSON
@@ -91,9 +95,11 @@ prefer the on-disk copies.
   CLI writes. Change repositories, subscriptions and version settings with their commands
   (`sous repo`, `sous subscription`, `sous set`), never by editing the config: the commands keep
   the lockfile in step. `sous config set` changes any other single value without disturbing the
-  file's comments or formatting.
+  file's comments or formatting. A change meant only for you goes in an override: pass `--for-me`
+  (or `--for-me-everywhere`, `--for-this-checkout`) to the command that makes it.
 - Recipe variables are answered with `sous vars ask --answer <name>=<value>` (an agent cannot type
-  into a prompt), and the answers land in `.sous/.env` or `.sous/.env.local`, never in the config.
+  into a prompt), and the answers land in `.sous/.env` or an env override outside the project,
+  never in the config.
 - A value in a JSON, JSONC or YAML config may be a config expression (`$if`, `$elseif`, `$else`,
   `$expr`, or `$file` to read the value from a file), worked out when sous builds the config, for
   example to switch a subscription off on one platform. See `configuration.md` above for the

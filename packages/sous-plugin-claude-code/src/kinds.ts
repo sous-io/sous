@@ -41,6 +41,7 @@ import path from "node:path";
 import type { ConfigBuilder, ContributorDefinition, ServiceReader } from "@sous-io/sous-plugin-api";
 import type { CompilationTarget } from "@sous-io/sous-plugin-compiler/types";
 import type { ActiveRecipeContent, ContentKindEntity, RecipesContents } from "@sous-io/sous-plugin-recipes/types";
+import { isToolOn } from "@sous-io/sous-plugin-harnesses";
 import { HARNESS_ID } from "./harness.js";
 import { outputDirectory, SKILLS_DIRECTORY } from "./targets.js";
 import type { ClaudeCodePluginOptions } from "./types.js";
@@ -126,8 +127,12 @@ export function inlineTemplate(content: string, virtualPath: string): string {
     return path.posix.basename(virtualPath).includes(".tpl.") ? content : `{% raw %}${content}{% endraw %}`;
 }
 
-/** Adds the compilation targets for both kinds. */
+/** Adds the compilation targets for both kinds, while Claude Code is on. */
 export function contributeKinds(config: ConfigBuilder, contents: Pick<RecipesContents, "of">, plugin: string): void {
+    if (!isToolOn(config, HARNESS_ID)) {
+        return;
+    }
+
     const options = config.options<ClaudeCodePluginOptions>() ?? {};
     const list = config.atPath("compilation.targets");
     const plugins = contentTargets(PLUGIN_KIND, contents.of(config, PLUGIN_KIND), outputDirectory(options.skillsDirectory ?? SKILLS_DIRECTORY), plugin);

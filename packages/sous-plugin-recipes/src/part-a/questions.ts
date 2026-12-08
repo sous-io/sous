@@ -5,10 +5,10 @@
  * `src/lib/repos/subscription-service.ts`).
  *
  * Whether something answers a question already is read from `recipe-answers.ladder` when that
- * plugin is loaded; without it, every question counts as unanswered.
+ * plugin is loaded, and where an answer is stored from `recipe-answers.definitions`; without that
+ * plugin, every question counts as unanswered and names no file.
  */
 
-import path from "node:path";
 import type { Context } from "@sous-io/sous-plugin-api";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import type { PlannedQuestion, PlannedQuestions, ResolvedRecipe } from "../types.js";
@@ -28,6 +28,7 @@ interface LadderLike {
 interface DefinitionsLike {
     listSync(): DefinedLike[];
     combine(variables: readonly DefinedLike[]): DefinedLike[];
+    storagePath(definition: VariableDefinition): string | undefined;
 }
 
 /** The ladder's rungs, in words, as `sous vars` names them. */
@@ -39,14 +40,9 @@ const RUNG_LABELS: Readonly<Record<string, string>> = {
     bare: "declared name",
 };
 
-/** The env file an answer is written to: a secret or a machine-specific one goes in the gitignored file. */
-function envFileOf(definition: VariableDefinition): string {
-    return definition.secret === true || (definition as { scope?: string }).scope === "local" ? ".env.local" : ".env";
-}
-
 /** Where an answer was found, in words: `the shared scope name SOUS_VAR_X, from the .env file`; a bare name reads `the declared name X, from the .env file`. */
 export function describeSource(source: { readonly rung: string; readonly envName: string; readonly file: string }): string {
-    const where = source.file === "shell" ? "the shell environment" : source.file === "local" ? "the .env.local file" : "the .env file";
+    const where = source.file === "shell" ? "the shell environment" : source.file === "local" ? "the .env.local file" : source.file === "override" ? "an env override file" : "the .env file";
 
     const name = source.rung === "bare" ? `the ${RUNG_LABELS.bare}` : `the ${RUNG_LABELS[source.rung] ?? source.rung} name`;
 
@@ -163,12 +159,14 @@ export async function definedVariables(ctx: Context, resolved: readonly Resolved
  */
 export function plannedQuestionsOf(ctx: Context, defined: readonly DefinedLike[]): PlannedQuestion[] {
     const ladder = ctx.services.has("recipe-answers.ladder") ? (ctx.services.get("recipe-answers.ladder" as never) as LadderLike) : undefined;
+    const definitions = ctx.services.has("recipe-answers.definitions") ? (ctx.services.get("recipe-answers.definitions" as never) as DefinitionsLike) : undefined;
     const settled = settleSharedNames(ctx, defined);
 
     return settled.map((variable) => {
         const { definition } = variable;
         let found: ReturnType<LadderLike["resolve"]>;
         let storedAs: string | undefined;
+        const storagePath = definitions?.storagePath(definition);
 
         try {
             found = ladder?.resolve(variable);
@@ -181,7 +179,7 @@ export function plannedQuestionsOf(ctx: Context, defined: readonly DefinedLike[]
             recipe: `${variable.recipe.namespace}/${variable.recipe.name}`,
             definition,
             ...(storedAs === undefined ? {} : { storedAs }),
-            ...(ctx.project === undefined ? {} : { storagePath: path.join(ctx.project.sousDir, envFileOf(definition)) }),
+            ...(storagePath === undefined ? {} : { storagePath }),
             answered: found !== undefined,
             ...(found === undefined ? {} : { answeredFrom: describeSource(found.source) }),
             ...(variable.unanswerable === undefined ? {} : { unanswerable: variable.unanswerable }),

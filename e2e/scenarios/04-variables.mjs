@@ -80,10 +80,12 @@ export default {
       expectIncludes(t.read(".sous/.env.local"), "SOUS_VAR_SEND_MESSAGES=always", ".sous/.env.local");
     });
 
-    await t.step("--save-locally and --save-shared together fail naming both", () => {
+    // --save-locally and --save-shared are hidden aliases of --for-this-checkout and --for-everyone,
+    // so the error names the flags they stand for.
+    await t.step("--save-locally and --save-shared together fail naming the flags they stand for", () => {
       const r = t.sous(["vars", "ask", "--non-interactive", "--var", "sendMessages", "--answer", "sendMessages=always", "--save-locally", "--save-shared"]);
       assert.notEqual(r.code, 0);
-      expectIncludes(r.stderr, "--save-locally and --save-shared cannot be used together", "stderr");
+      expectIncludes(r.stderr, "--for-everyone and --for-this-checkout cannot be used together", "stderr");
     });
 
     await t.step("an answer from the shell environment shows up as its source", () => {

@@ -13,8 +13,8 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import { ConfigError, LogLevel, type Context, type IntentOutput } from "@sous-io/sous-plugin-api";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
 import type { LinkOrigin } from "@sous-io/sous-plugin-formats/types";
@@ -188,9 +188,7 @@ async function suggestedName(ctx: Context, directory: string): Promise<string | 
 
 /** The absolute path of an existing repository checkout, or a `ConfigError` saying what is wrong with it. */
 async function requireRepoDirectory(ctx: Context, given: string): Promise<string> {
-    const home = ctx.env.HOME ?? os.homedir();
-    const expanded = given === "~" ? home : given.startsWith("~/") ? path.join(home, given.slice(2)) : given;
-    const directory = path.resolve(ctx.cwd ?? ctx.project?.root ?? ".", expanded);
+    const directory = path.resolve(ctx.cwd ?? ctx.project?.root ?? ".", expandHome(given, homeDirectory(ctx.env)));
 
     if (!fs.existsSync(directory)) {
         throw new ConfigError(`There is no directory at ${directory}.`, { details: ["Pass the path of a checkout that already exists, or leave the path off to have sous clone the repository for you."] });

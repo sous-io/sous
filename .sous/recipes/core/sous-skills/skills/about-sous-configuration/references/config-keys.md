@@ -10,13 +10,20 @@ path), and in the JSON Schema the package ships as `sous.config.schema.json`.
 Some keys are written by sous commands into the reserved `conf.d/500-*` to `conf.d/599-*` files;
 change those through the command named, never by hand.
 
+A path in any key (and in an env file, a flag, or the answer to a `path` recipe variable) may start
+with `~`: a lone `~` or a leading `~/` is the home directory. `~user/...` is left as written.
+
 ## File Bookkeeping
 
 - `$schema` (`string`): a JSON Schema the file points at, for an editor's completion. Sous ignores
   it. Point it at `sous.config.schema.json` in the installed package. A plugin's key the schema
   does not know may be flagged by the editor and still be valid; `sous config validate` decides.
 - `version` (`1`): the config format version. Any other value is an error.
-- `name` (`string`): a display name for the project.
+- `name` (`string`): a display name for the project. Overrides with a `name` target match it, so
+  an override file cannot set it.
+- `overrides`: the overrides `$SOUS_HOME/global.config.jsonc` lists (`source`, `config`, `env`),
+  added by sous on every build. Read it with `sous config get overrides` or `sous override list`;
+  change the overrides in that file, never here.
 
 ## Variables
 
@@ -118,9 +125,15 @@ folder.
 
 ## Agents and Front Ends
 
-- `tools`: agent tools `sous launch <name>` can start, by name: `command`, `args` (passed before
-  the user's), `promptFile` (its text passed as the last argument) and `headless` (`command` and
-  `args` for a run with no terminal; the prompt goes to standard input).
+- `tools`: the coding agents sous builds for and starts, by id: `enabled` (whether it is on; unset,
+  the tool's plugin decides: Claude Code on, Codex and Oh My Pi (`ohmypi`) off, a tool no plugin knows on), `command`,
+  `args` (passed before the user's), `promptFile` (its text passed as the last argument) and
+  `headless` (`command` and `args` for a run with no terminal; the prompt goes to standard input).
+  A tool that is off gets no files. Change it with `sous tool` (`enable`, `disable`, `add-arg`,
+  `remove-arg`, `set`), which writes `conf.d/540-tools.jsonc`.
+- `launch`: the names `sous launch <name>` takes: `tool` (a key under `tools`), `args` (after the
+  tool's), `command` and `promptFile` (replacing the tool's). Each tool that is on has one named
+  after it. Change them with `sous launch-config`.
 - `mcp`: which tools `sous mcp` serves. `mcp.include` keeps only the tools whose names match its
   globs; `mcp.exclude` (`[]`) leaves out the ones that match.
 - `cli`: `cli.pick."<command words>": "<plugin>"` chooses which plugin's command runs when two
@@ -131,9 +144,10 @@ folder.
 - `plugins`: which Sous plugins (packages that extend sous itself) load, beyond the built-ins.
   `discover` (`"dependencies"`, the default, loads the plugins in the project's `package.json`
   dependencies; `"scan"` also looks through the package managers), `load` (more to load),
-  `disabled` (never load, built-ins included) and `options` (each plugin's own options, keyed by
-  plugin name). Run `sous plugins show` to see which plugins loaded and what each added;
-  `sous plugins install` installs one through the project's package manager.
+  `"<name>".enabled` (`false` never loads it, built-ins included; `sous plugin enable|disable
+  <name>` writes it) and `options` (each plugin's own options, keyed by plugin name). Run
+  `sous plugin show` to see which plugins loaded and what each added; `sous plugin install`
+  installs one through the project's package manager.
 - `services`: `services.replace."<name>": "<plugin>"` picks the winner when two plugins replace the
   same service (a named piece of sous's work, such as `git.runner`). Without a pick, sous stops with
   an error that names both plugins and the line to write; with one, it warns on every run that the

@@ -1,5 +1,5 @@
 /**
- * sous-plugin-inspect: Showing the engine's state: config show, config get, config validate, plugins show, timings.
+ * sous-plugin-inspect: Showing the engine's state: config show, config get, config validate, plugin show, timings.
  *
  * The contract other plugins code against is `./types.ts`.
  */
@@ -17,7 +17,7 @@ export const PLUGIN_NAME = "@sous-io/sous-plugin-inspect";
 export const inspectPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
     version: packageJson.version,
-    description: "Showing the engine's state: config show, config get, config validate, plugins show, timings.",
+    description: "Showing the engine's state: config show, config get, config validate, plugin show, timings.",
     dependsOn: {},
 
     register(sous) {
@@ -66,7 +66,7 @@ export const inspectPlugin: PluginDefinition = definePlugin({
             summary: "Show every plugin, and what it registered, wrapped or replaced",
             input: pluginsShowSchema,
             parallel: true,
-            cli: { positional: ["name"], examples: ["sous plugins show", "sous plugins show @sous-io/sous-plugin-git"] },
+            cli: { command: ["plugin", "show"], positional: ["name"], examples: ["sous plugin show", "sous plugin show @sous-io/sous-plugin-git"] },
             handle: pluginsShow,
         });
 

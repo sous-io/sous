@@ -60,9 +60,18 @@ export const secrets = { hiddenValue: "(hidden)" } as VariablesSecrets;
 // config-files.env
 // ---------------------------------------------------------------------------------------------
 
-/** An env file service over two in-memory files. */
+/** The `.env` the overrides stand-in names for each scope. */
+export function overrideEnvFile(scope: string): string {
+    return `/home/.sous/overrides/${scope}/.env`;
+}
+
+/**
+ * An env file service over two in-memory files, and any other env file (an override folder's)
+ * written through `writeFile`, kept in `others` by path.
+ */
 export class MemoryEnv implements ConfigFilesEnv {
     readonly files: Record<EnvFileKind, Record<string, string>> = { shared: {}, local: {} };
+    readonly others: Record<string, Record<string, string>> = {};
     readonly comments: string[] = [];
 
     constructor(
@@ -97,6 +106,20 @@ export class MemoryEnv implements ConfigFilesEnv {
         }
 
         return { file: this.paths()[kind], changed: set.length > 0, set, removed: [] };
+    }
+
+    async writeFile(file: string, entries: Readonly<Record<string, string | undefined>>, options: { dryRun?: boolean; comment?: string } = {}) {
+        const set: string[] = [];
+        const values = (this.others[file] ??= {});
+
+        for (const [name, value] of Object.entries(entries)) {
+            if (value !== undefined && options.dryRun !== true) {
+                values[name] = value;
+                set.push(name);
+            }
+        }
+
+        return { file, changed: set.length > 0, set, removed: [] };
     }
 
     parse(text: string): Record<string, string> {
@@ -307,7 +330,7 @@ export function variable(overrides: Partial<VariableDefinition> = {}, recipeOver
 
 /** A ladder over the given layers and mappings. */
 export function ladder(layers: Partial<LadderLayers> = {}, mappings: Record<string, string> = {}): Ladder {
-    return new Ladder(names, { shell: {}, local: {}, shared: {}, ...layers }, mappings);
+    return new Ladder(names, { shell: {}, local: {}, override: {}, shared: {}, ...layers }, mappings);
 }
 
 /** An active recipe entity. */
@@ -380,12 +403,15 @@ export interface StandIns {
     confd: MemoryConfd;
     /** The recipes the stand-in `recipes.fetch` adds. */
     recipes: ActiveRecipeEntity[];
+    /** The override scopes whose env entry was added, in order. */
+    listedOverrides: string[];
     plugins: PluginDefinition[];
 }
 
 /** Stand-in plugins for every dependency, named and versioned as the real ones. */
 export function standInPlugins(recipes: ActiveRecipeEntity[] = [], env = new MemoryEnv()): StandIns {
     const confd = new MemoryConfd();
+    const listedOverrides: string[] = [];
     const version = packageJson.version;
     const anything = jsonSchema({});
     const plugins: PluginDefinition[] = [
@@ -423,6 +449,28 @@ export function standInPlugins(recipes: ActiveRecipeEntity[] = [], env = new Mem
             },
         }),
         definePlugin({
+            name: "@sous-io/sous-plugin-overrides",
+            version,
+            register(sous) {
+                // Each scope's .env is one of the memory env's other files; what they hold is read
+                // back as the env override values, the "me" scope's last so it wins.
+                const writeTarget = (scope: string) => ({
+                    scope,
+                    folder: path.dirname(overrideEnvFile(scope)),
+                    envFile: overrideEnvFile(scope),
+                    applyTo: { type: "path", target: "**" },
+                    ensureEntry: async () => {
+                        listedOverrides.push(scope);
+
+                        return true;
+                    },
+                });
+                const envValues = () => ({ values: { ...env.others[overrideEnvFile("me-everywhere")], ...env.others[overrideEnvFile("me")] }, files: [] });
+
+                sous.services.add("overrides", () => ({ writeTarget, envValues }) as never, { lifetime: "singleton" });
+            },
+        }),
+        definePlugin({
             name: "@sous-io/sous-plugin-confd",
             version,
             register(sous) {
@@ -457,5 +505,5 @@ export function standInPlugins(recipes: ActiveRecipeEntity[] = [], env = new Mem
         }),
     ];
 
-    return { env, confd, recipes, plugins };
+    return { env, confd, recipes, listedOverrides, plugins };
 }

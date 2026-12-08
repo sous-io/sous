@@ -166,10 +166,10 @@ export function configValidateOutputs(result: ConfigValidateResult): IntentOutpu
 }
 
 // ---------------------------------------------------------------------------------------------
-// plugins show
+// plugin show
 // ---------------------------------------------------------------------------------------------
 
-/** What each kind of registration is called in `plugins show`. */
+/** What each kind of registration is called in `plugin show`. */
 const REGISTRATION_LABELS: Readonly<Record<string, string>> = {
     intent: "intents",
     "intent wrapper": "wraps intents",
@@ -184,7 +184,7 @@ const REGISTRATION_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
- * `sous plugins show`: one output per plugin, titled with its name and version and what is notable
+ * `sous plugin show`: one output per plugin, titled with its name and version and what is notable
  * about it, holding what it registered, wrapped or replaced.
  *
  * ```text

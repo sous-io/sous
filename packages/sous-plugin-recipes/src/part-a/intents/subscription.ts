@@ -19,6 +19,7 @@ import semver from "semver";
 import type {
     BrowsingFlags,
     LockDiff,
+    LockWriteOptions,
     MissingRepo,
     RecipeRequest,
     RecommendationOutcome,
@@ -85,6 +86,9 @@ import {
     yesNotRecommendations,
     updateAnswerFlags,
 } from "./schema.js";
+import { chosenOverrideScope, overrideScopeFlags, writeTargetFor } from "@sous-io/sous-lib-override-flags";
+import { isOverrideContributor } from "@sous-io/sous-plugin-overrides";
+import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
 import { builtInMoveNote, recipeUpdateOutputs, subscriptionAddOutputs, subscriptionRemoveOutputs, subscriptionToggleOutputs, subscriptionUpdateOutputs } from "./subscription-outputs.js";
 
 /** The most rounds of "resolve, trust what is missing, resolve again" one command runs. */
@@ -430,6 +434,10 @@ async function resolveClosure(
 export async function addSubscription(input: SubscriptionAddInput, ctx: Context): Promise<SubscriptionAddResult> {
     checkRecommendationFlags(input);
 
+    const scope = chosenOverrideScope(input, "everyone", "subscription.add");
+    // An accepted recommendation runs this again with the same flag; its notice was shown once.
+    const { managed, target } = writeTargetFor(ctx, scope, { quiet: input.recommendedBy !== undefined });
+
     const pending: PendingTrust = [];
     const written = await resolveWrittenRef(input, ctx, pending);
     const format = ctx.services.get("refs.format");
@@ -511,13 +519,15 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
 
     // Every check passed: the repositories trusted along the way, the subscription, the lockfile and
     // the answers are written now.
-    await ctx.services.get("recipes.trust").record(pending);
+    await ctx.services.get("recipes.trust").record(pending, { managed });
+
+    const override = target === undefined ? undefined : managed;
 
     if (isBuiltInEntry(builtIn)) {
         // Clears the opt-out `remove` or `disable` wrote, rather than replacing sous's entry with one of the user's.
-        await switchOn(current, key, builtIn?.enabled === false && laterSetters(current.config, key).length === 0, false);
+        await switchOn(current, key, builtIn?.enabled === false && laterSetters(current.config, key, override).length === 0, false, managed, override);
     } else {
-        await writeSubscriptionEntry(current.services.get("confd.managed"), key, {
+        await writeSubscriptionEntry(managed, key, {
             ...(range === undefined ? {} : { range }),
             ...(input.prerelease === true ? { prerelease: true } : {}),
             ...(input.alwaysPull === true ? { alwaysPull: true } : {}),
@@ -527,9 +537,10 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
     }
 
     // Subscribing to a target declined earlier is changing one's mind: the decline goes.
-    await setRecommendationDeclined(current.services.get("confd.managed"), key, false);
+    await setRecommendationDeclined(managed, key, false);
 
-    const diff = await writeLock(current, after);
+    // The config does not show what was just written yet: an override's pins go to the override lockfile.
+    const diff = await writeLock(current, after, target === undefined ? {} : { heldByOverrides: { subscriptions: [key], repos: pending.map((repo) => repo.name) } });
 
     await held?.write();
     ctx.configChanged();
@@ -574,9 +585,9 @@ async function requireDownloaded(ctx: Context, resolved: readonly ResolvedRecipe
 }
 
 /** Writes the lockfile and fires `recipes.locked`. */
-async function writeLock(ctx: Context, lockfile: Lockfile): Promise<LockDiff> {
+async function writeLock(ctx: Context, lockfile: Lockfile, options: LockWriteOptions = {}): Promise<LockDiff> {
     const lock = ctx.services.get("recipes.lock");
-    const diff = await lock.write(lockfile);
+    const diff = await lock.write(lockfile, options);
 
     await ctx.emit("recipes.locked", { path: lock.path(), diff });
 
@@ -587,10 +598,11 @@ async function writeLock(ctx: Context, lockfile: Lockfile): Promise<LockDiff> {
 
 /** `subscription.remove`: removes one subscription and everything only it held, refcounted. */
 export async function removeSubscription(input: SubscriptionRemoveInput, ctx: Context): Promise<SubscriptionRemoveResult> {
+    const { managed } = writeTargetFor(ctx, chosenOverrideScope(input, "everyone", "subscription.remove"));
     const key = await subscriptionKeyFor(ctx, input.ref, Object.keys(configuredSubscriptions(ctx.config)));
     const lockService = ctx.services.get("recipes.lock");
     const before = lockService.read();
-    const removal = await planSubscriptionRemoval(ctx, key, before);
+    const removal = await planSubscriptionRemoval(ctx, key, before, managed);
     const planned = { key, stayed: removal.stayed, optedOut: removal.optedOut, dryRun: input.dryRun === true };
 
     for (const stayed of removal.stayed) {
@@ -601,7 +613,7 @@ export async function removeSubscription(input: SubscriptionRemoveInput, ctx: Co
         return { ...planned, diff: lockService.diff(before, removal.after), followUps: [{ intent: "build", skipped: "--dry-run" }] };
     }
 
-    await writeSubscriptionRemoval(ctx, removal);
+    await writeSubscriptionRemoval(managed, removal);
 
     const diff = await writeLock(ctx, removal.after);
 
@@ -621,7 +633,8 @@ export async function removeSubscription(input: SubscriptionRemoveInput, ctx: Co
 export async function toggleSubscription(input: SubscriptionToggleInput, ctx: Context, enabled: boolean): Promise<SubscriptionToggleResult> {
     const configured = configuredSubscriptions(ctx.config);
     const key = await subscriptionKeyFor(ctx, input.ref, Object.keys(configured));
-    const managed = ctx.services.get("confd.managed");
+    const { managed, target } = writeTargetFor(ctx, chosenOverrideScope(input, "everyone", enabled ? "subscription.enable" : "subscription.disable"));
+    const override = target === undefined ? undefined : managed;
     const file = managed.path(SUBSCRIPTIONS_LAYER);
 
     if (!Object.hasOwn(configured, key)) {
@@ -634,11 +647,13 @@ export async function toggleSubscription(input: SubscriptionToggleInput, ctx: Co
 
     const wasOn = configured[key]?.enabled !== false;
     // A layer after 510 that sets `enabled` decides the merged value, whatever 510 says.
-    const later = laterSetters(ctx.config, key);
+    const later = laterSetters(ctx.config, key, override);
     const decidedBy = later[later.length - 1];
     const effective = decidedBy === undefined ? enabled : wasOn;
     const effectiveChanged = effective !== wasOn;
-    const edit = enabled ? await switchOn(ctx, key, !wasOn && decidedBy === undefined, input.dryRun === true) : await setSubscriptionEnabled(managed, key, false, input.dryRun === true);
+    const edit = enabled
+        ? await switchOn(ctx, key, !wasOn && decidedBy === undefined, input.dryRun === true, managed, override)
+        : await setSubscriptionEnabled(managed, key, false, input.dryRun === true);
     const kept = effective ? [] : stillBuiltWhenOff(ctx, key);
     const facts = {
         key,
@@ -653,7 +668,7 @@ export async function toggleSubscription(input: SubscriptionToggleInput, ctx: Co
 
     // Only when that later value disagrees is it worth a warning.
     if (decidedBy !== undefined && effective !== enabled) {
-        ctx.reporter.warning(`${decidedBy} also sets subscriptions.${key}.enabled and is applied after conf.d/${SUBSCRIPTIONS_LAYER}, so its value still wins.`);
+        ctx.reporter.warning(`${decidedBy} also sets subscriptions.${key}.enabled and is applied after ${override === undefined ? `conf.d/${SUBSCRIPTIONS_LAYER}` : file}, so its value still wins.`);
     }
 
     if (input.dryRun === true || !edit.changed) {
@@ -694,9 +709,10 @@ function stillBuiltWhenOff(ctx: Context, key: string): string[] {
  * off, since only an explicit value can win over that.
  *
  * @param mustTurnOn - True when the subscription is off now and no later layer decides it.
+ * @param managed - The managed files written: the project's, or an override folder's.
+ * @param override - `managed` again when it is an override folder's, else `undefined`.
  */
-async function switchOn(ctx: Context, key: string, mustTurnOn: boolean, dryRun: boolean): Promise<{ readonly changed: boolean }> {
-    const managed = ctx.services.get("confd.managed");
+async function switchOn(ctx: Context, key: string, mustTurnOn: boolean, dryRun: boolean, managed: ConfdManaged, override: ConfdManaged | undefined): Promise<{ readonly changed: boolean }> {
     const own = (await managedEntries<SubscriptionEntry>(managed, SUBSCRIPTIONS_LAYER, "subscriptions"))[key];
 
     // 510 switches it on already: there is nothing to write, whatever a later file says.
@@ -710,7 +726,7 @@ async function switchOn(ctx: Context, key: string, mustTurnOn: boolean, dryRun: 
     }
 
     // An entry `disable` wrote only to hold `enabled` goes too, when another file defines the subscription.
-    const definedElsewhere = ctx.config.layers(["subscriptions", key]).some((layer) => layer.contributor !== managedContributor(SUBSCRIPTIONS_LAYER));
+    const definedElsewhere = ctx.config.layers(["subscriptions", key]).some((layer) => layer.contributor !== managedContributor(SUBSCRIPTIONS_LAYER, override));
     const edit = await clearSubscriptionEnabled(managed, key, { dropEmpty: definedElsewhere, dryRun });
 
     if (dryRun || !mustTurnOn || !edit.changed) {
@@ -726,15 +742,16 @@ async function switchOn(ctx: Context, key: string, mustTurnOn: boolean, dryRun: 
 
 /**
  * The files that set `subscriptions.<key>.enabled` after the managed file: those applied after its
- * own layer, and every `conf.d` file that sorts after it.
+ * own layer, and every `conf.d` file that sorts after it. For an override folder's managed file
+ * (`override`), whose layer may not exist yet, every other override file counts, since overrides
+ * apply after the project's files.
  */
-export function laterSetters(config: BuiltConfig, key: string): string[] {
-    const own = managedContributor(SUBSCRIPTIONS_LAYER);
+export function laterSetters(config: BuiltConfig, key: string, override?: ConfdManaged): string[] {
+    const own = managedContributor(SUBSCRIPTIONS_LAYER, override);
     const contributors = config.layers(["subscriptions", key, "enabled"]).map((layer) => layer.contributor);
     const ownIndex = contributors.lastIndexOf(own);
-    const later = contributors.filter(
-        (contributor, index) => contributor !== own && (index > ownIndex && ownIndex !== -1 ? true : contributor.startsWith("confd/") && contributor > own),
-    );
+    const laterWithoutOwn = (contributor: string): boolean => (override === undefined ? contributor.startsWith("confd/") && contributor > own : isOverrideContributor(contributor));
+    const later = contributors.filter((contributor, index) => contributor !== own && (index > ownIndex && ownIndex !== -1 ? true : laterWithoutOwn(contributor)));
 
     return [...new Set(later)].map(contributorLabel);
 }
@@ -1006,7 +1023,8 @@ export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: C
 /** Registers the subscription intents, `update` and `recipe.plan-update`. */
 export function registerSubscriptionIntents(sous: Sous): void {
     const ref = { type: "string", description: "A namespace or a recipe: 'namespace', 'namespace/recipe', either with '@<range>' or as 'repository:ref'" } as const;
-    const toggleInput = inputSchema<SubscriptionToggleInput>({ ref, dryRun, noBuild }, ["ref"]);
+    const scopes = overrideScopeFlags("everyone");
+    const toggleInput = inputSchema<SubscriptionToggleInput>({ ref, dryRun, noBuild, ...scopes }, ["ref"]);
 
     sous.intents.add({
         intent: "subscription.add",
@@ -1028,6 +1046,7 @@ export function registerSubscriptionIntents(sous: Sous): void {
                 answer,
                 answersFile,
                 installPlugins: { type: "boolean", description: "Install npm plugins the recipe requires" },
+                ...scopes,
             },
             ["ref"],
         ),
@@ -1040,6 +1059,7 @@ export function registerSubscriptionIntents(sous: Sous): void {
                 "sous subscription add workflow/task-files",
                 "sous subscription add workflow/task-files@^1.2.0 --yes --answer apiUrl=https://api.example.com",
                 "sous subscription add quality/code-review --yes --accept-recommendations",
+                "sous subscription add workflow/task-files --for-me",
             ],
         },
         agent: {
@@ -1053,7 +1073,7 @@ export function registerSubscriptionIntents(sous: Sous): void {
         intent: "subscription.remove",
         requiresProject: true,
         summary: "Remove a subscription and the recipes only it held",
-        input: inputSchema<SubscriptionRemoveInput>({ ref, yes: { type: "boolean", description: "Answer yes to every question" }, dryRun, noBuild }, ["ref"]),
+        input: inputSchema<SubscriptionRemoveInput>({ ref, yes: { type: "boolean", description: "Answer yes to every question" }, dryRun, noBuild, ...scopes }, ["ref"]),
         changesConfig: true,
         cli: { aliases: [["subscription", "rm"], ["unsubscribe"]], positional: ["ref"], flags: { yes: yesFlagNoTrust } },
         handle: async (input, ctx) => subscriptionRemoveOutputs(ctx, await removeSubscription(input, ctx)),
@@ -1062,7 +1082,7 @@ export function registerSubscriptionIntents(sous: Sous): void {
     sous.intents.add({
         intent: "subscription.enable",
         requiresProject: true,
-        summary: "Switch a subscription back on for everyone using this project",
+        summary: "Switch a subscription back on",
         input: toggleInput,
         changesConfig: true,
         cli: { positional: ["ref"] },
@@ -1072,7 +1092,7 @@ export function registerSubscriptionIntents(sous: Sous): void {
     sous.intents.add({
         intent: "subscription.disable",
         requiresProject: true,
-        summary: "Switch a subscription off for everyone using this project, keeping its pins",
+        summary: "Switch a subscription off, keeping its pins",
         input: toggleInput,
         changesConfig: true,
         cli: { positional: ["ref"] },

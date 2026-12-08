@@ -5,7 +5,7 @@ import { definePlugin } from "@sous-io/sous-plugin-api";
 import variablesPlugin from "@sous-io/sous-plugin-variables";
 import { MAX_ARGUMENT_BYTES } from "../src/tool.js";
 import type { RunHeadlessResult } from "../src/types.js";
-import { makeEngine, makeTmpDir, script, toolsConfig } from "./stand-ins.js";
+import { makeEngine, makeTmpDir, projectConfig, script, toolsConfig } from "./stand-ins.js";
 
 const tmps: Array<{ cleanup(): void }> = [];
 
@@ -64,6 +64,36 @@ describe("the tools key and its contributor", () => {
         expect(records.map((r) => r.id).sort()).toEqual(["claude-code", "codex"]);
     });
 
+    /**
+     * A tool written under `tools` gets its own launch config, so its id is a launch name.
+     *
+     * tools: { aider: { command: "aider" } }
+     * // -> launch.aider: { tool: "aider" }
+     */
+    it("should add a launch config named after a tool no plugin provides", async () => {
+        const { engine } = await makeEngine(tmp().path, [toolsConfig({ aider: { command: "aider" } })]);
+
+        expect((await engine.buildConfig()).get("launch")).toEqual({ aider: { tool: "aider" } });
+    });
+
+    /**
+     * `enabled: false` on a tool no plugin provides should leave it without a harness or a launch
+     * config, and launching it should say it is turned off.
+     *
+     * tools: { aider: { command: "aider", enabled: false } }
+     * sous launch aider   // -> Error: aider is turned off for this project, so it cannot be launched.
+     */
+    it("should not add a tool that is turned off, and refuse to launch it", async () => {
+        const { engine } = await makeEngine(tmp().path, [toolsConfig({ aider: { command: "aider", enabled: false } })]);
+        const config = await engine.buildConfig();
+        const error = (await engine.submit({ intent: "launch", input: { tool: ["aider"], noBuild: true } }).catch((e: unknown) => e)) as Error & { details: string[] };
+
+        expect(config.entities.get("harness", "aider")).toBeUndefined();
+        expect(config.get("launch")).toEqual({});
+        expect(error.message).toBe("aider is turned off for this project, so it cannot be launched.");
+        expect(error.details).toEqual(["Turn it on with: sous tool enable aider"]);
+    });
+
     it("adds nothing without tools", async () => {
         const { engine } = await makeEngine(tmp().path);
 
@@ -93,6 +123,50 @@ describe("launch", () => {
         expect(result).toMatchObject({ harness: "mytool", sessions: 1, last: { exitCode: 0 } });
     });
 
+    /**
+     * A launch config adds its own arguments after the tool's, and its command and prompt file
+     * replace the tool's. The order is: the tool's args, the launch config's args, the user's,
+     * then the prompt file's content.
+     *
+     * tools: { t: { command: "x", args: ["--tool"], promptFile: "tool.md" } }
+     * launch: { review: { tool: "t", command: "<node>", args: ["--launch"], promptFile: "review.md" } }
+     * sous launch review -- --mine   // -> <node> --tool --launch --mine "<review.md>"
+     */
+    it("should start a launch config with its own arguments, command and prompt file", async () => {
+        const dir = tmp();
+        const tool = recorder(dir.path);
+
+        fs.writeFileSync(path.join(dir.path, "tool.md"), "the tool's prompt");
+        fs.writeFileSync(path.join(dir.path, "review.md"), "the review prompt");
+
+        const { engine } = await makeEngine(dir.path, [
+            projectConfig({
+                tools: { t: { command: "/no/such/command", args: [tool.file, "--tool"], promptFile: "tool.md" } },
+                launch: { review: { tool: "t", command: process.execPath, args: ["--launch"], promptFile: "review.md" } },
+            }),
+        ]);
+        const result = (await engine.submit({ intent: "launch", input: { tool: ["review", "--mine"], noBuild: true } })).toPlain();
+
+        expect(lines(tool.log)[0]!.args).toEqual(["--tool", "--launch", "--mine", "the review prompt"]);
+        expect(result).toMatchObject({ harness: "t", launch: "review" });
+    });
+
+    /**
+     * A tool a plugin knows and that is off by default should be refused by name, with the command
+     * that turns it on.
+     *
+     * tool entity { id: "codex", name: "Codex", enabledByDefault: false }
+     * sous launch codex   // -> Error: Codex is turned off for this project, so it cannot be launched.
+     */
+    it("should refuse to launch a tool that is off by default", async () => {
+        const known = definePlugin({ name: "codex-like", version: "1.0.0", register: (sous) => sous.entities.add("tool", { id: "codex", name: "Codex", enabledByDefault: false }) });
+        const { engine } = await makeEngine(tmp().path, [known, toolsConfig({ codex: { args: ["--x"] } })]);
+        const error = (await engine.submit({ intent: "launch", input: { tool: ["codex"], noBuild: true } }).catch((e: unknown) => e)) as Error & { details: string[] };
+
+        expect(error.message).toBe("Codex is turned off for this project, so it cannot be launched.");
+        expect(error.details).toEqual(["Turn it on with: sous tool enable codex"]);
+    });
+
     it("skips the build with noBuild", async () => {
         const dir = tmp();
         const tool = recorder(dir.path);
@@ -113,33 +187,28 @@ describe("launch", () => {
         expect(fs.existsSync(tool.log)).toBe(false);
     });
 
-    it("lists the available tools when the tool is unknown", async () => {
+    it("lists the launch names when the name is unknown", async () => {
         const dir = tmp();
         const { engine } = await makeEngine(dir.path, [toolsConfig({ a: { command: "a" }, b: { command: "b" } })]);
         const error = await engine.submit({ intent: "launch", input: { tool: ["nope"] } }).catch((e: unknown) => e) as Error & { details: string[] };
 
-        expect(error.message).toContain("Tool 'nope' not found");
-        expect(error.details).toEqual(["Available tools: a, b"]);
+        expect(error.message).toContain("Nothing named 'nope' can be launched");
+        expect(error.details).toEqual(["Launch names: a, b"]);
     });
 
     /**
-     * A harness id names its tool in full, so the short name is not an alias; it gets a hint.
+     * A launch name names its tool in full, so the short name is not an alias; it gets a hint.
      *
-     * sous launch claude   (with claude-code and codex registered)
-     * // -> Tool 'claude' not found.  Did you mean: sous launch claude-code
+     * sous launch claude   (with claude-code and codex launchable)
+     * // -> Nothing named 'claude' can be launched.  Did you mean: sous launch claude-code
      */
-    it("suggests the tool whose id starts with the name and a hyphen", async () => {
+    it("should suggest the launch name that starts with the name and a hyphen", async () => {
         const dir = tmp();
-        const provider = definePlugin({
-            name: "provider",
-            version: "1.0.0",
-            register: (sous) => sous.entities.add("harness", { id: "claude-code", launch: async () => ({ exitCode: 0, signal: null, durationMs: 0 }) }),
-        });
-        const { engine } = await makeEngine(dir.path, [provider, toolsConfig({ codex: { command: "codex" } })]);
+        const { engine } = await makeEngine(dir.path, [toolsConfig({ "claude-code": { command: "claude" }, codex: { command: "codex" } })]);
         const error = (await engine.submit({ intent: "launch", input: { tool: ["claude"] } }).catch((e: unknown) => e)) as Error & { details: string[] };
 
-        expect(error.message).toContain("Tool 'claude' not found");
-        expect(error.details).toEqual(["Did you mean: sous launch claude-code", "Available tools: claude-code, codex"]);
+        expect(error.message).toContain("Nothing named 'claude' can be launched");
+        expect(error.details).toEqual(["Did you mean: sous launch claude-code", "Launch names: claude-code, codex"]);
     });
 
     it("reports a tool with no command", async () => {

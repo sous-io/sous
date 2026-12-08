@@ -5,7 +5,7 @@ import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { CompilationTarget } from "@sous-io/sous-plugin-compiler/types";
 import type { HashNameContext, HashNameEntity } from "@sous-io/sous-plugin-refs/types";
 import type { MemoryTargetEntity } from "../src/types.js";
-import { defaultFormat, skipEmptyTransform } from "../src/targets.js";
+import { defaultFormat, frontmatterTransform, skipEmptyTransform } from "../src/targets.js";
 import { makeEngine, makeTmpDir, plugin, recipe, write } from "./stand-ins.js";
 
 let tmp: { path: string; cleanup(): void };
@@ -192,6 +192,69 @@ describe("the skip-empty transform", () => {
 
         expect(await skipEmptyTransform.transform(file, {} as never)).toBeUndefined();
         expect(await skipEmptyTransform.transform({ ...file, content: "# x" }, {} as never)).toEqual({ ...file, content: "# x" });
+    });
+});
+
+describe("frontmatter", () => {
+    /**
+     * A target with `frontmatter` gets its own transform after `memories/skip-empty`, added as a
+     * `compilation-transform` entity, so an empty file is still left out first.
+     *
+     * { id: "ohmypi", outputPath: ".agents/rules/SOUS-MEMORIES.md", frontmatter: { alwaysApply: true } }
+     * // -> transforms: ["memories/skip-empty", "memories/frontmatter/ohmypi"]
+     */
+    it("should add a frontmatter transform after skip-empty for a target that sets frontmatter", async () => {
+        const project = path.join(tmp.path, "project");
+
+        write(project, ".sous/memories/project.tpl.md", "# Project");
+
+        const { engine } = makeEngine(
+            [],
+            [targets({ id: "ohmypi", outputPath: ".agents/rules/SOUS-MEMORIES.md", frontmatter: { alwaysApply: true } })],
+            project,
+        );
+        const built = await engine.buildConfig();
+
+        expect(compilationTargets(built).map((target) => target.transforms)).toEqual([["memories/skip-empty", "memories/frontmatter/ohmypi"]]);
+        expect(built.entities.get("compilation-transform", "memories/frontmatter/ohmypi")).toBeDefined();
+    });
+
+    /**
+     * A target with no frontmatter, or `{}`, gets no frontmatter transform.
+     *
+     * { frontmatter: {} } -> transforms: ["memories/skip-empty"]; frontmatterTransform(...) -> undefined
+     */
+    it("should add no transform for a target without frontmatter keys", () => {
+        expect(frontmatterTransform({ id: "a" })).toBeUndefined();
+        expect(frontmatterTransform({ id: "a", frontmatter: {} })).toBeUndefined();
+    });
+
+    /**
+     * The transform sets each key over the file's own frontmatter, keeps its other keys and the
+     * body, and adds a frontmatter block to a file with none.
+     *
+     * "# M\n"                     -> "---\nalwaysApply: true\ndescription: Rules\n---\n# M\n"
+     * "---\nalwaysApply: false\nx: 1\n---\n# M\n" -> "---\nalwaysApply: true\nx: 1\ndescription: Rules\n---\n# M\n"
+     */
+    it("should set the keys over the file's own frontmatter and keep the body", async () => {
+        const transform = frontmatterTransform({ id: "ohmypi", frontmatter: { alwaysApply: true, description: "Rules" } })!;
+        const file = { source: "memories/ohmypi", destination: "/p/.agents/rules/SOUS-MEMORIES.md" };
+
+        expect((await transform.transform({ ...file, content: "# M\n" }, {} as never))?.content).toBe("---\nalwaysApply: true\ndescription: Rules\n---\n# M\n");
+        expect((await transform.transform({ ...file, content: "---\nalwaysApply: false\nx: 1\n---\n# M\n" }, {} as never))?.content).toBe(
+            "---\nalwaysApply: true\nx: 1\ndescription: Rules\n---\n# M\n",
+        );
+    });
+
+    /**
+     * `frontmatter` must be an object.
+     *
+     * { frontmatter: "alwaysApply: true" } -> ConfigError naming the entity
+     */
+    it("should refuse frontmatter that is not an object", async () => {
+        const { engine } = makeEngine([], [targets({ id: "bad", outputPath: "X.md", frontmatter: "alwaysApply: true" } as never)]);
+
+        await expect(engine.buildConfig()).rejects.toThrow(/"memory-target" entity "bad"/);
     });
 });
 

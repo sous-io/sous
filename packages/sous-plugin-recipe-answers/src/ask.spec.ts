@@ -1,5 +1,4 @@
 import { BufferedReporter, NonInteractiveError, nonInteractivePrompter, nullReporter, ReportEntryStyle, type Prompter, scriptedPrompter, type VariableSet } from "@sous-io/sous-plugin-api";
-import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
 import { describe, expect, it } from "vitest";
 import { activeRecipe, definition, ladder, pinnedRecipe, silentPrompter, variable } from "../test/stand-ins.js";
 import { VariablePriority } from "@sous-io/sous-plugin-formats";
@@ -7,17 +6,17 @@ import { type AnswerStore, askForMissing, askLeadIn, type AskRun, askSummary, no
 import { definitionsFromRecipes } from "./definitions.js";
 import type { Ladder } from "./ladder.js";
 import { matchAnswers } from "./preanswers.js";
-import type { DefinedVariable } from "./types.js";
+import type { AnswerFile, DefinedVariable } from "./types.js";
 
 /** A store that keeps what is written. */
-function memoryStore(): AnswerStore & { answers: Array<[EnvFileKind, string, string]>; mappings: Array<[string, string]> } {
-    const answers: Array<[EnvFileKind, string, string]> = [];
+function memoryStore(): AnswerStore & { answers: Array<[AnswerFile, string, string]>; mappings: Array<[string, string]> } {
+    const answers: Array<[AnswerFile, string, string]> = [];
     const mappings: Array<[string, string]> = [];
 
     return {
         answers,
         mappings,
-        envPath: (file) => (file === "local" ? "/p/.sous/.env.local" : "/p/.sous/.env"),
+        envPath: (file) => (file === "local" ? "/p/.sous/.env.local" : file === "override" ? "/home/.sous/overrides/projects/p/.env" : "/p/.sous/.env"),
         mappingPath: () => "/p/.sous/conf.d/520-var-mappings.jsonc",
         writeAnswer: async (file, envName, value) => {
             answers.push([file, envName, value]);
@@ -38,7 +37,7 @@ function run(prompter: Prompter = silentPrompter, dryRun = false, reporter = nul
 }
 
 /** Stores answers given up front. */
-async function give(variables: DefinedVariable[], answers: Record<string, string>, subject: Ladder, dryRun = false, envFile?: EnvFileKind) {
+async function give(variables: DefinedVariable[], answers: Record<string, string>, subject: Ladder, dryRun = false, envFile?: AnswerFile) {
     const given = run(envFile === undefined ? silentPrompter : nonInteractivePrompter, dryRun);
 
     if (envFile !== undefined) {
@@ -91,12 +90,12 @@ describe("storeGivenAnswers()", () => {
         expect(store.answers).toEqual([["shared", "SOUS_VAR_API_URL", "https://x.test"]]);
     });
 
-    /** A secret should go to the gitignored file, and never be echoed. */
-    it("should store a secret in the gitignored local file", async () => {
+    /** A secret should go to the env override for this project (`--for-me`), and never be echoed. */
+    it("should store a secret in the env override for this project", async () => {
         const { stored, store } = await give([variable({ name: "apiToken", secret: true, scope: "local" })], { apiToken: "t0ken" }, ladder());
 
-        expect(stored[0]).toMatchObject({ file: "local", value: "(hidden)" });
-        expect(store.answers).toEqual([["local", "SOUS_VAR_API_TOKEN", "t0ken"]]);
+        expect(stored[0]).toMatchObject({ file: "override", value: "(hidden)", filePath: "/home/.sous/overrides/projects/p/.env" });
+        expect(store.answers).toEqual([["override", "SOUS_VAR_API_TOKEN", "t0ken"]]);
     });
 
     /** An answer already stored should be replaced where it lives, and the result should say so. */
@@ -294,10 +293,10 @@ describe("askForMissing()", () => {
 
     /**
      * A secret, local definition paired with another recipe's plain, shared one should be asked
-     * once, as a secret, and stored in the gitignored `.sous/.env.local`; the question names the
+     * once, as a secret, and stored in the env override for this project; the question names the
      * other recipe.
      */
-    it("should ask a combined secret once and store it in .env.local", async () => {
+    it("should ask a combined secret once and store it in the env override", async () => {
         const prompter = scriptedPrompter(["t0ken"]);
         const reporter = new BufferedReporter();
         const { run: io, store } = run(prompter, false, reporter);
@@ -309,8 +308,8 @@ describe("askForMissing()", () => {
         const report = await askForMissing(variables, ladder(), {}, io);
 
         expect(prompter.asked).toHaveLength(1);
-        expect(store.answers).toEqual([["local", "SOUS_VAR_API_TOKEN", "t0ken"]]);
-        expect(report.answered[0]).toMatchObject({ file: "local", value: "(hidden)" });
+        expect(store.answers).toEqual([["override", "SOUS_VAR_API_TOKEN", "t0ken"]]);
+        expect(report.answered[0]).toMatchObject({ file: "override", value: "(hidden)" });
         expect(report.inherited.map((entry) => entry.variable.key)).toEqual(["misc/other.apiToken"]);
         expect(reporter.styled(ReportEntryStyle.Question)[0]?.details).toMatchObject({ recipe: "misc/stuff, also used by misc/other" });
     });
@@ -644,7 +643,7 @@ describe("askSummary()", () => {
     });
 });
 
-describe("--save-locally and --save-shared", () => {
+describe("--for-this-checkout and --for-everyone (an envFile for the whole run)", () => {
     /** Every answer of the run should go to the chosen file, whatever its recipe prefers. */
     it("should store every answer in the chosen file", async () => {
         const prompter = scriptedPrompter(["https://typed.example.com"]);

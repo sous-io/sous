@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { expandHome, importPath, isIncludableFile, isIncludeLine, isSousIncludeForm, resolveOutputPath, stableVarsFingerprint } from "./paths.js";
+import { importPath, isIncludableFile, isIncludeLine, isSousIncludeForm, resolveOutputPath, stableVarsFingerprint } from "./paths.js";
 
 describe("importPath", () => {
     /** Claude Code's acceptance: `./`, `~/`, `/` (not alone), or a letter, digit, `.`, `_` or `-`. */
@@ -107,13 +107,6 @@ describe("resolveOutputPath", () => {
 });
 
 describe("small helpers", () => {
-    /** `~` and `~/` expand to the home directory; nothing else changes. */
-    it("should expand a leading ~", () => {
-        expect(expandHome("~/x", "/h")).toBe("/h/x");
-        expect(expandHome("~", "/h")).toBe("/h");
-        expect(expandHome("~ns/x", "/h")).toBe("~ns/x");
-    });
-
     /** A scope's fingerprint ignores key order. */
     it("should fingerprint a scope whatever its key order", () => {
         expect(stableVarsFingerprint({ b: "2", a: "1" })).toBe(stableVarsFingerprint({ a: "1", b: "2" }));

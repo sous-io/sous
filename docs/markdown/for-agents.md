@@ -13,9 +13,10 @@ Sous backs the edited file up to `.sous/backups/` first, but the edit no longer 
 
 The built files include:
 
-- `.claude/rules/SOUS-MEMORIES.md` (Claude Code) and `AGENTS.override.md` (Codex): the memories
-  file each coding tool reads in every session.
-- `.claude/skills/` and `.codex/skills/`: the compiled skills.
+- `.claude/rules/SOUS-MEMORIES.md` (Claude Code), `AGENTS.override.md` (Codex) and
+  `.agents/rules/SOUS-MEMORIES.md` (Oh My Pi): the memories file each coding tool reads in every
+  session.
+- `.claude/skills/` and `.agents/skills/`: the compiled skills.
 - Any other file a target in the project's config writes.
 
 Their sources:
@@ -66,8 +67,8 @@ before changing any of the agent's own instructions or settings:
 
 - The project's config is `.sous/sous.config.jsonc` (or another `sous.config.*`), with layers in
   `.sous/conf.d/` applied over it. `sous config show` prints the result.
-- A recipe's variables are answered in `.sous/.env` (shared, committed) and `.sous/.env.local`
-  (this machine only). `sous vars` lists them with their answers, and `sous vars ask` answers them.
+- A recipe's variables are answered in `.sous/.env` (shared, committed) and, for machine-specific
+  answers and secrets, the env override for this project on this machine (`--for-me`). `sous vars` lists them with their answers, and `sous vars ask` answers them.
 
 ## New worktrees
 

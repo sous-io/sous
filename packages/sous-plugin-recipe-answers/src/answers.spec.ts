@@ -24,6 +24,23 @@ describe("boolean answers (gh-161, ADR 0038)", () => {
     });
 });
 
+describe("path answers (gh-351)", () => {
+    /**
+     * A `path` answer, or default, has a leading `~` expanded to the home directory, because agent
+     * file tools do not expand it; any other type is laid in as typed.
+     *
+     * taskFileRoot answered "~/notes/tasks" -> "/home/me/notes/tasks"
+     */
+    it("should expand a leading tilde in a path answer and nowhere else", () => {
+        const folder = variable({ name: "taskFileRoot", type: "path", example: "notes" });
+
+        expect(computeAnswers([folder], ladder({ shared: { SOUS_VAR_TASK_FILE_ROOT: "~/notes/tasks" } }), "/home/me").merged).toEqual({ taskFileRoot: "/home/me/notes/tasks" });
+        expect(computeAnswers([variable({ name: "taskFileRoot", type: "path", example: "notes", default: "~" })], ladder(), "/home/me").merged).toEqual({ taskFileRoot: "/home/me" });
+        expect(computeAnswers([folder], ladder({ shared: { SOUS_VAR_TASK_FILE_ROOT: "docs/~tasks" } }), "/home/me").merged).toEqual({ taskFileRoot: "docs/~tasks" });
+        expect(computeAnswers([variable()], ladder({ shared: { SOUS_VAR_API_URL: "~/x" } }), "/home/me").merged).toEqual({ apiUrl: "~/x" });
+    });
+});
+
 describe("computeAnswers()", () => {
     /** A stored answer should land in the merged view under the definition's name. */
     it("should lay a stored answer into the merged view under the definition's name", () => {

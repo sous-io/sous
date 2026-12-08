@@ -10,6 +10,7 @@ import { globSync } from "glob";
 import { Liquid } from "liquidjs";
 import { minimatch } from "minimatch";
 import { ConfigError, definePlugin, jsonSchema, type PluginDefinition, type SousSchema } from "@sous-io/sous-plugin-api";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import type { HostGlobs, HostSousHome } from "@sous-io/sous-plugin-host/types";
 import type { LiquidEngineOptions, LiquidEngines, LiquidExtensionContext } from "@sous-io/sous-plugin-liquid/types";
 import type { HashNameEntity } from "@sous-io/sous-plugin-refs/types";
@@ -108,6 +109,8 @@ export function hostStandIn(): PluginDefinition {
                         };
                     },
                     resolve: (...segments) => path.join(ctx.env.SOUS_HOME ?? "", ...segments),
+                    home: (env = ctx.env) => homeDirectory(env),
+                    expandHome: (value, env = ctx.env) => expandHome(value, homeDirectory(env)),
                 }),
                 { lifetime: "singleton" },
             );

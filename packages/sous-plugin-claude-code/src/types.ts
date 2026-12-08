@@ -5,6 +5,10 @@
  * `pointer-file`, and the content kinds `claude-code-plugin` and `claude-code-agent`. It declares
  * no services or intents; nothing depends on it.
  *
+ * Claude Code is a `tool` entity that is on by default. While it is on, the plugin adds the harness,
+ * the targets, `tools.claude-code.command: "claude"` and `launch.claude-code`; with
+ * `tools.claude-code.enabled: false` it adds none of them.
+ *
  * It is not the Sous-provided Claude Code plugin the docs describe.
  */
 

@@ -87,7 +87,8 @@ warning and risks colliding with a future auto-var.
 
 The top-level-only `_env` block maps config var names to environment variable names:
 `_env: { userHome: "HOME" }` makes `${userHome}` available everywhere. Values come from the real
-shell environment, `.sous/.env.local`, or `.sous/.env` (first writer wins, in that order). A
+shell environment, `.sous/.env.local`, the env [override](config-overrides.md) files, or
+`.sous/.env` (first writer wins, in that order). A
 mapped env var that is not set anywhere is a hard `ConfigError` telling you which file to define
 it in.
 

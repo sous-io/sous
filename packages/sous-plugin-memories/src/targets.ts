@@ -21,13 +21,18 @@
  * A target's `prependWith` file, when it exists, is included before the source. A file that
  * compiles to nothing is not written, and a copy an earlier build wrote is removed (the
  * `memories/skip-empty` transform leaves it out, so the prune removes it).
+ *
+ * A target with `frontmatter` also gets its own transform, `memories/frontmatter/<id>`, added as an
+ * entity beside the compilation target, which sets those keys after `memories/skip-empty` ran, so
+ * a file with no memories in it is still left out.
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { parseDocument } from "@sous-io/sous-lib-documents";
 import type { ConfigBuilder, ContributorDefinition, ProjectInfo, ServiceReader } from "@sous-io/sous-plugin-api";
 import type { CompilationOutput, CompilationTarget, CompilationTransformEntity } from "@sous-io/sous-plugin-compiler/types";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import { selectMemories, type MemoryGlobs, type MemoryRecipe } from "./listing.js";
 import type { MemoriesSettings, Memory, MemoryTargetEntity } from "./types.js";
 
@@ -45,6 +50,11 @@ export const DEFAULT_SOURCE_LINES = ["@memories/**/*.md", "@#memories/**/*.md"] 
 
 /** The transform that leaves out a memories file that compiled to nothing. */
 export const SKIP_EMPTY_TRANSFORM = "memories/skip-empty";
+
+/** The id of a memory target's frontmatter transform: `memories/frontmatter/ohmypi`. */
+export function frontmatterTransformId(target: Pick<MemoryTargetEntity, "id">): string {
+    return `memories/frontmatter/${target.id}`;
+}
 
 /** The id of the compilation target a memory target becomes: `memories/claude-code`. */
 export function compilationTargetId(target: Pick<MemoryTargetEntity, "id">): string {
@@ -104,7 +114,7 @@ export function inlineMemory(content: string, virtualPath: string): string {
 export function configPath(file: string): string {
     const trimmed = file.trim();
 
-    if (trimmed.startsWith("${") || trimmed.startsWith("~/") || path.isAbsolute(trimmed)) {
+    if (trimmed.startsWith("${") || trimmed === "~" || trimmed.startsWith("~/") || path.isAbsolute(trimmed)) {
         return trimmed;
     }
 
@@ -116,8 +126,7 @@ export function configPath(file: string): string {
  * and `~/` are filled in. A path naming any other variable gives `undefined`.
  */
 export function diskPath(file: string, project: Pick<ProjectInfo, "root" | "sousDir">): string | undefined {
-    const filled = configPath(file)
-        .replace(/^~\//, `${os.homedir()}/`)
+    const filled = expandHome(configPath(file))
         .replace(/\$\{projectRoot\}/g, project.root)
         .replace(/\$\{sousDir\}/g, project.sousDir);
 
@@ -203,6 +212,8 @@ export function memoriesContent(target: Pick<MemoryTargetEntity, "prependWith">,
  * //      origin: { plugin: "@sous-io/sous-plugin-memories" },
  * //      outputs: [{ destinationFile: "${projectRoot}/.claude/rules/SOUS-MEMORIES.md", harness: "claude-code" }] }
  * ```
+ *
+ * A target with `frontmatter` gets `frontmatterTransformId(target)` after `memories/skip-empty`.
  */
 export function compilationTargetFor(target: MemoryTargetEntity, source: MemoriesSource, plugin: string): CompilationTarget | undefined {
     const content = memoriesContent(target, source);
@@ -220,9 +231,47 @@ export function compilationTargetFor(target: MemoryTargetEntity, source: Memorie
     return {
         id: compilationTargetId(target),
         content,
-        transforms: [SKIP_EMPTY_TRANSFORM],
+        transforms: [SKIP_EMPTY_TRANSFORM, ...(setsFrontmatter(target) ? [frontmatterTransformId(target)] : [])],
         origin: { plugin },
         outputs: [output],
+    };
+}
+
+/** Whether a memory target sets any frontmatter key. */
+function setsFrontmatter(target: Pick<MemoryTargetEntity, "frontmatter">): target is { frontmatter: NonNullable<MemoryTargetEntity["frontmatter"]> } {
+    return target.frontmatter !== undefined && target.frontmatter !== null && Object.keys(target.frontmatter).length > 0;
+}
+
+/**
+ * The transform that sets one memory target's `frontmatter` keys in its file, or `undefined` for a
+ * target that sets none. Each key is set over the same key in any frontmatter the file already
+ * has; every other key and the body stay as they are.
+ *
+ * ```ts
+ * frontmatterTransform({ id: "ohmypi", outputPath: "x.md", frontmatter: { alwaysApply: true } })
+ *     ?.transform({ source: "memories/ohmypi", destination: "/p/x.md", content: "# Memories\n" }, ctx);
+ * // -> { ..., content: "---\nalwaysApply: true\n---\n# Memories\n" }
+ * ```
+ */
+export function frontmatterTransform(target: Pick<MemoryTargetEntity, "id" | "frontmatter">): CompilationTransformEntity | undefined {
+    if (!setsFrontmatter(target)) {
+        return undefined;
+    }
+
+    const keys = Object.entries(target.frontmatter);
+
+    return {
+        id: frontmatterTransformId(target),
+        description: `Sets the frontmatter of the memories file for the memory target ${target.id}.`,
+        transform(file) {
+            const document = parseDocument(file.content, "markdown");
+
+            for (const [key, value] of keys) {
+                document.atPath([key]).set(value);
+            }
+
+            return { ...file, content: document.toString() };
+        },
     };
 }
 
@@ -281,6 +330,12 @@ export function targetsContributor(plugin: string, services: ServiceReader): Con
 
                 if (compilation) {
                     config.atPath(["compilation", "targets"]).appendValue(compilation);
+
+                    const frontmatter = frontmatterTransform(target);
+
+                    if (frontmatter !== undefined) {
+                        config.addEntity("compilation-transform", frontmatter);
+                    }
                 }
             }
         },

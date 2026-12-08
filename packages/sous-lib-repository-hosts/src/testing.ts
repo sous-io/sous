@@ -7,6 +7,7 @@
 import { BufferedReporter, definePlugin, NotFoundError } from "@sous-io/sous-plugin-api";
 import type { BuiltConfig, Environment, PluginDefinition, ProjectInfo, SousSchema } from "@sous-io/sous-plugin-api";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import type { HostHttp, HostProcesses, HostSousHome, HttpRequest, HttpResponse, ProcessOptions, ProcessResult } from "@sous-io/sous-plugin-host/types";
 import type { RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome, RepositoryReadRequest, RepositoryToken } from "@sous-io/sous-plugin-recipes/types";
 import packageJson from "../package.json" with { type: "json" };
@@ -203,6 +204,8 @@ export function fakeSousHome(root: string): HostSousHome {
             readStrategies: `${root}/cache/read-strategies.json`,
         }),
         resolve: (...segments) => [root, ...segments].join("/"),
+        home: (env) => homeDirectory(env),
+        expandHome: (value, env) => expandHome(value, homeDirectory(env)),
     };
 }
 

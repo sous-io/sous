@@ -1,7 +1,9 @@
 /**
- * `config-files.env`: reading and writing `.sous/.env` and `.sous/.env.local`.
+ * `config-files.env`: reading and writing `.sous/.env` and `.sous/.env.local`, and writing any other
+ * env file the same way.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { type Environment, type ProjectInfo, SousError } from "@sous-io/sous-plugin-api";
 import { ENV_LOCAL_NAME, ENV_SHARED_NAME } from "../names.js";
@@ -57,7 +59,10 @@ export class EnvFilesService implements ConfigFilesEnv {
             throw new SousError("There is no sous project here, so there is no env file to write.", { details: ["Run sous init in the project root first."] });
         }
 
-        const file = kind === "shared" ? paths.shared : paths.local;
+        return this.writeFile(kind === "shared" ? paths.shared : paths.local, entries, options);
+    }
+
+    async writeFile(file: string, entries: Readonly<Record<string, string | undefined>>, options: EnvFileWriteOptions = {}): Promise<EnvFileChange> {
         const model = readEnvFile(file);
         const before = renderEnvFile(model);
         const old = parseEnv(before);
@@ -83,6 +88,7 @@ export class EnvFilesService implements ConfigFilesEnv {
         const changed = after !== before;
 
         if (changed && options.dryRun !== true) {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
             writeEnvFile(file, model);
         }
 

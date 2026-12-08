@@ -14,6 +14,7 @@ import type {
     ProjectInfo,
     ServiceReader,
 } from "@sous-io/sous-plugin-api";
+import { homeDirectory } from "@sous-io/sous-plugin-host";
 import type {} from "@sous-io/sous-plugin-host/types";
 import { buildAutoVariables, isAutoVariable } from "./auto.js";
 import { resolveBlock } from "./resolve-block.js";
@@ -70,7 +71,7 @@ export class Resolver implements VariablesResolver {
     }
 
     normalizePath(value: string): string {
-        return normalizePath(value, this.deps.env.HOME ?? this.deps.env.USERPROFILE);
+        return normalizePath(value, homeDirectory(this.deps.env));
     }
 
     resolveBlock(block: Readonly<Record<string, string>>, inherited: VarScope, context: string): Record<string, string> {

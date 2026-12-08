@@ -4,7 +4,6 @@
  * here reads the disk.
  */
 
-import os from "node:os";
 import path from "node:path";
 
 /**
@@ -182,19 +181,6 @@ export function splitIncludeQuery(raw: string): { path: string; query: string } 
     const match = QUERY_SUFFIX.exec(raw);
 
     return match === null ? { path: raw, query: "" } : { path: match[1]!, query: match[2]! };
-}
-
-/** Expands a leading `~/` (or a lone `~`) to the home directory. */
-export function expandHome(value: string, home: string = os.homedir()): string {
-    if (value === "~") {
-        return home;
-    }
-
-    if (value.startsWith("~/")) {
-        return path.join(home, value.slice(2));
-    }
-
-    return value;
 }
 
 /**

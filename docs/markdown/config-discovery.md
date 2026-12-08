@@ -1,6 +1,6 @@
-# Discovery and Overrides
+# Discovery and Location Flags
 
-How sous locates a project's configuration, and every way to override it. Discovery runs on
+How sous locates a project's configuration, and every flag and variable that points it somewhere else. Discovery runs on
 every command; there is no opt-out. It runs once, when sous starts, and finds exactly one project:
 every sous process (a CLI run, watch mode, or `sous mcp` for its whole life) serves the project it
 started in.
@@ -45,7 +45,7 @@ hijacks resolution. Error messages name the source that was actually set (`--sou
 ## Locating the conf.d directory
 
 Precedence: `--sous-confd <path>` flag, then `SOUS_CONFD` env var, then the default
-`<sousDir>/conf.d`. An override applies everywhere the default would: finding the `conf.d` files,
+`<sousDir>/conf.d`. A location given this way applies everywhere the default would: finding the `conf.d` files,
 the check for file names that differ only by extension (below), and reloading in watch mode.
 
 ## Env file layering
@@ -56,9 +56,13 @@ every plugin sees:
 - `.env.local`: gitignored; machine-specific values and secrets
 - `.env`: committed; team-shared defaults
 
-Load order is `.env.local` first, then `.env`, and no load ever overwrites a value that is
-already set. Config expressions read the result as `env.<NAME>`. Effective precedence is therefore: real shell environment, then `.env.local`, then
-`.env`. The syntax is deliberately small (not a shell): `KEY=value` lines, `#` comments, an
+Between them it reads the env override files that apply to the project, listed in
+`$SOUS_HOME/global.config.jsonc` (see [Overrides](config-overrides.md)).
+
+Load order is `.env.local` first, then the env override files, then `.env`, and no load ever
+overwrites a value that is already set. Config expressions read the result as `env.<NAME>`.
+Effective precedence is therefore: real shell environment, then `.env.local`, then the env override
+files, then `.env`. The syntax is deliberately small (not a shell): `KEY=value` lines, `#` comments, an
 optional `export ` prefix, single or double quoted values (`\n` and `\t` expand inside double
 quotes), and inline `# comment` stripped from unquoted values. Lines without `=` are ignored.
 

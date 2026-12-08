@@ -232,7 +232,8 @@ A memory is a fragment of an agent's always-loaded instructions. Publish one wit
 group of `kind: memories`, for example `include: [memories/**/*.md]`; name a file `*.tpl.md` when
 it needs the subscriber's answers. The recipe never says where a memory lands. The Sous plugin for
 each coding agent compiles one memories file that agent reads in every session
-(`.claude/rules/SOUS-MEMORIES.md` for Claude Code, `AGENTS.override.md` for Codex), whose default
+(`.claude/rules/SOUS-MEMORIES.md` for Claude Code, `AGENTS.override.md` for Codex,
+`.agents/rules/SOUS-MEMORIES.md` for Oh My Pi), whose default
 source holds the line `@#memories/**/*.md`, which includes the memories of every recipe the
 project holds directly (each at `#memories/<namespace>/<recipe>/<path>`). A recipe held only
 through `depends` contributes none, and the subscriber's build warns about a published memory no

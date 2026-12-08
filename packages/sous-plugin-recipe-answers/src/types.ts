@@ -14,6 +14,7 @@ import type { Context, IntentOutputs, Prompter, Reporter } from "@sous-io/sous-p
 import type {} from "@sous-io/sous-plugin-confd/types";
 import type {} from "@sous-io/sous-plugin-recipes/types";
 import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 import type { VariableDefinition, VariableScalar } from "@sous-io/sous-plugin-formats/types";
 import type { VariableRef } from "@sous-io/sous-plugin-refs/types";
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";
@@ -108,6 +109,17 @@ export interface RecipeAnswersDefinitions {
      * definitions of recipes that are not active yet, such as a dry-run preview.
      */
     combine(variables: readonly DefinedVariable[]): DefinedVariable[];
+    /**
+     * The env file `sous vars ask` writes a definition's answer to when the run names no place:
+     * `.sous/.env` for a shared answer, the `--for-me` override's `.env` for a secret or local one.
+     * `undefined` outside a project, or for an override while the overrides plugin is turned off.
+     *
+     * ```ts
+     * definitions.storagePath({ name: "token", secret: true });
+     * // "/home/ada/.sous/overrides/projects/Sous/.env"
+     * ```
+     */
+    storagePath(definition: Pick<VariableDefinition, "secret" | "scope">): string | undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -117,8 +129,14 @@ export interface RecipeAnswersDefinitions {
 /** A rung of the answer ladder, tried in this order. */
 export type LadderRung = "mapping" | "recipe" | "namespace" | "shared" | "bare";
 
-/** Where an answer was read: the shell, or one of the env files. */
-export type AnswerSourceFile = "shell" | EnvFileKind;
+/** Where an answer was read: the shell, an env override file (outside the project), or one of the env files. */
+export type AnswerSourceFile = "shell" | "override" | EnvFileKind;
+
+/**
+ * Where `vars.ask` stores an answer: `.sous/.env` (`shared`), `.sous/.env.local` (`local`), or the
+ * `.env` of an override folder (`override`), which the run's override scope names.
+ */
+export type AnswerFile = EnvFileKind | "override";
 
 /** One environment name the ladder tries. */
 export interface LadderCandidate {
@@ -267,7 +285,8 @@ export interface RecipeAnswersMappings {
 // ---------------------------------------------------------------------------------------------
 
 /** `vars.ask`: asks for missing answers through the chain's `Prompter`, or takes them from flags. */
-export interface VarsAskInput extends ProvidedAnswerInputs {
+/** `vars.ask`; the override flags choose where every answer of the run goes. */
+export interface VarsAskInput extends ProvidedAnswerInputs, OverrideScopeInput {
     /** One variable, by name or ref. */
     name?: string;
     /** Asks every variable again, answered or not. */
@@ -292,9 +311,9 @@ export interface VarsAskInput extends ProvidedAnswerInputs {
     /** A definitions file. */
     file?: string;
     dryRun?: boolean;
-    /** Store every answer of this run in `.sous/.env.local`. */
+    /** The old spelling of `forThisCheckout`, kept as a hidden flag. */
     saveLocally?: boolean;
-    /** Store every answer of this run in `.sous/.env`. */
+    /** The old spelling of `forEveryone`, kept as a hidden flag. */
     saveShared?: boolean;
     /** Answers yes to storing a secret or machine-specific answer in the committed env file. */
     yes?: boolean;
@@ -304,7 +323,7 @@ export interface VarsAskInput extends ProvidedAnswerInputs {
 export interface AnsweredVariable {
     readonly variable: DefinedVariable;
     readonly envName: string;
-    readonly file: EnvFileKind;
+    readonly file: AnswerFile;
     readonly filePath: string;
     /** The value, or the hidden marker for a secret. */
     readonly value: string;
@@ -356,7 +375,7 @@ export interface VariableListing {
     readonly ignoredEmpty?: AnswerSource;
     /** Where an answer would be stored. */
     readonly storedAs: string;
-    readonly storeIn: EnvFileKind;
+    readonly storeIn: AnswerFile;
 }
 
 /** The result of `vars.list`: every variable in play, or the ones a name matched, in full. */

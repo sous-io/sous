@@ -1,19 +1,23 @@
 /**
  * The lockfile: `.sous/sous.lock.json` records the exact version and content
  * hash of everything a project uses, so a fresh clone restores to the same bytes with no prompts.
+ * What only override files subscribe to is pinned in the override lockfile instead
+ * (`override-lock.ts`); this service reads the two as one and splits each write between them.
  * Parsing never works out a repository identity; this service
  * fills in a missing one after parsing.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { ConfigError, NotFoundError, type ServiceContext } from "@sous-io/sous-plugin-api";
+import { isDeepStrictEqual } from "node:util";
+import { ConfigError, NotFoundError, type ProjectInfo, type ServiceContext } from "@sous-io/sous-plugin-api";
 import type { LockedRecipe, Lockfile } from "@sous-io/sous-plugin-formats/types";
-import type { LockDiff, RecipesLock, RepoEntry, ResolvedRecipe, RestoreReport, RetiredRecipe, RetiredReplacement, SubscriptionEntry } from "../../types.js";
+import type { LockDiff, LockWriteOptions, RecipesLock, RepoEntry, ResolvedRecipe, RestoreReport, RetiredRecipe, RetiredReplacement, SubscriptionEntry } from "../../types.js";
 import { LOCKFILE_NAME } from "../constants.js";
 import { ensureInStore } from "../fetch/restore.js";
 import type { PartBRuntime } from "../runtime.js";
 import { messageOf, sortKeys, subscribableRef, trustedWhileBuilding } from "../support.js";
+import { mergeLockfiles, overrideLockfilePath, setOnlyByOverrides, splitLockfile, type LockSides, type SplitLockfile } from "./override-lock.js";
 import { applyResolution, diffLockfiles, emptyLockfile, heldVersions, lockedClosure, lockedVersions, keysHeldBySubscription, removeHolder, restoredLabel, sortRecipes, type LockRepoInput } from "./lockfile-ops.js";
 import { plainSubscriptionKey, reachability } from "./reachable.js";
 import { projectRecipeKeys } from "../project/project-recipes.js";
@@ -36,6 +40,15 @@ export class LockService implements RecipesLock {
     ) {}
 
     path(): string {
+        return path.join(this.project().sousDir, LOCKFILE_NAME);
+    }
+
+    overridePath(): string {
+        return overrideLockfilePath(this.runtime.homePaths().root, this.project().root);
+    }
+
+    /** The project, or an error saying there is none. */
+    private project(): ProjectInfo {
         const project = this.ctx.project;
 
         if (project === undefined) {
@@ -44,11 +57,29 @@ export class LockService implements RecipesLock {
             });
         }
 
-        return path.join(project.sousDir, LOCKFILE_NAME);
+        return project;
     }
 
     read(): Lockfile {
-        const file = this.path();
+        const { project, override } = this.readParts();
+
+        return mergeLockfiles(project, override);
+    }
+
+    /** The project lockfile and the override lockfile, each as written. */
+    private readParts(): SplitLockfile {
+        return {
+            project: this.readFile(this.path(), "The lockfile is written by sous and committed with the project; restoring it from version control is usually the quickest fix."),
+            override: this.readFile(this.overridePath(), "The override lockfile is written by sous and kept outside the project; deleting it and running 'sous build' writes it again."),
+        };
+    }
+
+    /**
+     * One lockfile file, or an empty lockfile when it does not exist.
+     *
+     * @param fix - What to do when the file is not JSON.
+     */
+    private readFile(file: string, fix: string): Lockfile {
         let text: string;
 
         try {
@@ -67,15 +98,16 @@ export class LockService implements RecipesLock {
             parsed = JSON.parse(text);
         } catch (error) {
             throw new ConfigError(`Sous could not read the lockfile at ${file} as JSON.`, {
-                details: [messageOf(error), "The lockfile is written by sous and committed with the project; restoring it from version control is usually the quickest fix."],
+                details: [messageOf(error), fix],
             });
         }
 
         return this.withIdentities(this.ctx.services.get("formats.lockfile").parse(parsed, file));
     }
 
-    async write(lockfile: Lockfile, options: { dryRun?: boolean } = {}): Promise<LockDiff> {
-        const before = this.read();
+    async write(lockfile: Lockfile, options: LockWriteOptions = {}): Promise<LockDiff> {
+        const previous = this.readParts();
+        const before = mergeLockfiles(previous.project, previous.override);
         // A lockfile made from resolved recipes says nothing about migrations, so the version the
         // project last migrated to is carried over from the file.
         const migratedVersion = lockfile.migratedVersion ?? before.migratedVersion;
@@ -88,20 +120,67 @@ export class LockService implements RecipesLock {
 
         const file = this.path();
         const created = !fs.existsSync(file);
-        const temporary = path.join(path.dirname(file), `.${LOCKFILE_NAME}.tmp-${process.pid}`);
+        const split = splitLockfile(after, this.sides(after, options.heldByOverrides), previous);
+        const overrideFile = this.overridePath();
 
-        try {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(temporary, this.ctx.services.get("formats.lockfile").stringify(after), "utf8");
-            fs.renameSync(temporary, file);
-        } catch (error) {
-            fs.rmSync(temporary, { force: true });
-            throw new ConfigError(`Sous could not write the lockfile at ${file}.`, { details: [messageOf(error)] });
+        this.writeFile(file, split.project);
+
+        if (Object.keys(split.override.recipes).length > 0) {
+            this.writeFile(overrideFile, { ...split.override, project: this.project().root });
+        } else {
+            this.removeFile(overrideFile);
         }
 
         await this.runtime.emit("recipes.locked", { path: file, diff, ...(created ? { created: true } : {}) });
 
         return diff;
+    }
+
+    /** Writes one lockfile file in its stable form, through a temporary file. */
+    private writeFile(file: string, lockfile: Lockfile): void {
+        const temporary = path.join(path.dirname(file), `.${path.basename(file)}.tmp-${process.pid}`);
+
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(temporary, this.ctx.services.get("formats.lockfile").stringify(lockfile), "utf8");
+            fs.renameSync(temporary, file);
+        } catch (error) {
+            fs.rmSync(temporary, { force: true });
+            throw new ConfigError(`Sous could not write the lockfile at ${file}.`, { details: [messageOf(error)] });
+        }
+    }
+
+    /** Removes the override lockfile once it pins nothing. */
+    private removeFile(file: string): void {
+        try {
+            fs.rmSync(file, { force: true });
+        } catch (error) {
+            throw new ConfigError(`Sous could not remove the override lockfile at ${file}.`, { details: [messageOf(error)] });
+        }
+    }
+
+    /** Which subscriptions and repositories project files set, and which only override files set. */
+    private sides(lockfile: Lockfile, written: LockWriteOptions["heldByOverrides"] = {}): LockSides {
+        const config = this.ctx.config;
+        const configured = Object.keys(config.get<Record<string, SubscriptionEntry>>("subscriptions") ?? {});
+        const subscriptions = [...new Set([...configured, ...(written.subscriptions ?? [])])];
+        const overrideOnly = subscriptions.filter((key) => written.subscriptions?.includes(key) === true || setOnlyByOverrides(config, "subscriptions", key));
+
+        return {
+            projectSubscriptions: subscriptions.filter((key) => !overrideOnly.includes(key)).map((key) => this.keyOf(key)),
+            overrideSubscriptions: overrideOnly.map((key) => this.keyOf(key)),
+            overrideRepos: Object.keys(lockfile.repos).filter((name) => written.repos?.includes(name) === true || setOnlyByOverrides(config, "repos", name)),
+            projectRecipes: projectRecipeKeys(this.ctx.entities),
+        };
+    }
+
+    inPlace(): boolean {
+        const previous = this.readParts();
+        const merged = mergeLockfiles(previous.project, previous.override);
+        const split = splitLockfile(merged, this.sides(merged), previous);
+        const same = (one: Lockfile, other: Lockfile): boolean => isDeepStrictEqual(placement(one), placement(other));
+
+        return same(split.project, previous.project) && same(split.override, previous.override);
     }
 
     exists(): boolean {
@@ -440,4 +519,9 @@ function sortObject<T>(value: Record<string, T>): Record<string, T> {
     }
 
     return sorted;
+}
+
+/** What decides where a lockfile's entries go: its recipes and repositories, without `project` or `migratedVersion`. */
+function placement(lockfile: Lockfile): Pick<Lockfile, "recipes" | "repos"> {
+    return { recipes: lockfile.recipes, repos: lockfile.repos };
 }

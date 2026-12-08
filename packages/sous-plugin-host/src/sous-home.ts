@@ -3,9 +3,9 @@
  * from the env files, so the environment is read at call time, never captured.
  */
 
-import os from "node:os";
 import path from "node:path";
 import type { Environment } from "@sous-io/sous-plugin-api";
+import { expandHome, homeDirectory } from "./home.js";
 import type { HostSousHome, SousHomePaths } from "./types.js";
 
 /** The directory name used under the user's home directory. */
@@ -32,19 +32,6 @@ export const GLOBAL_LINKS_FILENAME = "sous.links.json";
 /** File name of the read-strategy record, under the store. */
 export const READ_STRATEGIES_FILENAME = "read-strategies.json";
 
-/** Expands a leading `~` (`~` and `~/...`); `~user/...` is left alone. */
-function expandHome(value: string): string {
-    if (value === "~") {
-        return os.homedir();
-    }
-
-    if (value.startsWith("~/") || value.startsWith("~\\")) {
-        return path.join(os.homedir(), value.slice(2));
-    }
-
-    return value;
-}
-
 /**
  * The sous home of an environment: `$SOUS_HOME` when it is not blank, else `~/.sous`. A blank value
  * counts as unset, never as the current directory.
@@ -53,8 +40,8 @@ export function resolveSousHomePaths(env: Environment): SousHomePaths {
     const raw = env[SOUS_HOME_ENV_VAR];
     const root =
         typeof raw === "string" && raw.trim().length > 0
-            ? path.normalize(path.resolve(expandHome(raw.trim())))
-            : path.join(os.homedir(), SOUS_HOME_DIR_NAME);
+            ? path.normalize(path.resolve(expandHome(raw.trim(), homeDirectory(env))))
+            : path.join(homeDirectory(env), SOUS_HOME_DIR_NAME);
     const store = path.join(root, STORE_DIR_NAME);
 
     return {
@@ -73,5 +60,7 @@ export function createSousHome(getEnv: () => Environment): HostSousHome {
     return {
         paths: (env) => resolveSousHomePaths(env ?? getEnv()),
         resolve: (...segments) => path.join(resolveSousHomePaths(getEnv()).root, ...segments),
+        home: (env) => homeDirectory(env ?? getEnv()),
+        expandHome: (value, env) => expandHome(value, homeDirectory(env ?? getEnv())),
     };
 }

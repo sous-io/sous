@@ -7,6 +7,7 @@
  */
 
 import type { ConfigBuilder, Environment, JsonValue, Patch, PatchSet } from "@sous-io/sous-plugin-api";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 
 // ---------------------------------------------------------------------------------------------
 // config-files.loader
@@ -139,6 +140,11 @@ export interface ConfigFilesEnv {
     readSync(): EnvFileValues;
     /** Sets values in one file, surgically: other lines and comments stay; `undefined` removes a name. */
     write(kind: EnvFileKind, entries: Readonly<Record<string, string | undefined>>, options?: EnvFileWriteOptions): Promise<EnvFileChange>;
+    /**
+     * The same edit to an env file anywhere, such as an override folder's `.env`, creating it and its
+     * folder when missing.
+     */
+    writeFile(file: string, entries: Readonly<Record<string, string | undefined>>, options?: EnvFileWriteOptions): Promise<EnvFileChange>;
     /** Parses env file text. */
     parse(text: string): Record<string, string>;
 }
@@ -147,15 +153,22 @@ export interface ConfigFilesEnv {
 // The config.set intent
 // ---------------------------------------------------------------------------------------------
 
-/** The input of `config.set`: one value written into a config file, surgically. */
-export interface ConfigSetInput {
+/**
+ * The input of `config.set`: one value written into a config file, surgically. The override flags
+ * choose where: the project's own files (`--for-everyone`, the default), or a file in an override
+ * folder.
+ */
+export interface ConfigSetInput extends OverrideScopeInput {
     /** The key path: `compilation.includeSourceComments`, `subscriptions."workflow/x".enabled`. */
     path: string;
     /** The value, parsed as JSON when it is valid JSON, else kept as a string. */
     value?: string;
     /** Removes the key instead. */
     unset?: boolean;
-    /** The file to write: a path, or a `conf.d` file name. Default: `sous.config.*`. */
+    /**
+     * The file to write: a path, or a `conf.d` file name. Default: `sous.config.*`. With an override
+     * flag, a file name in the override folder's `conf.d`; default `100-config.jsonc`.
+     */
     file?: string;
     /** Shows what would change, writing nothing. */
     dryRun?: boolean;

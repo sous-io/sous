@@ -273,7 +273,8 @@ variables:
 ```
 
 - **`name` is camelCase**, and it is how templates refer to the variable. `type` is `string`, `number`,
-  `boolean`, `enum`, `path` or `url`. `required` defaults to true.
+  `boolean`, `enum`, `path` or `url`. `required` defaults to true. A `path` answer that starts with `~` renders with
+  the home directory in its place (see [How a template reads an answer](repositories-variables.md#how-a-template-reads-an-answer)).
 - **A description explains, a prompt asks.** Both `description` and `example` are required, and a manifest missing
   either is refused. Write the description in full sentences: what the setting is for, what the default does, and
   what else is acceptable; write the prompt as one plain question. It is also what `sous vars show <name>` prints.
@@ -303,7 +304,8 @@ variables:
 - **A variable needs no `default`.** Without one, every template, hook and plugin that uses it must handle the
   missing value; the `about-sous-recipes` skill holds the rules and examples.
 - **`secret: true`** hides the value everywhere sous prints it, and **`scope`** picks the file the answer is
-  written to: `shared` for the committed `.sous/.env`, `local` for the gitignored `.sous/.env.local`. A secret
+  written to: `shared` for the committed `.sous/.env`, `local` for the env override for this project on the
+  subscriber's machine (`sous vars ask --for-me`, the default for it). A secret
   is always stored locally: one that leaves `scope` out is scoped `local`, and one declared `shared` is rejected.
 - **`validate`** carries `pattern`, `minLength`, `maxLength`, `min`, `max` and `enum`. A published `pattern` runs on
   a worker under a time budget, so one that backtracks forever fails validation rather than hanging the person

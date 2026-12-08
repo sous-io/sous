@@ -15,7 +15,8 @@ import {
     ReportEntryStyle,
     TextBlock,
 } from "@sous-io/sous-plugin-api";
-import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
+import { chosenOverrideScope, overrideScopeFlagsWithNotes, type OverrideWriteScope, writeTargetFor } from "@sous-io/sous-lib-override-flags";
+import type { OverrideWriteTarget } from "@sous-io/sous-plugin-overrides/types";
 import { askForMissing, type AnswerStore, storeGivenAnswers } from "./ask.js";
 import { namesVariable, recipeKey } from "./definitions.js";
 import type { Ladder } from "./ladder.js";
@@ -26,6 +27,7 @@ import { unknownAnswerError } from "./preanswers.js";
 import { describeSelection, resolveSelection, SEE_ALL } from "./selection.js";
 import { answerFileFor, buildLadder, displayValue, hiddenValue } from "./sources.js";
 import type {
+    AnswerFile,
     DefinedVariable,
     RecipeAnswersAsking,
     VariableDetail,
@@ -105,14 +107,27 @@ function variablesNamed(variables: readonly DefinedVariable[], name: string, lad
     return matches;
 }
 
-/** Writes answers and mappings through their owners: `config-files.env` and `recipe-answers.mappings`. */
-function storeFor(ctx: Context): AnswerStore {
+/**
+ * Writes answers and mappings through their owners: `config-files.env` and `recipe-answers.mappings`.
+ * An `override` answer goes to the `.env` of the override folder for `overrideScope`, which is
+ * looked up the first time it is needed and listed in `global.config.jsonc` on the first write.
+ */
+function storeFor(ctx: Context, overrideScope: OverrideWriteScope = "me"): AnswerStore {
     const env = ctx.services.get("config-files.env");
+    let target: OverrideWriteTarget | undefined;
+    const override = (): OverrideWriteTarget => (target ??= writeTargetFor(ctx, overrideScope).target!);
 
     return {
-        envPath: (file: EnvFileKind) => env.paths()?.[file] ?? (file === "local" ? ".sous/.env.local" : ".sous/.env"),
+        envPath: (file: AnswerFile) => (file === "override" ? override().envFile : (env.paths()?.[file] ?? (file === "local" ? ".sous/.env.local" : ".sous/.env"))),
         mappingPath: () => ctx.services.get("confd.managed").path(VAR_MAPPINGS_FILE),
         writeAnswer: async (file, envName, value, comment) => {
+            if (file === "override") {
+                await override().ensureEntry("env");
+                await env.writeFile(override().envFile, { [envName]: value }, { comment });
+
+                return;
+            }
+
             await env.write(file, { [envName]: value }, { comment });
         },
         writeMapping: async (envName, target) => {
@@ -124,15 +139,33 @@ function storeFor(ctx: Context): AnswerStore {
 }
 
 /**
- * The env file every answer of the run goes to: `--save-locally` picks `.sous/.env.local`,
- * `--save-shared` picks `.sous/.env`, neither leaves each answer to its own file, and both is an error.
+ * Where every answer of the run goes, as the override flags say: `--for-everyone` (or the hidden
+ * `--save-shared`) picks `.sous/.env`, `--for-this-checkout` (or `--save-locally`) picks
+ * `.sous/.env.local`, `--for-me` and `--for-me-everywhere` pick their override folder's `.env`, and
+ * none leaves each answer to its own place (shared answers in `.sous/.env`, the rest `--for-me`).
+ * Two flags at once are an error.
  */
-function chosenEnvFile(input: VarsAskInput): EnvFileKind | undefined {
-    if (input.saveLocally === true && input.saveShared === true) {
-        throw new ConfigError("--save-locally and --save-shared cannot be used together: each names a different file for every answer of the run.");
-    }
+export function chosenAnswerPlace(input: VarsAskInput): { readonly envFile?: AnswerFile; readonly overrideScope: OverrideWriteScope } {
+    const scope = chosenOverrideScope(
+        {
+            ...input,
+            ...(input.saveShared === true ? { forEveryone: true } : {}),
+            ...(input.saveLocally === true ? { forThisCheckout: true } : {}),
+        },
+        undefined,
+        "vars.ask",
+    );
 
-    return input.saveLocally === true ? "local" : input.saveShared === true ? "shared" : undefined;
+    switch (scope) {
+        case undefined:
+            return { overrideScope: "me" };
+        case "everyone":
+            return { envFile: "shared", overrideScope: "me" };
+        case "this-checkout":
+            return { envFile: "local", overrideScope: "me" };
+        default:
+            return { envFile: "override", overrideScope: scope };
+    }
 }
 
 /** `vars.ask`. */
@@ -168,7 +201,7 @@ function holdingStore(real: AnswerStore): AnswerStore & { readonly held: number;
 
 /** `vars.ask`. */
 export async function handleAsk(input: VarsAskInput, ctx: Context): Promise<IntentOutputs<VarsAskResult>> {
-    return (await askOnce(input, ctx, storeFor(ctx))).outputs;
+    return (await askOnce(input, ctx, storeFor(ctx, chosenAnswerPlace(input).overrideScope))).outputs;
 }
 
 /** `recipe-answers.asking`: asks now, writes when told to. */
@@ -188,7 +221,7 @@ export const asking: RecipeAnswersAsking = {
 async function askOnce(input: VarsAskInput, ctx: Context, store: AnswerStore, defined?: readonly DefinedVariable[]): Promise<{ outputs: IntentOutputs<VarsAskResult> }> {
     const dryRun = input.dryRun === true;
     const hidden = hiddenValue(ctx.services);
-    const envFile = chosenEnvFile(input);
+    const envFile = chosenAnswerPlace(input).envFile;
 
     const reportSettings = (): void =>
         ctx.reporter.variables([
@@ -363,7 +396,7 @@ export const varsIntents: IntentDefinition[] = [
     {
         intent: "vars.ask",
         needsRecipeFiles: true,
-        summary: "Answer the variables this project's recipes define, storing the answers in the .sous env files",
+        summary: "Answer the variables this project's recipes define, storing each answer in .sous/.env or an env override",
         description:
             "Asks only what is unanswered or no longer fits; --all asks everything again. The name may be a variable, an environment variable name, a recipe, a namespace or a repository. Every question can be answered ahead of time with --answer <name>=<value> or --answers-file.",
         input: jsonSchema<VarsAskInput>({
@@ -381,8 +414,17 @@ export const varsIntents: IntentDefinition[] = [
                 dryRun: { type: "boolean", default: false, description: "Report what would be asked and written, without writing anything" },
                 answer: { type: "array", items: { type: "string" }, description: "Answer a variable ahead of its question, as <name>=<value>" },
                 answersFile: { type: "string", description: "Read answers from a YAML, JSON or .env file of name: value pairs" },
-                saveLocally: { type: "boolean", default: false, description: "Store every answer of this run in .sous/.env.local, which is gitignored and stays on this machine" },
-                saveShared: { type: "boolean", default: false, description: "Store every answer of this run in .sous/.env, which is committed and shared with everyone on the project" },
+                ...overrideScopeFlagsWithNotes(
+                    { everyone: "the default for shared variables", me: "the default for local variables and secrets" },
+                    {
+                        everyone: "Store every answer of this run in .sous/.env, which is committed and shared with everyone on the project",
+                        me: "Store every answer of this run in an env override on this machine for this project, in every checkout and worktree",
+                        "me-everywhere": "Store every answer of this run in an env override on this machine for every project",
+                        "this-checkout": "Store every answer of this run in .sous/.env.local, which is gitignored and stays in this checkout",
+                    },
+                ),
+                saveLocally: { type: "boolean", default: false, description: "The old spelling of --for-this-checkout" },
+                saveShared: { type: "boolean", default: false, description: "The old spelling of --for-everyone" },
                 yes: { type: "boolean", default: false, description: "Answer yes to storing a secret or machine-specific answer in the committed .sous/.env" },
             },
             additionalProperties: false,
@@ -401,10 +443,11 @@ export const varsIntents: IntentDefinition[] = [
                 "sous vars ask --file ./questions.yaml",
                 "sous vars ask --answer apiUrl=https://api.example.com",
                 "sous vars ask --answers-file ./answers.yaml",
-                "sous vars ask --save-locally",
+                "sous vars ask --for-this-checkout",
+                "sous vars ask apiToken --for-me-everywhere",
             ],
             // `within` is how subscribing asks for the recipes it installed; not a flag for people.
-            flags: { within: { hidden: true }, yes: { short: "y", aliases: ["force"] } },
+            flags: { within: { hidden: true }, saveLocally: { hidden: true }, saveShared: { hidden: true }, yes: { short: "y", aliases: ["force"] } },
         },
         agent: {
             usage: "Pass every answer with `answer` (name=value pairs) or `answersFile`; questions cannot be asked through MCP unless the client supports elicitation.",

@@ -39,6 +39,9 @@ importers:
       '@sous-io/sous-lib-documents':
         specifier: workspace:*
         version: link:../sous-lib-documents
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
       '@sous-io/sous-plugin-authoring':
         specifier: workspace:*
         version: link:../sous-plugin-authoring
@@ -120,6 +123,12 @@ importers:
       '@sous-io/sous-plugin-npm':
         specifier: workspace:*
         version: link:../sous-plugin-npm
+      '@sous-io/sous-plugin-ohmypi':
+        specifier: workspace:*
+        version: link:../sous-plugin-ohmypi
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-pnpm':
         specifier: workspace:*
         version: link:../sous-plugin-pnpm
@@ -187,6 +196,19 @@ importers:
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
+
+  packages/sous-lib-override-flags:
+    dependencies:
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+    devDependencies:
+      '@sous-io/sous-plugin-confd':
+        specifier: workspace:*
+        version: link:../sous-plugin-confd
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
 
   packages/sous-lib-repository-hosts:
     dependencies:
@@ -392,6 +414,9 @@ importers:
       '@sous-io/sous-plugin-memories':
         specifier: workspace:*
         version: link:../sous-plugin-memories
+      '@sous-io/sous-plugin-migrations':
+        specifier: workspace:*
+        version: link:../sous-plugin-migrations
       '@sous-io/sous-plugin-skills':
         specifier: workspace:*
         version: link:../sous-plugin-skills
@@ -473,6 +498,9 @@ importers:
       '@sous-io/sous-lib-documents':
         specifier: workspace:*
         version: link:../sous-lib-documents
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
@@ -492,6 +520,9 @@ importers:
       '@sous-io/sous-lib-core':
         specifier: workspace:*
         version: link:../sous-lib-core
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
 
   packages/sous-plugin-doctor:
     dependencies:
@@ -551,6 +582,9 @@ importers:
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
       '@sous-io/sous-plugin-liquid':
         specifier: workspace:*
         version: link:../sous-plugin-liquid
@@ -564,9 +598,6 @@ importers:
       '@sous-io/sous-lib-core':
         specifier: workspace:*
         version: link:../sous-lib-core
-      '@sous-io/sous-plugin-host':
-        specifier: workspace:*
-        version: link:../sous-plugin-host
 
   packages/sous-plugin-formats:
     dependencies:
@@ -683,15 +714,33 @@ importers:
 
   packages/sous-plugin-harnesses:
     dependencies:
+      '@sous-io/sous-lib-documents':
+        specifier: workspace:*
+        version: link:../sous-lib-documents
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
       '@sous-io/sous-plugin-build':
         specifier: workspace:*
         version: link:../sous-plugin-build
+      '@sous-io/sous-plugin-confd':
+        specifier: workspace:*
+        version: link:../sous-plugin-confd
+      '@sous-io/sous-plugin-config-files':
+        specifier: workspace:*
+        version: link:../sous-plugin-config-files
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-migrations':
+        specifier: workspace:*
+        version: link:../sous-plugin-migrations
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-variables':
         specifier: workspace:*
         version: link:../sous-plugin-variables
@@ -764,6 +813,9 @@ importers:
       '@sous-io/sous-plugin-config-files':
         specifier: workspace:*
         version: link:../sous-plugin-config-files
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-variables':
         specifier: workspace:*
         version: link:../sous-plugin-variables
@@ -910,6 +962,68 @@ importers:
         specifier: workspace:*
         version: link:../sous-lib-core
 
+  packages/sous-plugin-ohmypi:
+    dependencies:
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-harnesses':
+        specifier: workspace:*
+        version: link:../sous-plugin-harnesses
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-memories':
+        specifier: workspace:*
+        version: link:../sous-plugin-memories
+      '@sous-io/sous-plugin-skills':
+        specifier: workspace:*
+        version: link:../sous-plugin-skills
+    devDependencies:
+      '@sous-io/sous-lib-core':
+        specifier: workspace:*
+        version: link:../sous-lib-core
+
+  packages/sous-plugin-overrides:
+    dependencies:
+      '@sous-io/sous-lib-documents':
+        specifier: workspace:*
+        version: link:../sous-lib-documents
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
+      '@sous-io/sous-plugin-api':
+        specifier: workspace:*
+        version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-confd':
+        specifier: workspace:*
+        version: link:../sous-plugin-confd
+      '@sous-io/sous-plugin-config-files':
+        specifier: workspace:*
+        version: link:../sous-plugin-config-files
+      '@sous-io/sous-plugin-doctor':
+        specifier: workspace:*
+        version: link:../sous-plugin-doctor
+      '@sous-io/sous-plugin-git':
+        specifier: workspace:*
+        version: link:../sous-plugin-git
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
+    devDependencies:
+      '@sous-io/sous-lib-core':
+        specifier: workspace:*
+        version: link:../sous-lib-core
+      '@sous-io/sous-plugin-expressions':
+        specifier: workspace:*
+        version: link:../sous-plugin-expressions
+      '@sous-io/sous-plugin-liquid':
+        specifier: workspace:*
+        version: link:../sous-plugin-liquid
+      '@sous-io/sous-plugin-variables':
+        specifier: workspace:*
+        version: link:../sous-plugin-variables
+
   packages/sous-plugin-pnpm:
     dependencies:
       '@sous-io/sous-plugin-api':
@@ -928,6 +1042,9 @@ importers:
 
   packages/sous-plugin-recipe-answers:
     dependencies:
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
@@ -940,6 +1057,12 @@ importers:
       '@sous-io/sous-plugin-formats':
         specifier: workspace:*
         version: link:../sous-plugin-formats
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-recipes':
         specifier: workspace:*
         version: link:../sous-plugin-recipes
@@ -959,6 +1082,9 @@ importers:
       '@sous-io/sous-lib-documents':
         specifier: workspace:*
         version: link:../sous-lib-documents
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
@@ -983,6 +1109,9 @@ importers:
       '@sous-io/sous-plugin-migrations':
         specifier: workspace:*
         version: link:../sous-plugin-migrations
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs
@@ -1033,9 +1162,15 @@ importers:
 
   packages/sous-plugin-settings:
     dependencies:
+      '@sous-io/sous-lib-override-flags':
+        specifier: workspace:*
+        version: link:../sous-lib-override-flags
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
     devDependencies:
       '@sous-io/sous-lib-core':
         specifier: workspace:*
@@ -1049,6 +1184,9 @@ importers:
       '@sous-io/sous-plugin-compiler':
         specifier: workspace:*
         version: link:../sous-plugin-compiler
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
       '@sous-io/sous-plugin-recipes':
         specifier: workspace:*
         version: link:../sous-plugin-recipes

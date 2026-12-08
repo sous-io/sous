@@ -24,6 +24,7 @@ import type { FormatsManifests, Lockfile, RecipeManifest } from "@sous-io/sous-p
 import type { LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
 import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, SOUS_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
 import { emptyLockfile, keysHeldBySubscription, lockedVersions, restoredLabel } from "../lock/lockfile-ops.js";
+import { mergeLockfiles, overrideLockfilePath } from "../lock/override-lock.js";
 import { plainSubscriptionKey, reachability } from "../lock/reachable.js";
 import { LinksFiles } from "../links/links-service.js";
 import type { PartBRuntime } from "../runtime.js";
@@ -65,7 +66,10 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             }
 
             const hosts = config.entities("repository-host");
-            const lockfile = readLockfile(runtime, path.join(project.sousDir, LOCKFILE_NAME), config, hosts);
+            const lockfile = mergeLockfiles(
+                readLockfile(runtime, path.join(project.sousDir, LOCKFILE_NAME), config, hosts),
+                readLockfile(runtime, overrideLockfilePath(runtime.homePaths().root, project.root), config, hosts),
+            );
             // A lockfile the move off a retired repository has not rewritten yet still resolves (`moved.ts`).
             const repos = trustedWithMoved(config.atPath("repos").get<Record<string, RepoEntry>>() ?? {}, lockfile);
             const subscriptions = config.atPath("subscriptions").get<Record<string, SubscriptionEntry>>();
@@ -180,7 +184,7 @@ function subscriptionKey(runtime: PartBRuntime, key: string): string {
     }
 }
 
-/** The project's lockfile, or an empty one; a damaged one is reported and treated as empty. */
+/** One lockfile file (the project's or the override lockfile), or an empty one; a damaged one is reported and treated as empty. */
 function readLockfile(runtime: PartBRuntime, file: string, config: ConfigBuilder, hosts: readonly RepositoryHostEntity[]): Lockfile {
     let text: string;
 

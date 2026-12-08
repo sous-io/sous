@@ -15,7 +15,7 @@ const memories = ctx.services.get("memories.selection").forTarget("claude-code")
 ## Where things are
 
 - `src/selection.ts`: picks the memories.
-- `src/targets.ts`: the compilation target for each memory target, and the transform that leaves out an empty file.
+- `src/targets.ts`: the compilation target for each memory target, the transform that leaves out an empty file, and the transform that sets a target's `frontmatter`.
 - `src/hash-name.ts`: the `#memories` name.
 - `src/schemas.ts`: the `recipes.memories` config key.
 

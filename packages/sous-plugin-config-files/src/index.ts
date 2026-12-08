@@ -10,6 +10,7 @@ import { type ConfigBuilder, ConfigError, type ContributorDefinition, definePlug
 import { EnvFilesService } from "./env/service.js";
 import { ConfigFilesLoaderImpl, mainCandidates } from "./loader.js";
 import { MAIN_CONFIG_BASE_NAME } from "./names.js";
+import { overrideScopeFlags } from "@sous-io/sous-lib-override-flags";
 import { CONFIG_SET, configSet } from "./set.js";
 import type { ConfigSetInput } from "./types.js";
 import "./types.js";
@@ -30,6 +31,21 @@ export const PATCH_CONTRIBUTOR_PREFIX = "config-files/";
  * their names start with, so they apply after these.
  */
 export const MAIN_APPLY_ORDER = 89900;
+
+/** Why the variables that locate the project are reserved. */
+const LOCATES_PROJECT = "it decides which project sous runs in, which is settled before any override is read";
+
+/**
+ * The keys this plugin owns that an override file cannot set. sous-plugin-overrides, which depends
+ * on this plugin, adds them as `override-reserved-key` entities and hands them to the env override
+ * loader, so this plugin works whether or not the overrides plugin is loaded.
+ */
+export const CONFIG_FILES_RESERVED_OVERRIDE_KEYS = [
+    { id: "env:SOUS_CONFIG", kind: "env", key: "SOUS_CONFIG", reason: LOCATES_PROJECT },
+    { id: "env:SOUS_DIR", kind: "env", key: "SOUS_DIR", reason: LOCATES_PROJECT },
+    { id: "env:SOUS_CONFD", kind: "env", key: "SOUS_CONFD", reason: LOCATES_PROJECT },
+    { id: "config:name", kind: "config", key: ["name"], reason: "overrides are matched against the name the project's own files give it" },
+] as const;
 
 /** The plugin. */
 export const configFilesPlugin: PluginDefinition = definePlugin({
@@ -72,6 +88,7 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
                     unset: { type: "boolean", description: "Remove the key instead." },
                     file: { type: "string", description: "The file to write: a conf.d file name, or a path from the project root. Default: sous.config.* when it is JSON, JSONC or YAML; a code config needs this." },
                     dryRun: { type: "boolean", description: "Show what would change, writing nothing." },
+                    ...overrideScopeFlags("everyone"),
                 },
                 required: ["path"],
             }),
@@ -83,6 +100,7 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
                     "sous config set compilation.includeSourceComments false",
                     'sous config set subscriptions."workflow/x".enabled false --file 610-mac.jsonc',
                     "sous config set name --unset",
+                    "sous config set compilation.includeSourceComments true --for-me",
                 ],
             },
             agent: {

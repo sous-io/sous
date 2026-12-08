@@ -213,6 +213,15 @@ export interface HostSousHome {
     paths(env?: Environment): SousHomePaths;
     /** A path under the root. */
     resolve(...segments: string[]): string;
+    /** The user's home directory: `HOME`, else `USERPROFILE`, else the operating system's (default env: `ctx.env`). */
+    home(env?: Environment): string;
+    /**
+     * A path with a leading `~` (`~`, `~/...`) expanded to `home(env)`; anything else unchanged. The one
+     * `~` expander: every path read from config, env, a flag or a variable's answer goes through it.
+     * Code with no service at hand imports the same function, `expandHome(value, home?)`, from
+     * `@sous-io/sous-plugin-host`.
+     */
+    expandHome(path: string, env?: Environment): string;
 }
 
 // ---------------------------------------------------------------------------------------------

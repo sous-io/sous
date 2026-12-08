@@ -35,6 +35,8 @@ import type {
     VariableDefinition,
 } from "@sous-io/sous-plugin-formats/types";
 import type {} from "@sous-io/sous-plugin-compiler/types";
+import type { ConfdManaged } from "@sous-io/sous-plugin-confd/types";
+import type { OverrideScopeInput } from "@sous-io/sous-lib-override-flags";
 import type { CanonicalRepository, NamedRef, RefLocation, RepositoryLocator, SousRef } from "@sous-io/sous-plugin-refs/types";
 
 // =============================================================================================
@@ -791,6 +793,8 @@ export interface ConfirmTrustOptions {
     /** `--yes`: trust without asking. */
     yes?: boolean;
     dryRun?: boolean;
+    /** The managed files trust is written to: the project's (the default) or an override folder's. */
+    managed?: ConfdManaged;
 }
 
 /** What confirming trust did. */
@@ -825,7 +829,7 @@ export interface RecipesTrust {
      */
     decide(missing: readonly MissingRepo[], options: ConfirmTrustOptions, io: ChainIo): Promise<void>;
     /** Only the writing of `confirm`: adds each repository to `conf.d/500-repos.jsonc`; one with no URL is named in `needUrl`. */
-    record(missing: readonly MissingRepo[], options?: { dryRun?: boolean }): Promise<{ added: string[]; needUrl: string[] }>;
+    record(missing: readonly MissingRepo[], options?: { dryRun?: boolean; managed?: ConfdManaged }): Promise<{ added: string[]; needUrl: string[] }>;
 }
 
 // =============================================================================================
@@ -1135,13 +1139,43 @@ export interface RecommendationFlags {
     declineRecommendations?: boolean;
 }
 
-/** The lockfile: read, write, diff, restore. Works out a missing identity after parsing. */
+/** How `recipes.lock` writes. */
+export interface LockWriteOptions {
+    /** Says what would change, and writes nothing. */
+    dryRun?: boolean;
+    /**
+     * Subscription keys and repository names the caller has just written to an override file,
+     * which the config does not show yet: their pins go to the override lockfile. Everything the
+     * config already shows is placed by the layers that set it.
+     */
+    heldByOverrides?: { subscriptions?: readonly string[]; repos?: readonly string[] };
+}
+
+/**
+ * The lockfile: read, write, diff, restore. Works out a missing identity after parsing. Reads see
+ * the project lockfile and the override lockfile as one; writes split them.
+ */
 export interface RecipesLock {
+    /** The project lockfile, `.sous/sous.lock.json`. */
     path(): string;
-    /** The lockfile, or an empty one when there is none. */
+    /**
+     * The override lockfile, which pins the subscriptions and repositories only override files set:
+     * `$SOUS_HOME/overrides/locks/<hash of the project root>.lock.json`, one per project root.
+     */
+    overridePath(): string;
+    /** The lockfile every reader sees: the project lockfile and the override lockfile as one, or an empty one when there is neither. */
     read(): Lockfile;
-    /** Writes it in its one stable form; returns what changed. */
-    write(lockfile: Lockfile, options?: { dryRun?: boolean }): Promise<LockDiff>;
+    /**
+     * Writes it in its one stable form, split between the project lockfile and the override
+     * lockfile (removed once it pins nothing); returns what changed.
+     */
+    write(lockfile: Lockfile, options?: LockWriteOptions): Promise<LockDiff>;
+    /**
+     * Whether the project lockfile and the override lockfile each hold what the config says they
+     * should; false once an override file adds or drops a subscription or a repository with no
+     * write since, which the next `sous build` repairs by writing the lockfile again.
+     */
+    inPlace(): boolean;
     /** What changed between two lockfiles. */
     diff(before: Lockfile, after: Lockfile): LockDiff;
     /** The lockfile resolved recipes make, keeping entries for switched-off subscriptions. */
@@ -1823,8 +1857,8 @@ export interface AnswerFlags {
     answersFile?: string;
 }
 
-/** `repo.add`. */
-export interface RepoAddInput {
+/** `repo.add`; the override flags choose where it is written (`--for-everyone` by default). */
+export interface RepoAddInput extends OverrideScopeInput {
     url: string;
     /** The short name; default from the URL. */
     name?: string;
@@ -1846,8 +1880,8 @@ export interface RepoAddResult {
     readonly dryRun: boolean;
 }
 
-/** `repo.remove`. */
-export interface RepoRemoveInput extends RecipeChangeFlags {
+/** `repo.remove`; the override flags choose which file it is removed from (`--for-everyone` by default). */
+export interface RepoRemoveInput extends RecipeChangeFlags, OverrideScopeInput {
     repo: string;
     yes?: boolean;
 }
@@ -1873,8 +1907,8 @@ export interface RepoRemoveResult {
     readonly plan?: string[];
 }
 
-/** `repo.trust`. */
-export interface RepoTrustInput {
+/** `repo.trust`; the override flags choose where it is written (`--for-everyone` by default). */
+export interface RepoTrustInput extends OverrideScopeInput {
     /** A short name, URL or identity. */
     repo: string;
     /** A URL, when `repo` is a name with none recorded. */
@@ -2091,8 +2125,8 @@ export interface RepoUnlinkResult {
     readonly wouldDo?: string[];
 }
 
-/** `subscription.add`. */
-export interface SubscriptionAddInput extends RecipeChangeFlags, AnswerFlags, RecommendationFlags {
+/** `subscription.add`; the override flags choose where it is written (`--for-everyone` by default). */
+export interface SubscriptionAddInput extends RecipeChangeFlags, AnswerFlags, RecommendationFlags, OverrideScopeInput {
     /** A recipe or namespace, in any form the command line allows. */
     ref: string;
     /**
@@ -2164,8 +2198,8 @@ export interface PlannedQuestions {
     readonly unreadable: readonly string[];
 }
 
-/** `subscription.remove`. */
-export interface SubscriptionRemoveInput extends RecipeChangeFlags {
+/** `subscription.remove`; the override flags choose which file it is removed from (`--for-everyone` by default). */
+export interface SubscriptionRemoveInput extends RecipeChangeFlags, OverrideScopeInput {
     ref: string;
     /** Accepted for the same spelling as `subscription add` and `update`; removing asks nothing. */
     yes?: boolean;
@@ -2183,7 +2217,7 @@ export interface SubscriptionRemoveResult {
 }
 
 /** `subscription.enable` and `subscription.disable`: overwrite `enabled`, keeping every other field. */
-export interface SubscriptionToggleInput extends RecipeChangeFlags {
+export interface SubscriptionToggleInput extends RecipeChangeFlags, OverrideScopeInput {
     ref: string;
 }
 

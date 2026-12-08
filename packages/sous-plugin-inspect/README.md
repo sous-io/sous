@@ -9,7 +9,7 @@ It adds these commands:
 | `sous config show [--layers] [--raw]` | the built config; `--layers` lists each change and who made it; `--raw` prints each file as written |
 | `sous config get <path>` | one value from the built config |
 | `sous config validate` | checks the built config against every config key's schema |
-| `sous plugins show [name]` | every plugin, what it registered, and which plugin loaded it |
+| `sous plugin show [name]` | every plugin, what it registered, and which plugin loaded it |
 | `sous timings show` | every timing of the run and its budget |
 
 ## Using it from another plugin

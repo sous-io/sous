@@ -164,6 +164,9 @@ export function memoryManaged(files: Record<string, JsonObject> = {}): ConfdMana
             throw new Error("not used");
         },
         header: () => "",
+        in: () => {
+            throw new Error("not used");
+        },
     };
 }
 
@@ -185,6 +188,8 @@ export function memoryLock(lockfile: Lockfile): RecipesLock & { current: Lockfil
     const lock = {
         current: lockfile,
         path: () => "/project/.sous/sous.lock.json",
+        overridePath: () => "/home/.sous/overrides/locks/project.lock.json",
+        inPlace: () => true,
         read: () => lock.current,
         write: async (next: Lockfile, options?: { dryRun?: boolean }) => {
             const changes = diff(lock.current, next);

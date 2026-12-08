@@ -7,7 +7,7 @@ It adds these commands:
 | Command | Does |
 | --- | --- |
 | `sous upgrade` | upgrades sous globally and in this project, with the package manager that installed each copy |
-| `sous plugins install` | installs npm plugins through the project's package manager |
+| `sous plugin install` | installs npm plugins through the project's package manager |
 
 ## Using it from another plugin
 

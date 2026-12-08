@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { configPath, ignoreLine } from "./targets.js";
 
@@ -11,6 +13,15 @@ describe("configPath", () => {
         expect(configPath("${projectRoot}/AGENTS.override.md")).toBe("${projectRoot}/AGENTS.override.md");
         expect(configPath("${sousDir}/out.md")).toBe("${sousDir}/out.md");
         expect(configPath("/srv/app/AGENTS.override.md")).toBe("/srv/app/AGENTS.override.md");
+    });
+
+    /**
+     * configPath should expand a leading `~` to the home directory.
+     *
+     * configPath("~/AGENTS.override.md"); // -> "/home/me/AGENTS.override.md"
+     */
+    it("should expand a leading tilde to the home directory", () => {
+        expect(configPath("~/AGENTS.override.md")).toBe(path.join(os.homedir(), "AGENTS.override.md"));
     });
 });
 

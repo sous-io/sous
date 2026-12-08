@@ -9,6 +9,7 @@
 
 import type { BuiltConfig, ConfigReader } from "@sous-io/sous-plugin-api";
 import type { ConfdManaged, ManagedEditResult } from "@sous-io/sous-plugin-confd/types";
+import { overrideContributorId, overrideFileOf } from "@sous-io/sous-plugin-overrides";
 import type { RepoEntry, SubscriptionEntry, VersionsEntry } from "../types.js";
 import { withoutDisabled } from "./defaults.js";
 import { entryMap } from "./util.js";
@@ -127,14 +128,20 @@ export function setBy(config: BuiltConfig, path: readonly string[]): string | un
     return last === undefined ? undefined : contributorLabel(last.contributor);
 }
 
-/** A contributor id as a person reads it: `confd/610-mac.jsonc` → `conf.d/610-mac.jsonc`. */
+/**
+ * A contributor id as a person reads it: `confd/610-mac.jsonc` → `conf.d/610-mac.jsonc`, and an
+ * override file's contributor as the file.
+ */
 export function contributorLabel(contributor: string): string {
-    return contributor.startsWith("confd/") ? `conf.d/${contributor.slice("confd/".length)}` : contributor;
+    return overrideFileOf(contributor) ?? (contributor.startsWith("confd/") ? `conf.d/${contributor.slice("confd/".length)}` : contributor);
 }
 
-/** The contributor that applies a managed file. */
-export function managedContributor(file: string): string {
-    return `confd/${file}`;
+/**
+ * The contributor that applies a managed file: the project's, or, given the managed files of an
+ * override folder, that folder's.
+ */
+export function managedContributor(file: string, override?: ConfdManaged): string {
+    return override === undefined ? `confd/${file}` : overrideContributorId(override.path(file));
 }
 
 /** The managed file's entries under one top-level key, as written. */

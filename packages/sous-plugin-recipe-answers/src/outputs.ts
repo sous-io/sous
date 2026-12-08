@@ -21,7 +21,7 @@ function sourceLabel(file: string): string {
 }
 
 function envFileName(file: string): string {
-    return (ENV_FILE_NAMES as Readonly<Record<string, string>>)[file] ?? file;
+    return file === "override" ? OVERRIDE_FILE_SHOWN : ((ENV_FILE_NAMES as Readonly<Record<string, string>>)[file] ?? file);
 }
 
 /** `namespace/recipe.name`. */
@@ -143,8 +143,15 @@ export function variableListOutput(listings: readonly VariableListing[], hidden:
     });
 }
 
+/** What an `override` answer file is called where its path is not at hand. */
+const OVERRIDE_FILE_SHOWN = "the env override for this project on this machine (--for-me)";
+
 /** An env file by its full path when the project's `.sous/` directory is known, else by its name. */
 function envFileShown(file: string, sousDir: string | undefined): string {
+    if (file === "override") {
+        return OVERRIDE_FILE_SHOWN;
+    }
+
     return sousDir === undefined ? envFileName(file) : path.join(sousDir, envFileName(file));
 }
 
@@ -185,7 +192,7 @@ export function variableDetailOutputs(detail: VariableDetail, hidden: string, so
                     variable.recipe.version === WORKING_COPY_LABEL
                         ? `${key}, this project's own recipe (its working copy)`
                         : `${key} version ${variable.recipe.version} from ${variable.recipe.repo}`,
-                "Stored in": resolved === undefined ? "nowhere yet" : resolved.source.file === "shell" ? sourceLabel("shell") : envFileShown(resolved.source.file, sousDir),
+                "Stored in": resolved === undefined ? "nowhere yet" : resolved.source.file === "shell" || resolved.source.file === "override" ? sourceLabel(resolved.source.file) : envFileShown(resolved.source.file, sousDir),
                 "Saved to": `${envFileShown(detail.storeIn, sousDir)} (where new answers go)`,
                 Value:
                     detail.usesDefault === true

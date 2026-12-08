@@ -18,8 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseDocument } from "@sous-io/sous-lib-documents";
 import type { Context } from "@sous-io/sous-plugin-api";
-import type {} from "@sous-io/sous-plugin-confd/types";
-import type {} from "@sous-io/sous-plugin-config-files/types";
+import { editableConfigFormat, projectConfigFiles } from "@sous-io/sous-plugin-harnesses";
 import type { MigrationDefinition, MigrationOutcome } from "@sous-io/sous-plugin-migrations/types";
 import { HARNESS_ID } from "../harness.js";
 
@@ -31,21 +30,6 @@ export interface ToolsFileResult {
     readonly file: string;
     /** `renamed`: done; `report`: a file sous cannot edit that seems to set the key; `conflict`: both keys are set. */
     readonly result: "renamed" | "report" | "conflict";
-}
-
-/** The format sous edits a config file as, or `undefined` for one it cannot edit. */
-function editableFormat(file: string): "json" | "jsonc" | "yaml" | undefined {
-    const name = path.basename(file);
-
-    if (name.endsWith(".patch.json") || name.endsWith(".patch.jsonl")) {
-        return undefined;
-    }
-
-    if (name.endsWith(".jsonc")) return "jsonc";
-    if (name.endsWith(".json")) return "json";
-    if (name.endsWith(".yaml") || name.endsWith(".yml")) return "yaml";
-
-    return undefined;
 }
 
 /**
@@ -74,7 +58,7 @@ export function renameInFile(file: string, options: { dryRun?: boolean } = {}): 
         return undefined;
     }
 
-    const format = editableFormat(file);
+    const format = editableConfigFormat(file);
 
     if (format === undefined) {
         return mentionsOldKey(text) ? { file, result: "report" } : undefined;
@@ -98,28 +82,6 @@ export function renameInFile(file: string, options: { dryRun?: boolean } = {}): 
     }
 
     return { file, result: "renamed" };
-}
-
-/** The project's config files: the main `sous.config.*` and every `conf.d` file, in that order. */
-export function projectConfigFiles(ctx: Pick<Context, "project" | "services">): string[] {
-    const project = ctx.project;
-
-    if (project === undefined) {
-        return [];
-    }
-
-    const files: string[] = [];
-    const main = ctx.services.has("config-files.loader") ? ctx.services.get("config-files.loader").findMain(project.sousDir) : project.configPath;
-
-    if (main !== undefined) {
-        files.push(main);
-    }
-
-    if (ctx.services.has("confd.files")) {
-        files.push(...ctx.services.get("confd.files").list().map((entry) => entry.path));
-    }
-
-    return files;
 }
 
 /** Runs the rename over every project config file, and says what it did and what is left to do by hand. */

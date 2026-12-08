@@ -405,8 +405,8 @@ variables:
 | `prompt`, `description` | yes | The one-line question, and the paragraph explaining the variable; both are shown when sous asks and by `sous vars show <name>` |
 | `example` | yes | A realistic sample answer; documentation only, never stored and never a fallback. Use `default` for the value offered when nothing else is in scope |
 | `env` | no | The environment variable an answer binds to; omitted, it is `SOUS_VAR_` plus the upper snake case form of the variable's own name, so `qaScratchDir` binds to `SOUS_VAR_QA_SCRATCH_DIR` |
-| `required`, `secret` | no | Default to `true` and `false`; a secret is always written to the gitignored `.sous/.env.local` |
-| `scope` | no | `shared` (the committed `.sous/.env`) or `local` (the gitignored `.sous/.env.local`); defaults to `local` for a secret and `shared` for anything else |
+| `required`, `secret` | no | Default to `true` and `false`; a secret's answer always stays off the committed `.sous/.env` (by default it goes to the env override for this project on the machine) |
+| `scope` | no | `shared` (the committed `.sous/.env`) or `local` (by default the env override for this project on the machine, `$SOUS_HOME/overrides/projects/<name>/.env`); defaults to `local` for a secret and `shared` for anything else |
 | `priority` | no | When `sous subscription add` and `sous update` ask it: `standard` (the default) asks only when no default that fits answers it and it is required; `high` asks even when it has a default, offering it, and even when it is optional. `sous vars ask` ignores it; see [Which questions subscribing and updating ask](repositories-variables.md#which-questions-subscribing-and-updating-ask). Sous 1.4.0 or later reads it |
 | `allowEmpty` | no | Whether an empty answer (`NAME=`, `NAME=""`) is valid. Only `true` allows it; left out, it means `false`, for an optional variable too, and an empty value counts as no answer; see [Empty answers](repositories-variables.md#empty-answers). Sous 1.5.0 or later reads it; an older sous ignores it |
 | `validate` | no | `pattern`, `minLength`, `maxLength`, `min`, `max`, `enum` |
@@ -670,6 +670,17 @@ version is fetched, checked against its hash and kept in the store like the shar
 A lockfile with no `pins` reads exactly as it did before. A version of sous older than this field refuses a
 lockfile that carries one, naming the unknown key, because the format is strict.
 
+### The override lockfile
+
+What only override files subscribe to, or only override files trust, is pinned outside the project, in
+`$SOUS_HOME/overrides/locks/<key>.lock.json`: `<key>` is the first 16 hex digits of the SHA-256 of the project
+root, so each checkout and worktree has its own. It has the same format as `.sous/sous.lock.json`, plus
+`project`, the project root it pins for, and never `migratedVersion`. When an override's recipe is also held
+by something the project subscribes to, the project lockfile keeps the entry with the project's holders, and
+the override lockfile lists the same key with only the override's holders (and their `pins`). Sous reads the
+two files as one lockfile, splits every write between them, and deletes the override lockfile once it pins
+nothing.
+
 ## The store on disk
 
 The store is machine-wide, immutable per version, and disposable (everything is re-fetchable from a
@@ -687,6 +698,8 @@ $SOUS_HOME/
   cache/gitlab-instances.json  per GitLab host: the sub-path GitLab is installed under ("" at the root)
   repos/            checkouts cloned by 'sous repo link --global'
   sous.links.json   the machine-wide links map
+  global.config.jsonc   this machine's settings, and the overrides it lists (see config-overrides.md)
+  overrides/        the override files sous writes itself
 ```
 
 A cached index's `readFrom` names the file the copy was read from (`sous.repo.yaml`, `.sous/sous.repo.yaml`,

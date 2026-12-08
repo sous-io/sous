@@ -6,6 +6,7 @@
 
 import fs from "node:fs";
 import nodePath from "node:path";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import type {
     ConfigBuilder,
     EntityReader,
@@ -380,9 +381,10 @@ class LayerRun {
 
     /**
      * The value of a `$file` object: the file's content, parsed by its extension. The path is
-     * interpolated for `${name}` variables and is relative to the data's own folder. A `.tpl.` file
-     * is rendered as Liquid first; no other file's content is interpolated. Every `${` in what the
-     * file gives is escaped as `$${`, so the value reaches its reader exactly as the file holds it.
+     * interpolated for `${name}` variables, a leading `~` is the home directory, and a relative path
+     * is relative to the data's own folder. A `.tpl.` file is rendered as Liquid first; no other
+     * file's content is interpolated. Every `${` in what the file gives is escaped as `$${`, so the
+     * value reaches its reader exactly as the file holds it.
      */
     private fileValue(plan: Extract<Plan, { kind: "file" }>, path: readonly PathSegment[], levelVars: VarScope): JsonValue | undefined {
         let written = plan.file;
@@ -410,7 +412,7 @@ class LayerRun {
             written = resolver.substitute(written, vars);
         }
 
-        const absolute = nodePath.resolve(this.baseDir(), written);
+        const absolute = nodePath.resolve(this.baseDir(), expandHome(written, homeDirectory(this.config.env)));
 
         if (this.reading.includes(absolute)) {
             throw new ExpressionError(this.file, plan.path, `reads ${absolute}, which is already being read: a $file cannot read itself.`);

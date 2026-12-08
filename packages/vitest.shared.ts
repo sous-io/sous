@@ -11,6 +11,7 @@ const packagesDir = import.meta.dirname;
 const sourceAliases: Record<string, string> = {
     "@sous-io/sous-lib-core": path.join(packagesDir, "sous-lib-core/src/index.ts"),
     "@sous-io/sous-lib-documents": path.join(packagesDir, "sous-lib-documents/src/index.ts"),
+    "@sous-io/sous-lib-override-flags": path.join(packagesDir, "sous-lib-override-flags/src/index.ts"),
     "@sous-io/sous-lib-repository-hosts/testing": path.join(packagesDir, "sous-lib-repository-hosts/src/testing.ts"),
     "@sous-io/sous-lib-repository-hosts": path.join(packagesDir, "sous-lib-repository-hosts/src/index.ts"),
     ...pluginAliases(),

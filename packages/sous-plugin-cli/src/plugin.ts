@@ -38,13 +38,13 @@ export const BUILT_IN_GLOBAL_ARGUMENTS: readonly CliGlobalArgumentEntity[] = [
     {
         id: "sous-dir",
         schema: jsonSchema<string>({ type: "string" }),
-        description: "Path to the .sous directory to use (overrides walk-up discovery).",
+        description: "Path to the .sous directory to use, instead of looking for one above the working directory.",
         valueName: "path",
     },
     {
         id: "sous-confd",
         schema: jsonSchema<string>({ type: "string" }),
-        description: "Path to the conf.d drop-in layer directory (overrides <sousDir>/conf.d).",
+        description: "Path to the conf.d drop-in layer directory to use, instead of <sousDir>/conf.d.",
         valueName: "path",
     },
     {

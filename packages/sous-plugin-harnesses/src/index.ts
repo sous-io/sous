@@ -1,5 +1,6 @@
 /**
- * sous-plugin-harnesses: The harness entity, launching a harness, headless runs, and the tools settings.
+ * sous-plugin-harnesses: The harness and tool entities, launching a harness, headless runs, the
+ * `tools` and `launch` settings, and the commands that change them.
  *
  * The contract other plugins code against is `./types.ts`.
  */
@@ -7,9 +8,12 @@
 import { definePlugin, jsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-build/types";
 import type {} from "@sous-io/sous-plugin-host/types";
+import type {} from "@sous-io/sous-plugin-migrations/types";
+import { registerCommands } from "./commands/intents.js";
 import { toolsContributor } from "./contributor.js";
-import { TOOLS_KEY, toolsKeySchema } from "./settings.js";
-import type { HarnessEntity, LaunchInput, RunHeadlessInput } from "./types.js";
+import { pluginsEnabledMigration } from "./migrations.js";
+import { LAUNCH_KEY, launchKeySchema, TOOLS_KEY, toolsKeySchema } from "./settings.js";
+import type { HarnessEntity, LaunchInput, RunHeadlessInput, ToolEntity } from "./types.js";
 import "./types.js";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -26,11 +30,22 @@ const harnessSchema = jsonSchema<HarnessEntity>({
     },
 });
 
+/** The `tool` kind's schema. */
+const toolSchema = jsonSchema<ToolEntity>({
+    type: "object",
+    required: ["id", "name", "enabledByDefault"],
+    properties: {
+        id: { type: "string", description: "The tool's key under tools, and its harness's id." },
+        name: { type: "string", description: "Its name as people write it: Claude Code." },
+        enabledByDefault: { type: "boolean", description: "Whether it is on when tools.<id>.enabled is not set." },
+    },
+});
+
 const launchInput = jsonSchema<LaunchInput>({
     type: "object",
     required: ["tool"],
     properties: {
-        tool: { type: "array", items: { type: "string" }, description: "The tool, then arguments passed through to it." },
+        tool: { type: "array", items: { type: "string" }, description: "The launch config or tool, then arguments passed through to it." },
         noBuild: { type: "boolean", default: false, description: "Skip sous build before launching." },
         continuous: { type: "boolean", default: false, description: "Restart the tool automatically on exit." },
     },
@@ -55,10 +70,11 @@ const runHeadlessInput = jsonSchema<RunHeadlessInput>({
 export const harnessesPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
     version: packageJson.version,
-    description: "The harness entity, launching a harness, headless runs, and the tools settings.",
+    description: "The harness and tool entities, launching a harness, headless runs, the tools and launch settings, and the commands that change them.",
     dependsOn: {
         "@sous-io/sous-plugin-build": `^${packageJson.version}`,
         "@sous-io/sous-plugin-host": `^${packageJson.version}`,
+        "@sous-io/sous-plugin-migrations": `^${packageJson.version}`,
     },
 
     register(sous) {
@@ -66,18 +82,30 @@ export const harnessesPlugin: PluginDefinition = definePlugin({
             description: "A program that wraps a model, used interactively, headless, or both.",
         });
 
+        sous.entities.define("tool", toolSchema, {
+            description: "A tool a plugin knows, and whether it is on by default.",
+        });
+
         sous.entities.add("config-key", {
             id: TOOLS_KEY,
             schema: toolsKeySchema,
-            description: "Tools you can launch with `sous launch <name>`: command, args, promptFile, headless.",
+            description: "The coding agents sous starts: enabled, command, args, promptFile, headless.",
+        });
+
+        sous.entities.add("config-key", {
+            id: LAUNCH_KEY,
+            schema: launchKeySchema,
+            description: "What `sous launch <name>` starts: a tool, with args, command and promptFile of its own.",
         });
 
         sous.config.contribute(toolsContributor);
+        registerCommands(sous);
+        sous.migrations.add(pluginsEnabledMigration());
 
         sous.intents.add({
             intent: "launch",
             needsRecipeFiles: true,
-            summary: "Build this project's outputs, then start a coding agent configured in its config",
+            summary: "Build this project's outputs, then start a coding agent by its launch config's name",
             input: launchInput,
             requiresProject: true,
             cli: {
@@ -108,6 +136,11 @@ export const harnessesPlugin: PluginDefinition = definePlugin({
 export default harnessesPlugin;
 
 export { TOOLS_CONTRIBUTOR } from "./contributor.js";
-export { launchArguments, MAX_ARGUMENT_BYTES, toolHarness } from "./tool.js";
-export { toolSettings } from "./settings.js";
+export { editableConfigFormat, projectConfigFiles } from "./config-files.js";
+export { MIGRATIONS_VERSION, migrateDisabledPlugins, moveDisabledInFile, pluginsEnabledMigration } from "./migrations.js";
+export { launchNames, resolveLaunch, toolName, type ResolvedLaunch } from "./resolve.js";
+export { launchArguments, MAX_ARGUMENT_BYTES, startInteractive, toolHarness } from "./tool.js";
+export { launchSettings, toolSettings } from "./settings.js";
+export { TOOLS_LAYER, writeToolSetting, type SettingEdit, type SettingTarget, type SettingWrite } from "./write.js";
+export { isToolOn } from "./types.js";
 export type * from "./types.js";

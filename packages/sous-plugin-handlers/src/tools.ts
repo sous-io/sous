@@ -7,6 +7,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { SousError, type ConfigBuilder, type Context, type Environment, type ProjectInfo, type ServiceReader } from "@sous-io/sous-plugin-api";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import type {} from "@sous-io/sous-plugin-host/types";
 import type {} from "@sous-io/sous-plugin-recipe-answers/types";
 import type {} from "@sous-io/sous-plugin-variables/types";
@@ -45,9 +46,9 @@ export interface HelperSources {
     readonly editorUnavailable?: string;
 }
 
-/** A path relative to the project's folder, made absolute. */
-function inProject(project: ProjectInfo, file: string): string {
-    return path.resolve(project.root, file);
+/** A path a handler gave, made absolute: a leading `~` is the home directory, and a relative path is under the project's folder. */
+function inProject(project: ProjectInfo, env: Environment, file: string): string {
+    return path.resolve(project.root, expandHome(file, homeDirectory(env)));
 }
 
 /** A service, or an error naming the plugin that provides it. */
@@ -74,7 +75,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
                 const processes = needService<import("@sous-io/sous-plugin-host/types").HostProcesses>(sources.services(), "host.processes", "@sous-io/sous-plugin-host");
 
                 return processes.run(command, args, {
-                    cwd: options.cwd === undefined ? project.root : inProject(project, options.cwd),
+                    cwd: options.cwd === undefined ? project.root : inProject(project, sources.env, options.cwd),
                     env: sources.env,
                     label: `${command} ${args.slice(0, 1).join(" ")}`.trim(),
                     ...(options.input === undefined ? {} : { input: options.input }),
@@ -85,7 +86,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
         file: {
             async exists(file) {
                 try {
-                    await fs.access(inProject(project, file));
+                    await fs.access(inProject(project, sources.env, file));
 
                     return true;
                 } catch {
@@ -94,7 +95,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
             },
             async read(file) {
                 try {
-                    return await fs.readFile(inProject(project, file), "utf8");
+                    return await fs.readFile(inProject(project, sources.env, file), "utf8");
                 } catch (error) {
                     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
                         return undefined;
@@ -104,7 +105,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
                 }
             },
             async remove(file) {
-                const absolute = inProject(project, file);
+                const absolute = inProject(project, sources.env, file);
 
                 try {
                     await fs.rm(absolute);
@@ -125,7 +126,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
                 const matched = await globs.match(pattern, { cwd: project.root, dot: true, onlyFiles: true });
 
                 for (const file of matched) {
-                    await fs.rm(inProject(project, file), { force: true });
+                    await fs.rm(inProject(project, sources.env, file), { force: true });
                 }
 
                 return matched;
@@ -147,7 +148,7 @@ export function createHelpers(sources: HelperSources, report: ReportCollector["r
                 if (services === undefined || !services.has(EDITOR_SERVICE)) {
                     throw new SousError(
                         "sous.editor.file needs the document editor (the \"editor\" service of @sous-io/sous-plugin-editor), and it is not loaded.",
-                        { details: ["Load @sous-io/sous-plugin-editor, or remove it from plugins.disabled."] },
+                        { details: ["Load @sous-io/sous-plugin-editor, or turn it back on with: sous plugin enable editor"] },
                     );
                 }
 

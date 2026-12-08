@@ -1,13 +1,16 @@
 /**
- * The skill target, the memory target and the pointer file for Claude Code. They come from a
- * contributor, not from `register`, because this plugin's options (a different skills directory,
- * a different memories file, memories off) are part of the config.
+ * The `claude-code/targets` contributor: while Claude Code is on (it is by default;
+ * `tools.claude-code.enabled: false` turns it off), the harness, its launch defaults, the skill
+ * target, the memory target and the pointer file. They come from a contributor, not from
+ * `register`, because whether Claude Code is on, and this plugin's options (a different skills
+ * directory, a different memories file, memories off), are part of the config.
  */
 
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
+import { isToolOn } from "@sous-io/sous-plugin-harnesses";
 import type { MemoryTargetEntity } from "@sous-io/sous-plugin-memories/types";
 import type { SkillTargetEntity } from "@sous-io/sous-plugin-skills/types";
-import { HARNESS_ID } from "./harness.js";
+import { claudeHarness, DEFAULT_COMMAND, HARNESS_ID } from "./harness.js";
 import type { ClaudeCodePluginOptions } from "./types.js";
 
 /** The contributor's id. */
@@ -29,8 +32,10 @@ export const MEMORIES_OUTPUT_PATH = "${projectRoot}/.claude/rules/SOUS-MEMORIES.
 export const POINTER_FILE = "CLAUDE.md";
 
 /**
- * Adds the skill target, the memory target unless the plugin's `memories` option is `false`, and
- * the `CLAUDE.md` pointer file every folder sous creates gets.
+ * While Claude Code is on: adds the harness; the defaults `tools.claude-code.command: "claude"` and
+ * `launch.claude-code: { tool: "claude-code" }` (the project's files apply later, so they win); the
+ * skill target; the memory target unless the plugin's `memories` option is `false`; and the
+ * `CLAUDE.md` pointer file every folder sous creates gets. While it is off, adds nothing.
  *
  * ```ts
  * // plugins.options."@sous-io/sous-plugin-claude-code": { memoriesOutputPath: "${projectRoot}/CLAUDE.md" }
@@ -38,6 +43,14 @@ export const POINTER_FILE = "CLAUDE.md";
  * ```
  */
 export function contributeTargets(config: ConfigBuilder): void {
+    if (!isToolOn(config, HARNESS_ID)) {
+        return;
+    }
+
+    config.addEntity("harness", claudeHarness);
+    config.atPath(["tools", HARNESS_ID, "command"]).set(DEFAULT_COMMAND);
+    config.atPath(["launch", HARNESS_ID, "tool"]).set(HARNESS_ID);
+
     const options = config.options<ClaudeCodePluginOptions>() ?? {};
     const skills: SkillTargetEntity = {
         id: TARGET_ID,

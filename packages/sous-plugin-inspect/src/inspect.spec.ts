@@ -398,7 +398,7 @@ describe("outputs", () => {
         expect(bad.toPlain()).toMatchObject({ ok: false });
     });
 
-    /** plugins show has one titled output per plugin; timings show is a table slowest first. */
+    /** plugin show has one titled output per plugin; timings show is a table slowest first. */
     it("should title each plugin and show timings as a table", async () => {
         const plugins = await outputsOf("plugins.show", { name: "demo" });
         const timings = await outputsOf("timings.show");

@@ -1,6 +1,7 @@
 /**
- * The `codex/targets` contributor: the Codex harness, its memory target, its skill target and the
- * `.gitignore` line for the memories file, all added only while the project has turned Codex on.
+ * The `codex/targets` contributor: the Codex harness, its launch defaults, its memory target, its
+ * skill target and the `.gitignore` line for the memories file, all added only while the project
+ * has turned Codex on (`tools.codex.enabled: true`; it is off by default).
  *
  * They come from a contributor, not from `register`, because whether Codex is on, and this plugin's
  * options, are part of the config. A harness that is always registered would cost every project one
@@ -10,8 +11,10 @@
 
 import path from "node:path";
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { SkillTargetEntity } from "@sous-io/sous-plugin-skills/types";
-import { codexHarness, HARNESS_ID } from "./harness.js";
+import { isToolOn } from "@sous-io/sous-plugin-harnesses";
+import { codexHarness, DEFAULT_COMMAND, HARNESS_ID } from "./harness.js";
 import type { CodexMemoryTarget, CodexPluginOptions } from "./types.js";
 
 /** The contributor's id. */
@@ -39,33 +42,20 @@ const EDITOR_EDITS_KEY = ["editor", "edits"];
 const PROJECT_ROOT_PREFIX = "${projectRoot}/";
 
 /**
- * Whether the project has turned Codex on: it wrote this plugin's options (even `{}`) or
- * `tools.codex`. Both reads are recorded, so writing either later re-runs the contributor.
- *
- * ```jsonc
- * { "plugins": { "options": { "@sous-io/sous-plugin-codex": {} } } }   // on
- * { "tools": { "codex": { "args": ["--full-auto"] } } }                // on
- * {}                                                                   // off
- * ```
- */
-export function isCodexOn(config: ConfigBuilder): boolean {
-    const options = config.options<CodexPluginOptions>();
-    const tool = config.atPath(["tools", HARNESS_ID]).get();
-
-    return isObject(options) || isObject(tool);
-}
-
-/**
- * A path from this plugin's options as a config path: one that starts with `${...}` or is absolute
- * stays as it is; a relative one is put under `${projectRoot}`.
+ * A path from this plugin's options as a config path: a leading `~` is expanded to the home
+ * directory; one that starts with `${...}` or is absolute stays as it is; a relative one is put
+ * under `${projectRoot}`.
  *
  * ```ts
  * configPath("docs/AGENTS.override.md");              // -> "${projectRoot}/docs/AGENTS.override.md"
  * configPath("${projectRoot}/AGENTS.override.md");    // -> unchanged
  * configPath("/srv/app/AGENTS.override.md");          // -> unchanged
+ * configPath("~/AGENTS.override.md");                 // -> "/home/me/AGENTS.override.md"
  * ```
  */
-export function configPath(value: string): string {
+export function configPath(written: string): string {
+    const value = expandHome(written);
+
     if (value.startsWith("${") || path.isAbsolute(value)) {
         return value;
     }
@@ -103,15 +93,21 @@ export function ignoreLine(outputPath: string, projectRoot: string | undefined):
     return `/${relative.split(path.sep).join("/").replace(/^\/+/, "")}`;
 }
 
-/** Adds the harness and the targets when Codex is on; nothing otherwise. */
+/**
+ * Adds, when Codex is on: the harness; the defaults `tools.codex.command: "codex"` and
+ * `launch.codex: { tool: "codex" }` (the project's files apply later, so they win); and the
+ * targets. Adds nothing while Codex is off.
+ */
 export function contributeTargets(config: ConfigBuilder): void {
-    if (!isCodexOn(config)) {
+    if (!isToolOn(config, HARNESS_ID)) {
         return;
     }
 
     const options = config.options<CodexPluginOptions>() ?? {};
 
     config.addEntity("harness", codexHarness);
+    config.atPath(["tools", HARNESS_ID, "command"]).set(DEFAULT_COMMAND);
+    config.atPath(["launch", HARNESS_ID, "tool"]).set(HARNESS_ID);
 
     const skills: SkillTargetEntity = {
         id: TARGET_ID,
@@ -151,7 +147,3 @@ export const targetsContributor: ContributorDefinition = {
     id: TARGETS_CONTRIBUTOR,
     contribute: contributeTargets,
 };
-
-function isObject(value: unknown): boolean {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
-}

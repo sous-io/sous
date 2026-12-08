@@ -159,7 +159,7 @@ export function plugin(name: string, register: PluginDefinition["register"]): Pl
     return definePlugin({ name, version: "1.0.0", register });
 }
 
-/** An engine serving a project in `root`, with the handlers plugin, its stand-ins and `extra`. */
+/** An engine serving a project in `root`, with the handlers plugin, its stand-ins and `extra`; `root` is also its `HOME`. */
 export function makeEngine(
     root: string,
     state: RecipesState,
@@ -169,7 +169,7 @@ export function makeEngine(
     const reporter = new BufferedReporter();
     const engine = createEngine({
         project: projectAt(root),
-        env: { PATH: process.env.PATH ?? "" },
+        env: { PATH: process.env.PATH ?? "", HOME: root },
         builtIns: [hostPlugin, recipesStandIn(state, next), doctorPlugin, handlersPlugin, ...extra],
         reporter,
     });

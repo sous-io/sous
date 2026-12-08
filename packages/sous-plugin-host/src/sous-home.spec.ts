@@ -59,4 +59,27 @@ describe("createSousHome()", () => {
         expect(home.resolve("cache", "x")).toBe(path.resolve("/second", "cache", "x"));
         expect(home.paths({ SOUS_HOME: "/given" }).root).toBe(path.resolve("/given"));
     });
+
+    /**
+     * home() and expandHome() read HOME from the engine's environment, or from the one given.
+     *
+     * createSousHome(() => ({ HOME: "/home/me" })).expandHome("~/notes"); // -> "/home/me/notes"
+     */
+    it("should expand a tilde against the environment's home directory", () => {
+        const home = createSousHome(() => ({ HOME: "/home/me" }));
+
+        expect(home.home()).toBe("/home/me");
+        expect(home.expandHome("~/notes")).toBe(path.join("/home/me", "notes"));
+        expect(home.expandHome("~/notes", { HOME: "/home/other" })).toBe(path.join("/home/other", "notes"));
+        expect(home.expandHome("notes")).toBe("notes");
+    });
+
+    /**
+     * With HOME set and no SOUS_HOME, the sous home sits under that HOME.
+     *
+     * resolveSousHomePaths({ HOME: "/home/me" }).root; // -> "/home/me/.sous"
+     */
+    it("should put the default sous home under the environment's HOME", () => {
+        expect(resolveSousHomePaths({ HOME: "/home/me" }).root).toBe(path.join("/home/me", ".sous"));
+    });
 });

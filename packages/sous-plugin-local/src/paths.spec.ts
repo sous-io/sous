@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { expandHomePath, identityOwnerPath, localRepoPath, looksLikeLocalPath, resolveRepoArgument } from "./paths.js";
+import { identityOwnerPath, localRepoPath, looksLikeLocalPath, resolveRepoArgument } from "./paths.js";
 
 let cwd: string;
 const home = "/home/me";
@@ -56,17 +56,6 @@ describe("identityOwnerPath()", () => {
     it("should leave a POSIX directory unchanged", () => {
         expect(identityOwnerPath("/home/me", path.posix)).toBe("/home/me");
         expect(identityOwnerPath("/", path.posix)).toBe("/");
-    });
-});
-
-describe("expandHomePath()", () => {
-    /**
-     * expandHomePath("~/recipes", "/home/me"); // -> "/home/me/recipes"
-     */
-    it("should expand ~ and ~/ only", () => {
-        expect(expandHomePath("~", home)).toBe(home);
-        expect(expandHomePath("~/recipes", home)).toBe("/home/me/recipes");
-        expect(expandHomePath("~other/x", home)).toBe("~other/x");
     });
 });
 

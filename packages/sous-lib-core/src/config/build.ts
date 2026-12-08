@@ -645,14 +645,26 @@ function lastIndexOfStage(ids: readonly string[], records: ReadonlyMap<string, C
     return last;
 }
 
-/** The plugin settings core reads from the config while it is built. */
+/** The keys under `plugins` that are settings, not plugin names. */
+const PLUGIN_SETTING_KEYS: ReadonlySet<string> = new Set(["discover", "load", "options"]);
+
+/**
+ * The plugin settings core reads from the config while it is built: the plugins to load, and those
+ * turned off with `plugins."<name>".enabled: false`. A built-in plugin may still be named as it was
+ * before 1.1.0 (`@sous-io/plugin-<name>`); `disabled` holds both spellings.
+ *
+ * ```ts
+ * readPluginSettings({ plugins: { load: ["sous-plugin-x"], "sous-plugin-y": { enabled: false } } });
+ * // -> { load: ["sous-plugin-x"], disabled: ["sous-plugin-y"] }
+ * ```
+ */
 export function readPluginSettings(config: JsonValue): { load: string[]; disabled: string[] } {
     const plugins = (config as JsonObject | null)?.plugins as JsonObject | undefined;
     const strings = (value: JsonValue | undefined): string[] =>
         Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-
-    // A built-in plugin may still be disabled by its name from before 1.1.0 (`@sous-io/plugin-<name>`).
-    const disabled = strings(plugins?.disabled);
+    const disabled = Object.entries(plugins ?? {})
+        .filter(([name, value]) => !PLUGIN_SETTING_KEYS.has(name) && (value as JsonObject | null)?.enabled === false)
+        .map(([name]) => name);
 
     return { load: strings(plugins?.load), disabled: [...new Set([...disabled, ...disabled.map(currentPluginName)])] };
 }

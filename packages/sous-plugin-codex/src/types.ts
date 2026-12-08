@@ -3,8 +3,10 @@
  * (`codex`), a `memory-target` (`AGENTS.override.md` at the project root) and a `skill-target`
  * (`.agents/skills`). It declares no services, intents or events.
  *
- * Every entity is added only while the project has turned Codex on (see `isCodexOn`): a project
- * that never uses Codex gets no `AGENTS.override.md` and no extra config build.
+ * Codex is a `tool` entity, off by default. Every other entity, and the config defaults
+ * `tools.codex.command` and `launch.codex`, is added only while `tools.codex.enabled` is true
+ * (`isToolOn` of sous-plugin-harnesses): a project that never uses Codex gets no
+ * `AGENTS.override.md` and no extra config build.
  */
 
 import type {} from "@sous-io/sous-plugin-host/types";
@@ -30,10 +32,7 @@ export type CodexMemoryTarget = MemoryTargetEntity & { id: CodexTargetId; harnes
 /** The user's settings for the harness, under `tools.codex` (read when `launch` runs). */
 export type CodexToolSettings = ToolSettings;
 
-/**
- * This plugin's options (`plugins.options."@sous-io/sous-plugin-codex"`). Writing this key, even as
- * `{}`, turns Codex on for the project; so does writing `tools.codex`.
- */
+/** This plugin's options (`plugins.options."@sous-io/sous-plugin-codex"`), read while Codex is on. */
 export interface CodexPluginOptions {
     /** Where the memories file is written. Default `${projectRoot}/AGENTS.override.md`. */
     memoriesOutputPath?: string;

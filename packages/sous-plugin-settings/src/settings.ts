@@ -5,6 +5,7 @@
  */
 
 import { IntentOutput, IntentOutputs, SousError, Table, VariableSet, type Context, type EntityReader, type TableColumn } from "@sous-io/sous-plugin-api";
+import { chosenOverrideScope, type OverrideScope } from "@sous-io/sous-lib-override-flags";
 import type { GetInput, GetResult, SetInput, SettingChange, SettingEntity, SettingShown, UnsetInput } from "./types.js";
 
 /** The words that clear a setting, whatever its type. */
@@ -82,7 +83,7 @@ export function changesFromWords(setting: SettingEntity, words: readonly string[
 /** `set`: changes a setting on the refs named, or on every target with `--all`. */
 export async function runSet(input: SetInput, ctx: Context): Promise<IntentOutputs<object>> {
     const setting = requireSetting(settingsOf(ctx.entities), input.setting);
-    const flags = flagsOf(input);
+    const flags = flagsOf(input, chosenOverrideScope(input, "everyone", "set"));
 
     if (input.all === true) {
         if (input.refs.length !== 1) {
@@ -99,7 +100,7 @@ export async function runSet(input: SetInput, ctx: Context): Promise<IntentOutpu
 export async function runUnset(input: UnsetInput, ctx: Context): Promise<IntentOutputs<object>> {
     const setting = requireSetting(settingsOf(ctx.entities), input.setting);
     const refs = input.refs ?? [];
-    const flags = flagsOf(input);
+    const flags = flagsOf(input, chosenOverrideScope(input, "everyone", "unset"));
 
     if (input.all === true) {
         if (refs.length > 0) {
@@ -116,9 +117,13 @@ export async function runUnset(input: UnsetInput, ctx: Context): Promise<IntentO
     return setting.change({ changes: refs.map((ref) => ({ ref, value: undefined })), ...flags }, ctx);
 }
 
-/** The flags a change passes on. */
-function flagsOf(input: Pick<SetInput, "dryRun" | "yes" | "noBuild" | "acceptFirst">): { dryRun?: boolean; yes?: boolean; noBuild?: boolean; acceptFirst?: boolean } {
+/** The flags a change passes on, with the scope the override flags chose. */
+function flagsOf(
+    input: Pick<SetInput, "dryRun" | "yes" | "noBuild" | "acceptFirst">,
+    scope: OverrideScope,
+): { scope: OverrideScope; dryRun?: boolean; yes?: boolean; noBuild?: boolean; acceptFirst?: boolean } {
     return {
+        scope,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
         ...(input.yes === undefined ? {} : { yes: input.yes }),
         ...(input.noBuild === undefined ? {} : { noBuild: input.noBuild }),

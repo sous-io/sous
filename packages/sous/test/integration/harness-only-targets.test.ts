@@ -73,7 +73,7 @@ beforeAll(async () => {
     },
   ]);
 
-  // Codex is turned on by writing its plugin's options, even as {}; Claude Code is on by default.
+  // Codex is turned on with tools.codex.enabled; Claude Code is on by default.
   // The target without an id is the project's own skills target that `sous init` writes; a merge
   // that matched it by place took one of skplug's files for it (#267).
   writeFixtureFile(
@@ -81,7 +81,7 @@ beforeAll(async () => {
     [
       "{",
       '  "name": "Harness Only Targets",',
-      '  "plugins": { "options": { "@sous-io/sous-plugin-codex": {} } },',
+      '  "tools": { "codex": { "enabled": true } },',
       '  "repos": { "the-pantry": { "enabled": false } }, "subscriptions": { "core": { "enabled": false } },',
       '  "compilation": { "targets": [{ "entryGlob": "${sousDir}/skills/**/*", "globBase": "${sousDir}/skills", "outputs": [{ "destinationDir": "${projectRoot}/.claude/skills" }] }] }',
       "}",

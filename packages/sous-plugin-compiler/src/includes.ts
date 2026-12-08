@@ -31,11 +31,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { expandHome } from "@sous-io/sous-plugin-host";
 import type { HashViewFile } from "@sous-io/sous-plugin-refs/types";
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";
 import type { AliasMap } from "./aliases.js";
 import { expandPattern, type Globs } from "./globs.js";
-import { expandHome, isIncludeLine, splitAliasKey, splitIncludeQuery, withTemplateTwins } from "./paths.js";
+import { isIncludeLine, splitAliasKey, splitIncludeQuery, withTemplateTwins } from "./paths.js";
 import type {
     CompilerIncludes,
     DroppedRecipe,
@@ -60,7 +61,7 @@ export interface IncludeEnvironment {
     substitute(text: string, scope: VarScope): string;
     /** Whether a file exists. Default: `fs.existsSync`. */
     exists?(file: string): boolean;
-    /** The home directory `~/` expands to. */
+    /** The home directory `~/` expands to. Default: `os.homedir()`. */
     home?: string;
 }
 

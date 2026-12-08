@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous-plugin-settings",
-  "version": "1.6.5",
+  "version": "1.7.0",
   "description": "Changing and showing the settings plugins register: sous set, sous get and sous unset, and the setting entity.",
   "type": "module",
   "license": "Apache-2.0",
@@ -22,7 +22,9 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@sous-io/sous-plugin-api": "workspace:*"
+    "@sous-io/sous-plugin-api": "workspace:*",
+    "@sous-io/sous-plugin-overrides": "workspace:*",
+    "@sous-io/sous-lib-override-flags": "workspace:*"
   },
   "devDependencies": {
     "@sous-io/sous-lib-core": "workspace:*"

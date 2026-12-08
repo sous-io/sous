@@ -308,6 +308,8 @@ export function standIns(world: World): PluginDefinition[] {
         }));
         sous.services.add("recipes.lock", () => ({
             path: () => "/lock",
+            overridePath: () => "/override-lock",
+            inPlace: () => true,
             read: () => world.lockfile,
             write: async (lockfile: Lockfile, options: { dryRun?: boolean } = {}) => {
                 const diff = diffLocks(world.lockfile, lockfile);

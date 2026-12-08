@@ -84,13 +84,13 @@ beforeAll(async () => {
     },
   ]);
 
-  // Codex is turned on by writing its plugin's options, even as {}.
+  // Codex is turned on with tools.codex.enabled.
   writeFixtureFile(
     path.join(projectRoot, ".sous", "sous.config.jsonc"),
     [
       "{",
       '  "name": "Codex Memories",',
-      '  "plugins": { "options": { "@sous-io/sous-plugin-codex": {} } },',
+      '  "tools": { "codex": { "enabled": true } },',
       '  "repos": { "the-pantry": { "enabled": false } }, "subscriptions": { "core": { "enabled": false } }',
       "}",
       "",

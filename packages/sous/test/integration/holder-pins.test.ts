@@ -49,6 +49,15 @@ function sousOk(cwd: string, ...args: string[]): RunResult {
   return result;
 }
 
+/** Every `.env` file under a directory, at any depth. */
+function envFilesUnder(dir: string): string[] {
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+
+  return (fs.readdirSync(dir, { recursive: true, encoding: "utf8" }) as string[]).filter((name) => path.basename(name) === ".env").map((name) => path.join(dir, name));
+}
+
 /** The project's lockfile. */
 function readLock(): { recipes: Record<string, { version: string; requestedBy: string[]; pins?: Record<string, { version: string }> }> } {
   return JSON.parse(fs.readFileSync(path.join(projectRoot, ".sous", "sous.lock.json"), "utf8"));
@@ -175,27 +184,30 @@ afterAll(() => {
 describe("a depends-only recipe pinned once per holder", () => {
   /**
    * The dry-run preview combines the two versions' definitions of `tone`
-   * (one of them stored in the gitignored env file) the way `vars ask` does, so it names the gitignored
-   * env file; the real run then stores the answer there.
+   * (one of them local, which `vars ask` stores in the project's `--for-me`
+   * override) the way `vars ask` does, so it names that override's env file;
+   * the real run then stores the answer there, and nothing in the project.
    *
    * sous subscription add lib/two --dry-run --non-interactive
-   * // -> the question is stored in .sous/.env.local
+   * // -> the question is stored in /overrides/.../.env
    * sous subscription add lib/two --yes --no-build --answer tone=warm
-   * // -> SOUS_VAR_TONE=warm in .sous/.env.local
+   * // -> SOUS_VAR_TONE=warm in that file
    */
   it(
     "should preview a combined question where vars ask stores it",
     () => {
       const preview = sousOk(projectRoot, "subscription", "add", "lib/two", "--dry-run", "--non-interactive");
-      const localFile = path.join(projectRoot, ".sous", ".env.local");
 
       expect(preview.stdout).toContain("SOUS_VAR_TONE");
-      expect(preview.stdout).toContain(localFile);
-      expect(preview.stdout).not.toContain(`${path.join(projectRoot, ".sous", ".env")}\n`);
+      expect(preview.stdout).not.toContain(path.join(projectRoot, ".sous", ".env"));
 
       sousOk(projectRoot, "subscription", "add", "lib/two", "--yes", "--no-build", "--answer", "tone=warm");
 
-      expect(fs.readFileSync(localFile, "utf8")).toContain("SOUS_VAR_TONE=warm");
+      const stored = envFilesUnder(path.join(sousHome, "overrides")).filter((file) => fs.readFileSync(file, "utf8").includes("SOUS_VAR_TONE=warm"));
+
+      expect(stored).toHaveLength(1);
+      expect(preview.stdout).toContain(stored[0]);
+      expect(fs.existsSync(path.join(projectRoot, ".sous", ".env.local"))).toBe(false);
     },
     CLI_TIMEOUT
   );

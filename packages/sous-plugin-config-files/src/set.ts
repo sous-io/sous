@@ -4,9 +4,13 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { parseDocument, parsePath, toPlainJson } from "@sous-io/sous-lib-documents";
 import { type Context, InputError, IntentOutputs, type JsonValue, type ProjectInfo, SousError } from "@sous-io/sous-plugin-api";
+import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
+import { chosenOverrideScope, writeTargetFor } from "@sous-io/sous-lib-override-flags";
+import type { OverrideWriteTarget } from "@sous-io/sous-plugin-overrides/types";
 import { writeFileAtomically } from "./env/env-file.js";
 import { mainCandidates } from "./loader.js";
 import { formatOf, MAIN_CONFIG_FILE_NAMES } from "./names.js";
@@ -17,6 +21,13 @@ export const CONFIG_SET = "config.set";
 
 /** The file a new main config is written as. */
 const NEW_MAIN_NAME = "sous.config.jsonc";
+
+/**
+ * The file `config.set` writes in an override folder's `conf.d` when `--file` does not name one. Its
+ * number puts it before the managed `5xx` files there, as the project's main config comes before
+ * its own `conf.d`.
+ */
+export const OVERRIDE_SET_FILE = "100-config.jsonc";
 
 /**
  * Parses a value from the command line: JSON when it is valid JSON, else the text itself.
@@ -37,12 +48,15 @@ export function parseCliValue(text: string): JsonValue {
 
 /**
  * The file `config.set` writes: `sous.config.*` by default; a bare file name is looked for in
- * `conf.d` (or names a main config file); anything else is a path from the project root.
+ * `conf.d` (or names a main config file); a leading `~` is the home directory; anything else is a
+ * path from the project root.
  */
-export function resolveSetTarget(project: ProjectInfo, file: string | undefined): string {
-    if (file === undefined || file === "") {
+export function resolveSetTarget(project: ProjectInfo, written: string | undefined, home: string = os.homedir()): string {
+    if (written === undefined || written === "") {
         return project.configPath ?? mainCandidates(project.sousDir)[0] ?? path.join(project.sousDir, NEW_MAIN_NAME);
     }
+
+    const file = expandHome(written, home);
 
     if (path.isAbsolute(file)) {
         return file;
@@ -61,6 +75,22 @@ export function resolveSetTarget(project: ProjectInfo, file: string | undefined)
     return path.resolve(project.root, file);
 }
 
+/**
+ * The file `config.set` writes in an override folder: `--file` as a file name in its `conf.d`, or
+ * {@link OVERRIDE_SET_FILE}. A path is refused, since the override folder is the place.
+ */
+export function resolveOverrideSetTarget(target: Pick<OverrideWriteTarget, "confDir">, written: string | undefined): string {
+    if (written === undefined || written === "") {
+        return path.join(target.confDir, OVERRIDE_SET_FILE);
+    }
+
+    if (written.includes("/") || written.includes(path.sep)) {
+        throw new InputError(CONFIG_SET, [{ path: "file", message: `With an override flag, --file names a file in the override's conf.d folder, such as --file 600-settings.jsonc, not a path.` }]);
+    }
+
+    return path.join(target.confDir, written);
+}
+
 /** One sentence saying what `config.set` did, or would do in a dry run. */
 function describeSet(result: ConfigSetResult): string {
     const removing = result.value === undefined;
@@ -75,7 +105,7 @@ function describeSet(result: ConfigSetResult): string {
 }
 
 /** Runs `config.set`. */
-export async function configSet(input: ConfigSetInput, ctx: Pick<Context, "project">): Promise<IntentOutputs<ConfigSetResult>> {
+export async function configSet(input: ConfigSetInput, ctx: Pick<Context, "project" | "env" | "services" | "reporter">): Promise<IntentOutputs<ConfigSetResult>> {
     const project = ctx.project;
 
     if (project === undefined) {
@@ -100,7 +130,9 @@ export async function configSet(input: ConfigSetInput, ctx: Pick<Context, "proje
         throw new InputError(CONFIG_SET, [{ path: "value", message: "Give a value, or --unset to remove the key." }]);
     }
 
-    const file = resolveSetTarget(project, input.file);
+    const scope = chosenOverrideScope(input, "everyone", CONFIG_SET);
+    const override = writeTargetFor(ctx, scope).target;
+    const file = override === undefined ? resolveSetTarget(project, input.file, homeDirectory(ctx.env)) : resolveOverrideSetTarget(override, input.file);
     const format = formatOf(path.basename(file));
 
     if (format !== "json" && format !== "jsonc" && format !== "yaml") {
@@ -145,7 +177,9 @@ export async function configSet(input: ConfigSetInput, ctx: Pick<Context, "proje
     const dryRun = input.dryRun === true;
 
     if (changed && !dryRun) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         writeFileAtomically(file, after, 0o644);
+        await override?.ensureEntry("config");
     }
 
     const result: ConfigSetResult = { file, path: input.path, previous, value, changed, dryRun };

@@ -6,8 +6,8 @@ detail.
 
 ## Arguments as Flags
 
-Every argument a command takes may also be given as a flag of the same name, so `sous launch claude`
-and `sous launch --tool claude` are the same, and so are `sous vars map TEAM_API_URL misc/stuff/apiUrl` and
+Every argument a command takes may also be given as a flag of the same name, so `sous tool enable codex`
+and `sous tool enable --tool codex` are the same, and so are `sous vars map TEAM_API_URL misc/stuff/apiUrl` and
 `sous vars map --env-name TEAM_API_URL --target misc/stuff/apiUrl`. `sous <command> --help` names each argument.
 
 ## Global Flags

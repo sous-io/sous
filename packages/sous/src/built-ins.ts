@@ -9,6 +9,7 @@ import { formatsPlugin } from "@sous-io/sous-plugin-formats";
 import { expressionsPlugin } from "@sous-io/sous-plugin-expressions";
 import { configFilesPlugin } from "@sous-io/sous-plugin-config-files";
 import { confdPlugin } from "@sous-io/sous-plugin-confd";
+import { overridesPlugin } from "@sous-io/sous-plugin-overrides";
 import { compilerPlugin } from "@sous-io/sous-plugin-compiler";
 import { recipesPlugin } from "@sous-io/sous-plugin-recipes";
 import { recipeAnswersPlugin } from "@sous-io/sous-plugin-recipe-answers";
@@ -34,6 +35,7 @@ import { gitlabPlugin } from "@sous-io/sous-plugin-gitlab";
 import { localPlugin } from "@sous-io/sous-plugin-local";
 import { claudeCodePlugin } from "@sous-io/sous-plugin-claude-code";
 import { codexPlugin } from "@sous-io/sous-plugin-codex";
+import { ohMyPiPlugin } from "@sous-io/sous-plugin-ohmypi";
 import { editorPlugin } from "@sous-io/sous-plugin-editor";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -79,6 +81,7 @@ export const BUILT_IN_PLUGINS: readonly PluginDefinition[] = [
     expressionsPlugin,
     configFilesPlugin,
     confdPlugin,
+    overridesPlugin,
     compilerPlugin,
     settingsPlugin,
     recipesPlugin,
@@ -104,5 +107,6 @@ export const BUILT_IN_PLUGINS: readonly PluginDefinition[] = [
     localPlugin,
     claudeCodePlugin,
     codexPlugin,
+    ohMyPiPlugin,
     envPluginsPlugin,
 ];
