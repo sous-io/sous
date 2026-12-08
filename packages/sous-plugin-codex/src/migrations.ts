@@ -44,7 +44,7 @@ export async function migrateCodexOn(ctx: Pick<Context, "config" | "services" | 
         return { summary: "Codex was not on in this project, so nothing changed." };
     }
 
-    const written = await writeToolSetting(ctx, "project", { path: ["tools", HARNESS_ID, "enabled"], apply: (node) => node.set(true) });
+    const written = await writeToolSetting(ctx, "everyone", { path: ["tools", HARNESS_ID, "enabled"], apply: (node) => node.set(true) });
     const file = ctx.project === undefined ? written.file : path.relative(ctx.project.root, written.file);
 
     return {

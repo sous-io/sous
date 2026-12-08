@@ -48,7 +48,7 @@ export interface SettingWrite {
  * ```
  */
 export async function writeToolSetting(
-    ctx: Pick<Context, "services" | "reporter">,
+    ctx: Pick<Context, "services"> & Partial<Pick<Context, "reporter">>,
     target: SettingTarget,
     edit: SettingEdit,
     options: { dryRun?: boolean } = {},

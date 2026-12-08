@@ -219,7 +219,7 @@ export interface OverrideWriteTarget {
  * ```
  */
 export function writeTargetFor(
-    ctx: Pick<Context, "services" | "reporter">,
+    ctx: Pick<Context, "services"> & Partial<Pick<Context, "reporter">>,
     scope: OverrideScope,
     options: { readonly quiet?: boolean } = {},
 ): { readonly managed: ConfdManaged; readonly target?: OverrideWriteTarget } {
@@ -241,7 +241,7 @@ export function writeTargetFor(
     const target = ctx.services.get("overrides").writeTarget(scope);
 
     if (target.notice !== undefined && options.quiet !== true) {
-        ctx.reporter.note(target.notice);
+        ctx.reporter?.note(target.notice);
     }
 
     return { managed: target.managed, target };
