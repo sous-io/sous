@@ -185,7 +185,7 @@ export function variableDetailOutputs(detail: VariableDetail, hidden: string, so
                     variable.recipe.version === WORKING_COPY_LABEL
                         ? `${key}, this project's own recipe (its working copy)`
                         : `${key} version ${variable.recipe.version} from ${variable.recipe.repo}`,
-                "Stored in": resolved === undefined ? "nowhere yet" : resolved.source.file === "shell" ? sourceLabel("shell") : envFileShown(resolved.source.file, sousDir),
+                "Stored in": resolved === undefined ? "nowhere yet" : resolved.source.file === "shell" || resolved.source.file === "override" ? sourceLabel(resolved.source.file) : envFileShown(resolved.source.file, sousDir),
                 "Saved to": `${envFileShown(detail.storeIn, sousDir)} (where new answers go)`,
                 Value:
                     detail.usesDefault === true

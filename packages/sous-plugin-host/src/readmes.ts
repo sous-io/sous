@@ -33,8 +33,9 @@ export const KNOWN_READMES: Readonly<Record<SousDirectoryKind, DirectoryReadme>>
     "sous-home": {
         title: "Your user-level sous directory",
         body: [
-            "This is `$SOUS_HOME` (`~/.sous` unless you set that variable). It holds the sous state that belongs to this machine rather than to any one project: the recipe cache in `cache/`, globally linked checkouts in `repos/`, and the machine-wide links map `sous.links.json`.",
-            "No project reads its configuration from here, and nothing in here is committed anywhere. Sous recreates whatever it needs, so you can delete any of it; you will lose only cached downloads and the record of which repositories you linked globally.",
+            "This is `$SOUS_HOME` (`~/.sous` unless you set that variable). It holds the sous state that belongs to this machine rather than to any one project: the recipe cache in `cache/`, globally linked checkouts in `repos/`, the machine-wide links map `sous.links.json`, and `global.config.jsonc`, this machine's sous settings.",
+            "`global.config.jsonc` lists the overrides: config and env files outside a project (the ones sous writes for you live in `overrides/`) that sous applies on top of a project's committed config when the project matches, by its folder or its name. `sous override list` shows which apply to a project, and why. Sous edits `global.config.jsonc` key by key, so your comments and your own entries survive.",
+            "Nothing in here is committed anywhere. Deleting `global.config.jsonc` or `overrides/` removes your overrides; everything else sous recreates when it needs it, so deleting it loses only cached downloads and the record of which repositories you linked globally.",
         ],
     },
 

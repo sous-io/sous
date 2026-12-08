@@ -17,5 +17,6 @@ export const BUILT_IN_GROUPS: readonly CliGroupEntity[] = [
     { id: "plugin", command: ["plugin"], summary: "Show, install, enable and disable the plugins sous loads", aliases: [["plugins"]] },
     { id: "tool", command: ["tool"], summary: "Turn coding agents on or off and change how sous launches them", aliases: [["tools"]] },
     { id: "launch-config", command: ["launch-config"], summary: "Manage the named launch configs sous launch starts", aliases: [["launch-configs"]] },
+    { id: "override", command: ["override"], summary: "Inspect the config and env files outside this project that change its config", aliases: [["overrides"]] },
     { id: "timings", command: ["timings"], summary: "Show how long each step of this run took" },
 ];

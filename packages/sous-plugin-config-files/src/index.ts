@@ -31,6 +31,21 @@ export const PATCH_CONTRIBUTOR_PREFIX = "config-files/";
  */
 export const MAIN_APPLY_ORDER = 89900;
 
+/** Why the variables that locate the project are reserved. */
+const LOCATES_PROJECT = "it decides which project sous runs in, which is settled before any override is read";
+
+/**
+ * The keys this plugin owns that an override file cannot set, added as `override-reserved-key`
+ * entities (sous-plugin-overrides). The bin also hands the env ones to the env override loader,
+ * which runs before any plugin is loaded.
+ */
+export const CONFIG_FILES_RESERVED_OVERRIDE_KEYS = [
+    { id: "env:SOUS_CONFIG", kind: "env", key: "SOUS_CONFIG", reason: LOCATES_PROJECT },
+    { id: "env:SOUS_DIR", kind: "env", key: "SOUS_DIR", reason: LOCATES_PROJECT },
+    { id: "env:SOUS_CONFD", kind: "env", key: "SOUS_CONFD", reason: LOCATES_PROJECT },
+    { id: "config:name", kind: "config", key: ["name"], reason: "overrides are matched against the name the project's own files give it" },
+] as const;
+
 /** The plugin. */
 export const configFilesPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
@@ -49,6 +64,10 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
         sous.services.add("config-files.env", (_config, ctx) => new EnvFilesService(ctx.project, ctx.env), { lifetime: "singleton" });
 
         sous.config.contribute(mainContributor(loader, sous.project));
+
+        for (const key of CONFIG_FILES_RESERVED_OVERRIDE_KEYS) {
+            sous.entities.add("override-reserved-key", key);
+        }
 
         // The patch files beside sous.config.*, in name order. They share its apply order, and their
         // ids (`config-files/…`) sort after `config-files.main` and in file-name order.

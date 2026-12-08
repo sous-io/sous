@@ -117,8 +117,8 @@ export interface RecipeAnswersDefinitions {
 /** A rung of the answer ladder, tried in this order. */
 export type LadderRung = "mapping" | "recipe" | "namespace" | "shared" | "bare";
 
-/** Where an answer was read: the shell, or one of the env files. */
-export type AnswerSourceFile = "shell" | EnvFileKind;
+/** Where an answer was read: the shell, an env override file (outside the project), or one of the env files. */
+export type AnswerSourceFile = "shell" | "override" | EnvFileKind;
 
 /** One environment name the ladder tries. */
 export interface LadderCandidate {

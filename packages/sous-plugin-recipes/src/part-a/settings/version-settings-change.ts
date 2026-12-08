@@ -16,6 +16,7 @@
 import semver from "semver";
 import { SousError, type Context, type IntentOutput } from "@sous-io/sous-plugin-api";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
+import { OVERRIDE_CONTRIBUTORS } from "@sous-io/sous-plugin-overrides/types";
 import type { IntentFollowUp, LockDiff, VersionSettingField } from "../../types.js";
 import type { SettingChangeRequest } from "@sous-io/sous-plugin-settings/types";
 import { loadCatalog, readingsOf } from "../catalog-context.js";
@@ -315,6 +316,8 @@ async function whatIf(ctx: Context, planned: readonly PlannedSettingChange[]): P
             {
                 id: "recipes/settings-what-if",
                 applyOrder: 99999,
+                // The planned change is shown as it would land: after every layer, override files included.
+                after: ["*", OVERRIDE_CONTRIBUTORS],
                 contribute: (config) => {
                     for (const change of planned) {
                         if (change.after !== undefined) {

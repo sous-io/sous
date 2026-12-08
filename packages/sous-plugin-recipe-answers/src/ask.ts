@@ -298,7 +298,9 @@ export async function storeGivenAnswers(applicable: readonly ApplicableAnswer[],
         const existing = ladder.resolve(entry.target);
         const fallback: StoragePlan = { file: run.envFile ?? answerFileFor(entry.target.definition), envName: ladder.bareName(entry.target) };
         const plan: StoragePlan =
-            run.envFile === undefined && existing !== undefined && existing.source.file !== "shell" ? { file: existing.source.file, envName: existing.source.envName } : fallback;
+            run.envFile === undefined && existing !== undefined && (existing.source.file === "local" || existing.source.file === "shared")
+                ? { file: existing.source.file, envName: existing.source.envName }
+                : fallback;
         const slot = `${plan.file}:${plan.envName}`;
 
         if (written.has(slot)) {

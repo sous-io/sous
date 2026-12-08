@@ -37,7 +37,8 @@
     "subscription",
     "launch-config",
     "plugin",
-    "tool"
+    "tool",
+    "override"
   ],
   "topicAliases": [
     "configs",
@@ -49,7 +50,8 @@
     "var",
     "launch-configs",
     "plugins",
-    "tools"
+    "tools",
+    "overrides"
   ],
   "commands": [
     {
@@ -526,6 +528,27 @@
         },
         {
           "name": "installed",
+          "type": "boolean"
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "command": [
+        "override",
+        "list"
+      ],
+      "aliases": [
+        [
+          "overrides",
+          "list"
+        ]
+      ],
+      "hiddenAliases": [],
+      "args": [],
+      "flags": [
+        {
+          "name": "all",
           "type": "boolean"
         }
       ],

@@ -31,6 +31,15 @@ const pointerFileSchema = jsonSchema({
     required: ["id", "fileName"],
 });
 
+/**
+ * The keys this plugin owns that an override file cannot set, added as `override-reserved-key`
+ * entities (sous-plugin-overrides). The bin also hands them to the env override loader, which runs
+ * before any plugin is loaded.
+ */
+export const HOST_RESERVED_OVERRIDE_KEYS = [
+    { id: "env:SOUS_HOME", kind: "env", key: "SOUS_HOME", reason: "SOUS_HOME decides where the overrides are listed" },
+] as const;
+
 /** The plugin. */
 export const hostPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
@@ -42,6 +51,10 @@ export const hostPlugin: PluginDefinition = definePlugin({
         sous.entities.define("pointer-file", pointerFileSchema, {
             description: "A one-line file written once into every self-describing directory, telling an agent to read its README.",
         });
+
+        for (const key of HOST_RESERVED_OVERRIDE_KEYS) {
+            sous.entities.add("override-reserved-key", key);
+        }
 
         sous.services.add("host.processes", (_config, ctx) => createProcesses({ env: ctx.env }), { lifetime: "singleton" });
         sous.services.add("host.http", (_config, ctx) => createHttp({ env: () => ctx.env }), { lifetime: "singleton" });

@@ -28,6 +28,9 @@ export const OVERRIDES_DIR_NAME = "overrides";
 /** The prefix of every contributor that applies a config override file. */
 export const OVERRIDE_CONTRIBUTOR_PREFIX = "overrides/";
 
+/** A wildcard naming every contributor that applies a config override file, for `before` and `after`. */
+export const OVERRIDE_CONTRIBUTORS = `${OVERRIDE_CONTRIBUTOR_PREFIX}*`;
+
 /** The value of `managedBy` on an entry sous wrote into `global.config.jsonc`; sous edits only those. */
 export const MANAGED_BY_SOUS = "sous";
 
@@ -53,6 +56,18 @@ export function isOverrideContributor(id: string): boolean {
  */
 export function overrideContributorId(file: string): string {
     return `${OVERRIDE_CONTRIBUTOR_PREFIX}${file}`;
+}
+
+/**
+ * The file a config override contributor applies, or `undefined` for any other contributor.
+ *
+ * ```ts
+ * overrideFileOf("overrides//home/ada/work/sous-extra.config.jsonc"); // "/home/ada/work/sous-extra.config.jsonc"
+ * overrideFileOf("config-files.main");                                // undefined
+ * ```
+ */
+export function overrideFileOf(contributorId: string): string | undefined {
+    return isOverrideContributor(contributorId) ? contributorId.slice(OVERRIDE_CONTRIBUTOR_PREFIX.length) : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -206,6 +221,37 @@ export interface OverridesConfig {
     readonly env?: readonly ListedOverride[];
 }
 
+// ---------------------------------------------------------------------------------------------
+// sous override list
+// ---------------------------------------------------------------------------------------------
+
+/** The input of `override.list`. */
+export interface OverrideListInput {
+    /** Every entry, including those that do not apply here. */
+    all?: boolean;
+}
+
+/** One entry as `override.list` returns it. */
+export interface OverrideListEntry {
+    readonly kind: OverrideKind;
+    /** Its place in its list in `global.config.jsonc`, from 0. */
+    readonly index: number;
+    readonly load: string;
+    readonly applies: boolean;
+    /** Why it applies (the targets that matched), or why each target did not match. */
+    readonly reasons: readonly string[];
+    /** The files it loads, in order; empty for an entry that does not apply. */
+    readonly files: readonly string[];
+    readonly managedBy?: string;
+}
+
+/** The result of `override.list`. */
+export interface OverrideListResult {
+    /** The file the entries are listed in. */
+    readonly source: string;
+    readonly overrides: OverrideListEntry[];
+}
+
 declare module "@sous-io/sous-plugin-api" {
     interface SousServices {
         /** Where the overrides live, and which apply to this project. */
@@ -223,6 +269,6 @@ declare module "@sous-io/sous-plugin-api" {
     }
 
     interface SousIntents {
-        "overrides.list": { input: { all?: boolean }; result: { overrides: unknown[] } };
+        "override.list": { input: OverrideListInput; result: OverrideListResult };
     }
 }

@@ -111,7 +111,36 @@ describe("layersFrom()", () => {
     it("should keep the shell apart from the files", () => {
         const layers = layersFrom({ shared: { A: "1" }, local: { B: "2" } }, { A: "1", B: "changed", C: "3", D: undefined });
 
-        expect(layers).toEqual({ shell: { B: "changed", C: "3" }, local: { B: "2" }, shared: { A: "1" } });
+        expect(layers).toEqual({ shell: { B: "changed", C: "3" }, local: { B: "2" }, override: {}, shared: { A: "1" } });
+    });
+
+    /**
+     * layersFrom should take a value equal to an env override's to come from the override, not
+     * the shell, so a report says "an env override file".
+     *
+     * layersFrom({ shared: {}, local: {} }, { TOKEN: "o" }, { TOKEN: "o" });
+     * // -> { shell: {}, local: {}, override: { TOKEN: "o" }, shared: {} }
+     */
+    it("should keep the env overrides apart from the shell", () => {
+        const layers = layersFrom({ shared: {}, local: {} }, { TOKEN: "o", OTHER: "shell" }, { TOKEN: "o" });
+
+        expect(layers).toEqual({ shell: { OTHER: "shell" }, local: {}, override: { TOKEN: "o" }, shared: {} });
+    });
+});
+
+describe("Ladder.lookup()", () => {
+    /**
+     * An env override should lose to `.sous/.env.local` and win over `.sous/.env`, the order the
+     * files are loaded in.
+     *
+     * ladder({ local: { A: "l" }, override: { A: "o", B: "o" }, shared: { B: "s" } }).lookup("B");
+     * // -> { value: "o", file: "override" }
+     */
+    it("should place the env overrides between .env.local and .env", () => {
+        const layered = ladder({ local: { A: "l" }, override: { A: "o", B: "o" }, shared: { B: "s" } });
+
+        expect(layered.lookup("A")).toEqual({ value: "l", file: "local" });
+        expect(layered.lookup("B")).toEqual({ value: "o", file: "override" });
     });
 });
 

@@ -7,6 +7,7 @@
 import type { Environment, ServiceReader } from "@sous-io/sous-plugin-api";
 import type { VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import type { EnvFileKind } from "@sous-io/sous-plugin-config-files/types";
+import type {} from "@sous-io/sous-plugin-overrides/types";
 import type { ConfigLookup } from "@sous-io/sous-plugin-variables/types";
 import { Ladder, layersFrom } from "./ladder.js";
 
@@ -17,11 +18,12 @@ export interface LadderInputs {
     readonly config: ConfigLookup;
 }
 
-/** A new ladder over the env files as they are now and the mapping records in the config. */
+/** A new ladder over the env files as they are now, the env overrides and the mapping records in the config. */
 export function buildLadder(inputs: LadderInputs): Ladder {
     const files = inputs.services.has("config-files.env") ? inputs.services.get("config-files.env").readSync() : undefined;
+    const overrides = inputs.services.has("overrides") ? inputs.services.get("overrides").envValues().values : {};
 
-    return new Ladder(inputs.services.get("variables.names"), layersFrom(files, inputs.env), inputs.config.get<Record<string, string>>("varMappings") ?? {});
+    return new Ladder(inputs.services.get("variables.names"), layersFrom(files, inputs.env, overrides), inputs.config.get<Record<string, string>>("varMappings") ?? {});
 }
 
 /** The env file a definition's answer belongs in: secrets and local values go in the gitignored one. */

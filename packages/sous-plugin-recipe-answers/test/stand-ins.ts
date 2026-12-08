@@ -307,7 +307,7 @@ export function variable(overrides: Partial<VariableDefinition> = {}, recipeOver
 
 /** A ladder over the given layers and mappings. */
 export function ladder(layers: Partial<LadderLayers> = {}, mappings: Record<string, string> = {}): Ladder {
-    return new Ladder(names, { shell: {}, local: {}, shared: {}, ...layers }, mappings);
+    return new Ladder(names, { shell: {}, local: {}, override: {}, shared: {}, ...layers }, mappings);
 }
 
 /** An active recipe entity. */

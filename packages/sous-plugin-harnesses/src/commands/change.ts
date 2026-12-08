@@ -7,6 +7,7 @@ import path from "node:path";
 import { IntentOutputs, type Context, type PathInput } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-build/types";
 import type {} from "@sous-io/sous-plugin-confd/types";
+import { overrideFileOf } from "@sous-io/sous-plugin-overrides/types";
 import type { SettingChangeResult } from "../types.js";
 import { writeToolSetting, type SettingEdit, type SettingTarget } from "../write.js";
 
@@ -55,6 +56,12 @@ export function setterOf(ctx: Pick<Context, "config" | "services" | "project">, 
 
     if (layer === undefined) {
         return undefined;
+    }
+
+    const override = overrideFileOf(layer.contributor);
+
+    if (override !== undefined) {
+        return override;
     }
 
     const confd = ctx.services.has("confd.files") ? ctx.services.get("confd.files").list().find((file) => file.contributor === layer.contributor) : undefined;

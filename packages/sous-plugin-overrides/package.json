@@ -30,7 +30,10 @@
     "@sous-io/sous-plugin-host": "workspace:*"
   },
   "devDependencies": {
-    "@sous-io/sous-lib-core": "workspace:*"
+    "@sous-io/sous-lib-core": "workspace:*",
+    "@sous-io/sous-plugin-expressions": "workspace:*",
+    "@sous-io/sous-plugin-liquid": "workspace:*",
+    "@sous-io/sous-plugin-variables": "workspace:*"
   },
   "engines": {
     "node": ">=22"

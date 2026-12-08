@@ -9,6 +9,7 @@ import { formatsPlugin } from "@sous-io/sous-plugin-formats";
 import { expressionsPlugin } from "@sous-io/sous-plugin-expressions";
 import { configFilesPlugin } from "@sous-io/sous-plugin-config-files";
 import { confdPlugin } from "@sous-io/sous-plugin-confd";
+import { overridesPlugin } from "@sous-io/sous-plugin-overrides";
 import { compilerPlugin } from "@sous-io/sous-plugin-compiler";
 import { recipesPlugin } from "@sous-io/sous-plugin-recipes";
 import { recipeAnswersPlugin } from "@sous-io/sous-plugin-recipe-answers";
@@ -80,6 +81,7 @@ export const BUILT_IN_PLUGINS: readonly PluginDefinition[] = [
     expressionsPlugin,
     configFilesPlugin,
     confdPlugin,
+    overridesPlugin,
     compilerPlugin,
     settingsPlugin,
     recipesPlugin,

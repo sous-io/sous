@@ -123,6 +123,9 @@ importers:
       '@sous-io/sous-plugin-ohmypi':
         specifier: workspace:*
         version: link:../sous-plugin-ohmypi
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-pnpm':
         specifier: workspace:*
         version: link:../sous-plugin-pnpm
@@ -710,6 +713,9 @@ importers:
       '@sous-io/sous-plugin-migrations':
         specifier: workspace:*
         version: link:../sous-plugin-migrations
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-variables':
         specifier: workspace:*
         version: link:../sous-plugin-variables
@@ -782,6 +788,9 @@ importers:
       '@sous-io/sous-plugin-config-files':
         specifier: workspace:*
         version: link:../sous-plugin-config-files
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-variables':
         specifier: workspace:*
         version: link:../sous-plugin-variables
@@ -974,6 +983,15 @@ importers:
       '@sous-io/sous-lib-core':
         specifier: workspace:*
         version: link:../sous-lib-core
+      '@sous-io/sous-plugin-expressions':
+        specifier: workspace:*
+        version: link:../sous-plugin-expressions
+      '@sous-io/sous-plugin-liquid':
+        specifier: workspace:*
+        version: link:../sous-plugin-liquid
+      '@sous-io/sous-plugin-variables':
+        specifier: workspace:*
+        version: link:../sous-plugin-variables
 
   packages/sous-plugin-pnpm:
     dependencies:
@@ -1008,6 +1026,9 @@ importers:
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
+      '@sous-io/sous-plugin-overrides':
+        specifier: workspace:*
+        version: link:../sous-plugin-overrides
       '@sous-io/sous-plugin-recipes':
         specifier: workspace:*
         version: link:../sous-plugin-recipes

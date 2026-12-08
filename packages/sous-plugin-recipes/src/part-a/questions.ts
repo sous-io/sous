@@ -46,7 +46,7 @@ function envFileOf(definition: VariableDefinition): string {
 
 /** Where an answer was found, in words: `the shared scope name SOUS_VAR_X, from the .env file`; a bare name reads `the declared name X, from the .env file`. */
 export function describeSource(source: { readonly rung: string; readonly envName: string; readonly file: string }): string {
-    const where = source.file === "shell" ? "the shell environment" : source.file === "local" ? "the .env.local file" : "the .env file";
+    const where = source.file === "shell" ? "the shell environment" : source.file === "local" ? "the .env.local file" : source.file === "override" ? "an env override file" : "the .env file";
 
     const name = source.rung === "bare" ? `the ${RUNG_LABELS.bare}` : `the ${RUNG_LABELS[source.rung] ?? source.rung} name`;
 
