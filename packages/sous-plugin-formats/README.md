@@ -30,7 +30,6 @@ const { manifest } = await manifests.requireRecipe("./my-recipe");
 
 `test/support/forward-compat.ts` holds the checks a schema change uses: `expectOlderOutcome` (the file without the new content gives the older behavior) and `expectIgnoredSurviveRewrite`.
 
-
 ```bash
 pnpm --filter @sous-io/sous-plugin-formats test
 ```

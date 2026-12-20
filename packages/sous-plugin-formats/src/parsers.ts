@@ -110,22 +110,24 @@ export const storeEntryFormat = writable<StoreEntry>(
 
 /**
  * `formats.repo-manifest`: read as any parser is, written whole as YAML. A previous text is read by
- * the extension of `sourceLabel`, as YAML when it has none.
+ * the extension of `sourceLabel`, as YAML when it has none; text that does not parse gives nothing
+ * back.
  */
 export const repoManifestFormat: RepoManifestFormat = {
   ...readOnly<RepoManifest>(REPO_MANIFEST_FORMAT, repoManifestSchema),
-  stringify: (manifest, previous, sourceLabel) =>
-    stringifyRepoManifest(
-      manifest as never,
-      previous === undefined ? undefined : parseManifestText(previous, manifestNameOf(sourceLabel)),
-      sourceLabel
-    ),
+  stringify: (manifest, previous, sourceLabel) => stringifyRepoManifest(manifest as never, previousManifest(previous, sourceLabel), sourceLabel),
   embeddedIndex: (manifest, fallbackName) => embeddedIndexOf(manifest as never, fallbackName) as IndexFile | undefined,
 };
 
-/** The file name a previous manifest's text is parsed by: its own, or a YAML one. */
-function manifestNameOf(sourceLabel: string | undefined): string {
-  return sourceLabel !== undefined && /\.(?:ya?ml|jsonc?)$/i.test(sourceLabel) ? sourceLabel : "sous.repo.yaml";
+/** A previous manifest's text, parsed by its file's extension (YAML when it has none), or `undefined`. */
+function previousManifest(previous: string | undefined, sourceLabel: string | undefined): unknown {
+  if (previous === undefined) return undefined;
+  const fileName = sourceLabel !== undefined && /\.(?:ya?ml|jsonc?)$/i.test(sourceLabel) ? sourceLabel : "sous.repo.yaml";
+  try {
+    return parseManifestText(previous, fileName);
+  } catch {
+    return undefined;
+  }
 }
 
 /** `formats.namespace-manifest`. */
