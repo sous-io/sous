@@ -22,6 +22,7 @@ import {
     type IntentDefinition,
     type IntentInfo,
     type IntentRequest,
+    type IgnoredConfigKey,
     type IntentWrapper,
     type JsonObject,
     type JsonValue,
@@ -58,7 +59,7 @@ import { ContributorRegistry } from "./config/contributor-registry.js";
 import { CORE_CONFIG_KEYS } from "./config/core-keys.js";
 import { CORE_HARNESS_LISTS, HARNESS_LIST_KIND, type HarnessListEntity, mergeHarnessBuilds, parseListPath } from "./config/harness-merge.js";
 import { entitySignature, type View } from "./config/reads.js";
-import { type IgnoredConfigKey, ignoredKeyWarning, validateConfig } from "./config/validate.js";
+import { ignoredKeyWarning, validateConfig } from "./config/validate.js";
 import { type CallHost, type CallState, ChainState, configOf, createContext } from "./context.js";
 import { EntityRegistry, EntitySnapshot, type StoredEntity } from "./entities/entity-registry.js";
 import { EventBus, type StoredListenerFn } from "./events/event-bus.js";

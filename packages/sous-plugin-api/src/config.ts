@@ -94,6 +94,20 @@ export interface BuiltConfig extends ConfigReader {
      * ```
      */
     forHarness(id: string): BuiltConfig | undefined;
+    /**
+     * The top-level keys this build left out of the config because no `config-key` entity names
+     * them, each with who set it. The config every intent reads lists those of every build of the
+     * run, once. Empty when the config held no unknown top-level key.
+     */
+    readonly ignoredKeys: readonly IgnoredConfigKey[];
+}
+
+/** A top-level config key no `config-key` entity names; the build left it out of the config. */
+export interface IgnoredConfigKey {
+    /** The key as the config held it: `"mystery"`. */
+    readonly key: string;
+    /** The file or contributor that set it (`.sous/conf.d/610-mac.jsonc`), when that is known. */
+    readonly setBy: string | undefined;
 }
 
 /** The harness a config build is for, as contributors and config expressions read it (`harness.id`). */

@@ -3,6 +3,7 @@ import type {
     BuiltConfig,
     ConfigLayer,
     Contribution,
+    IgnoredConfigKey,
     JsonObject,
     JsonValue,
     Patch,
@@ -17,7 +18,6 @@ import { CORE_PLUGIN, currentPluginName } from "../util/names.js";
 import type { ActivePlugin, ContributorRecord } from "./build.js";
 import { primitiveTarget, WHAT_IF_PLUGIN } from "./build.js";
 import { type ListSegment, overlapsList } from "./harness-merge.js";
-import type { IgnoredConfigKey } from "./validate.js";
 
 /** What a built config is made of. */
 export interface BuiltConfigData {

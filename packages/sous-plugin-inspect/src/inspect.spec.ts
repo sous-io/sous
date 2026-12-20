@@ -295,6 +295,29 @@ describe("config.validate", () => {
         expect(result.ok).toBe(false);
         expect(result.issues[0]).toContain("bad/main");
     });
+    /**
+     * A top-level key no plugin defines is only warned about by the build, but config validate
+     * lists it as a problem, naming who set it, and fails.
+     *
+     * { mystery: true } set by typo/main
+     * // -> ok: false, issues: ["mystery: Not a known config key; ... (set by typo/main)"]
+     */
+    it("should report an unknown top-level key the build ignored, and fail", async () => {
+        const typo = definePlugin({
+            name: "typo",
+            version: "1.0.0",
+            register(sous) {
+                sous.config.contribute({ id: "typo/main", contribute: (config) => void config.root().merge({ mystery: true }) });
+            },
+        });
+        const outputs = await outputsOf("config.validate", {}, undefined, [typo]);
+
+        expect(outputs.exitCode).toBe(1);
+        expect(outputs.toPlain()).toMatchObject({
+            ok: false,
+            issues: ["mystery: Not a known config key; likely a typo, or a key for a plugin that is not loaded or for a newer Sous. (set by typo/main)"],
+        });
+    });
 });
 
 describe("plugins.show", () => {

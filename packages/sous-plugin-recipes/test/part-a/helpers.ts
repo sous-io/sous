@@ -92,6 +92,7 @@ export function builtConfig(
             );
         },
         contributions: () => [],
+        ignoredKeys: [],
         harness: "",
         harnesses: [],
         forHarness: (id) => (id === "" ? config : undefined),
