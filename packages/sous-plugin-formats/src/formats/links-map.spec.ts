@@ -6,7 +6,7 @@ import {
   parseLinksMap,
   stringifyLinksMap,
 } from "./links-map.js";
-import { isConfigError } from "../../test/errors.js";
+import type { IgnoredItem } from "./common.js";
 
 /**
  * Unit tests for the links map (`sous.links.json`), which redirects a repo's
@@ -29,15 +29,19 @@ function validMap() {
   };
 }
 
-/** Runs parseLinksMap and returns the ConfigError message, or fails. */
-function expectRejectMessage(value: unknown): string {
-  try {
-    parseLinksMap(value, SOURCE);
-  } catch (error) {
-    expect(isConfigError(error)).toBe(true);
-    return (error as Error).message;
-  }
-  throw new Error("expected parseLinksMap to throw, but it returned");
+/** Runs parseLinksMap and returns what it left out. */
+function ignoredBy(value: unknown): IgnoredItem[] {
+  const ignored: IgnoredItem[] = [];
+  parseLinksMap(value, SOURCE, (item) => ignored.push(item));
+  return ignored;
+}
+
+/** Asserts that reading left out exactly the link `name`, and returns why. */
+function expectDroppedLink(value: unknown, name: string): string {
+  const ignored = ignoredBy(value);
+  expect(ignored.map((item) => ({ path: item.path, kind: item.kind }))).toEqual([{ path: `links.${name}`, kind: "entry" }]);
+  expect(parseLinksMap(value, SOURCE).links).toEqual({});
+  return ignored[0]!.reason;
 }
 
 describe("parseLinksMap()", () => {
@@ -60,20 +64,19 @@ describe("parseLinksMap()", () => {
   });
 
   /**
-   * The map is machine-written, so an unknown key is a bug.
+   * A key a newer Sous wrote is left out and reported, never refused.
    */
-  it("should reject an unknown key", () => {
-    expect(expectRejectMessage({ ...validMap(), linked: {} })).toContain(
-      "unknown key 'linked'"
-    );
+  it("should drop an unknown key and report it", () => {
+    expect(parseLinksMap({ ...validMap(), linked: {} }, SOURCE)).toEqual(validMap());
+    expect(ignoredBy({ ...validMap(), linked: {} })).toEqual([{ path: "linked", kind: "key", reason: "this version of Sous does not know the key 'linked'" }]);
   });
 
   /**
    * A link points at a working copy on this machine, so the path is absolute; a
    * relative path would mean different things from different directories.
    */
-  it("should reject a relative link path", () => {
-    const message = expectRejectMessage({
+  it("should leave out a link with a relative path", () => {
+    const message = expectDroppedLink({
       formatVersion: 1,
       links: {
         "sous-recipes": {
@@ -82,33 +85,33 @@ describe("parseLinksMap()", () => {
           origin: "path",
         },
       },
-    });
-    expect(message).toContain("links.sous-recipes.path: must be an absolute path");
+    }, "sous-recipes");
+    expect(message).toContain("path: must be an absolute path");
   });
 
   /**
    * Only the two documented origins are accepted.
    */
-  it("should reject an unknown origin", () => {
+  it("should leave out a link with an unknown origin", () => {
     const map = validMap();
-    const message = expectRejectMessage({
+    const message = expectDroppedLink({
       formatVersion: 1,
       links: { "sous-recipes": { ...map.links["sous-recipes"], origin: "symlink" } },
-    });
-    expect(message).toContain("links.sous-recipes.origin:");
+    }, "sous-recipes");
+    expect(message).toContain("origin:");
   });
 
   /**
    * Link keys are repo short names, so they follow the same kebab-case rule as
    * the `repo:` ref qualifier.
    */
-  it("should reject a link key that is not kebab-case", () => {
+  it("should leave out a link whose key is not kebab-case", () => {
     const map = validMap();
-    const message = expectRejectMessage({
+    const message = expectDroppedLink({
       formatVersion: 1,
       links: { "Sous Recipes": map.links["sous-recipes"] },
-    });
-    expect(message).toContain("invalid key; a repo name must be lowercase kebab-case");
+    }, "Sous Recipes");
+    expect(message).toContain("a repo name must be lowercase kebab-case");
   });
 });
 

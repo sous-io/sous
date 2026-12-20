@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { indexFileSchema, parseIndexFile, stringifyIndexFile } from "./index-file.js";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
+import type { IgnoredItem } from "./common.js";
 import { isConfigError } from "../../test/errors.js";
+import { expectIgnoredSurviveRewrite } from "../../test/support/forward-compat.js";
 import { VariablePriority } from "../types.js";
 
 /**
@@ -55,6 +58,21 @@ function expectRejectMessage(value: unknown): string {
   throw new Error("expected parseIndexFile to throw, but it returned");
 }
 
+/** Runs parseIndexFile, returning the value and what it left out. */
+function readIndex(value: unknown) {
+  const ignored: IgnoredItem[] = [];
+  const index = parseIndexFile(value, SOURCE, (item) => ignored.push(item));
+  return { value: index, ignored };
+}
+
+/** What reading left out, as `kind path` lines, and the reason of each. */
+function ignoredBy(value: unknown): { items: string[]; reasons: string } {
+  const { ignored } = readIndex(value);
+  return { items: ignored.map((item) => `${item.kind} ${item.path}`), reasons: ignored.map((item) => item.reason).join("\n") };
+}
+
+const VERSION_PATH = "recipes.workflow/task-files.versions.1.0.0";
+
 describe("parseIndexFile()", () => {
   /**
    * A complete index parses and is returned intact.
@@ -65,15 +83,15 @@ describe("parseIndexFile()", () => {
   });
 
   /**
-   * A later sous may publish an index carrying fields this one does not
-   * define. They are accepted at every level and kept as they are, so an older
-   * sous still reads the index, and a release it runs writes a published
-   * version back unchanged.
+   * A later Sous may publish an index carrying fields this one does not
+   * define. They are left out at every level and reported, so an older Sous
+   * still reads the index, and a release it runs, given the index's text as it
+   * was read, writes them back unchanged.
    *
-   * parseIndexFile({ ...index, futureField: 1, recipes: { ...: { versions: { ...: { futureDependencyField: "x" } } } } });
-   * // -> the same object, every unknown field still in place
+   * parseIndexFile({ ...index, futureTopLevel: 1, ... });  // -> the index without them, each reported
+   * stringifyIndexFile(parsed, text);                      // -> every unknown field back in place
    */
-  it("should accept and keep a field it does not define, at every level", () => {
+  it("should drop a field it does not define at every level, and keep it on a rewrite", () => {
     const index = validIndex() as Record<string, any>;
     index.futureTopLevel = { anything: true };
     index.namespaces.workflow.futureNamespaceField = "kept";
@@ -99,12 +117,35 @@ describe("parseIndexFile()", () => {
       },
     ];
 
-    const parsed = parseIndexFile(index, SOURCE);
+    expect(ignoredBy(index).items).toEqual(
+      expect.arrayContaining([
+        "key futureTopLevel",
+        "key namespaces.workflow.futureNamespaceField",
+        "key recipes.workflow/task-files.futureRecipeField",
+        `key ${VERSION_PATH}.futureVersionField`,
+        `key ${VERSION_PATH}.dependencies.workflow/partials.futureDependencyField`,
+        `key ${VERSION_PATH}.variables[0].futureVariableField`,
+        `key ${VERSION_PATH}.variables[0].validate.futureRuleField`,
+      ])
+    );
+    expect(parseIndexFile(index, SOURCE)).not.toHaveProperty("futureTopLevel");
 
-    expect(parsed).toEqual(index);
-    expect(stringifyIndexFile(parsed)).toContain('"futureDependencyField": "workflow"');
-    expect(stringifyIndexFile(parsed)).toContain('"futureVariableField": "kept"');
-    expect(stringifyIndexFile(parsed)).toContain('"futureTopLevel"');
+    expectIgnoredSurviveRewrite({
+      text: JSON.stringify(index),
+      read: (text) => readIndex(JSON.parse(text)),
+      write: (value, previous) => stringifyIndexFile(value, previous, SOURCE),
+    });
+  });
+
+  /**
+   * An index in a newer format version is refused before anything else, and a
+   * rewrite never replaces one.
+   */
+  it("should refuse a newer format version, and never replace one", () => {
+    expect(() => parseIndexFile({ ...validIndex(), formatVersion: 2 }, SOURCE)).toThrow(NeedsNewerSousError);
+    expect(() => stringifyIndexFile(parseIndexFile(validIndex(), SOURCE), JSON.stringify({ formatVersion: 2 }), SOURCE)).toThrow(
+      "Repo Index Format Version 2"
+    );
   });
 
   /**
@@ -162,14 +203,15 @@ describe("parseIndexFile()", () => {
   });
 
   /**
-   * The recorded fields are checked as strictly as their manifest was: a kind
-   * other than the two dependency kinds, and a definition breaking a rule the
-   * manifest enforces, are both refused.
+   * The recorded fields are checked as strictly as their manifest was: a
+   * version recording a kind other than the two dependency kinds, or a
+   * definition breaking a rule the manifest enforces, is left out alone, and
+   * the recipe's other versions still read.
    *
-   * parseIndexFile(indexWith({ kind: "requires" }));   // -> throws, naming 'kind'
-   * parseIndexFile(indexWith({ type: "enum" }));       // -> throws, naming 'validate.enum'
+   * parseIndexFile(indexWith({ kind: "requires", type: "enum" }));
+   * // -> version 1.0.0 left out, naming 'kind' and 'validate.enum'
    */
-  it("should reject a recorded kind or definition its manifest could not have had", () => {
+  it("should leave out a version recording a kind or definition its manifest could not have had", () => {
     const index = validIndex() as Record<string, any>;
     const version = index.recipes["workflow/task-files"].versions["1.0.0"];
     version.dependencies = {
@@ -185,10 +227,12 @@ describe("parseIndexFile()", () => {
       },
     ];
 
-    const message = expectRejectMessage(index);
+    const { items, reasons } = ignoredBy(index);
 
-    expect(message).toContain("dependencies.workflow/partials.kind");
-    expect(message).toContain("must list its options under 'validate.enum'");
+    expect(items).toEqual([`entry ${VERSION_PATH}`]);
+    expect(reasons).toContain("dependencies.workflow/partials.kind");
+    expect(reasons).toContain("must list its options under 'validate.enum'");
+    expect(Object.keys(parseIndexFile(index, SOURCE).recipes["workflow/task-files"]!.versions)).toEqual(["1.1.0-beta.1"]);
   });
 
   /**
@@ -196,7 +240,7 @@ describe("parseIndexFile()", () => {
    * index refuses any value but 'standard' or 'high', as the manifest does.
    *
    * parseIndexFile(indexWith({ priority: "high" }));    // -> variables[0].priority === "high"
-   * parseIndexFile(indexWith({ priority: "urgent" }));  // -> throws, naming 'priority'
+   * parseIndexFile(indexWith({ priority: "urgent" }));  // -> the version left out, naming 'priority'
    */
   it("should read a recorded priority and refuse one that is not 'standard' or 'high'", () => {
     const withPriority = (priority: unknown) => {
@@ -212,18 +256,19 @@ describe("parseIndexFile()", () => {
       expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.variables![0]!.priority).toBe(value);
     }
 
-    expect(expectRejectMessage(withPriority("urgent"))).toContain("priority");
+    expect(ignoredBy(withPriority("urgent"))).toEqual({ items: [`entry ${VERSION_PATH}`], reasons: expect.stringContaining("priority") });
   });
 
   /**
    * A version's `contents` (ADR 0052) lists each item it installs with a content
-   * hash; a kind sous does not know and a field a later sous adds are kept, and
-   * an index without the field still reads.
+   * hash; a kind sous does not know is kept, a field a later sous adds is left
+   * out and reported, an item without a content hash is left out alone, and an
+   * index without the field still reads.
    *
    * parseIndexFile(indexWith({ contents: [{ kind: "skills", name: "resume-task", hash }] }));  // -> contents kept
-   * parseIndexFile(indexWith({ contents: [{ kind: "skills", name: "x", hash: "abc" }] }));   // -> throws, naming 'contents'
+   * parseIndexFile(indexWith({ contents: [{ kind: "skills", name: "x", hash: "abc" }] }));   // -> that item left out
    */
-  it("should read a version's contents, keep an unknown kind, and refuse an item without a content hash", () => {
+  it("should read a version's contents, keep an unknown kind, and leave out an item without a content hash", () => {
     const withContents = (contents: unknown) => {
       const index = validIndex() as Record<string, any>;
       index.recipes["workflow/task-files"].versions["1.0.0"].contents = contents;
@@ -234,9 +279,15 @@ describe("parseIndexFile()", () => {
       { kind: "notebooks", name: "intro", hash: HASH, later: "kept" },
     ];
 
-    expect(parseIndexFile(withContents(items), SOURCE).recipes["workflow/task-files"]!.versions["1.0.0"]!.contents).toEqual(items);
+    expect(parseIndexFile(withContents(items), SOURCE).recipes["workflow/task-files"]!.versions["1.0.0"]!.contents).toEqual([
+      items[0],
+      { kind: "notebooks", name: "intro", hash: HASH },
+    ]);
+    expect(ignoredBy(withContents(items)).items).toEqual([`key ${VERSION_PATH}.contents[1].later`]);
     expect(parseIndexFile(validIndex(), SOURCE).recipes["workflow/task-files"]!.versions["1.0.0"]!.contents).toBeUndefined();
-    expect(expectRejectMessage(withContents([{ kind: "skills", name: "resume-task", hash: "abc" }]))).toContain("contents");
+    const badHash = withContents([{ kind: "skills", name: "resume-task", hash: "abc" }, items[0]]);
+    expect(ignoredBy(badHash).items).toEqual([`entry ${VERSION_PATH}.contents[0]`]);
+    expect(parseIndexFile(badHash, SOURCE).recipes["workflow/task-files"]!.versions["1.0.0"]!.contents).toEqual([items[0]]);
   });
 
   /**
@@ -244,7 +295,7 @@ describe("parseIndexFile()", () => {
    * index refuses a value that is not a boolean, as the manifest does.
    *
    * parseIndexFile(indexWith({ allowEmpty: true }));   // -> variables[0].allowEmpty === true
-   * parseIndexFile(indexWith({ allowEmpty: "yes" }));  // -> throws, naming 'allowEmpty'
+   * parseIndexFile(indexWith({ allowEmpty: "yes" }));  // -> the version left out, naming 'allowEmpty'
    */
   it("should read a recorded allowEmpty and refuse one that is not a boolean", () => {
     const withAllowEmpty = (allowEmpty: unknown) => {
@@ -258,35 +309,34 @@ describe("parseIndexFile()", () => {
     const parsed = parseIndexFile(withAllowEmpty(true), SOURCE);
     expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.variables![0]!.allowEmpty).toBe(true);
 
-    expect(expectRejectMessage(withAllowEmpty("yes"))).toContain("allowEmpty");
+    expect(ignoredBy(withAllowEmpty("yes"))).toEqual({ items: [`entry ${VERSION_PATH}`], reasons: expect.stringContaining("allowEmpty") });
   });
 
   /**
-   * Keeping unknown fields does not loosen the known ones: a field this sous
-   * defines is still checked in full, next to a field it does not.
+   * Dropping unknown fields does not loosen the known ones: a field this sous
+   * defines is still checked in full, next to a field it does not, and the
+   * version holding it is left out.
    */
-  it("should still reject a known field with a bad value beside an unknown one", () => {
+  it("should still check a known field with a bad value beside an unknown one", () => {
     const index = validIndex() as Record<string, any>;
     const version = index.recipes["workflow/task-files"].versions["1.0.0"];
     version.futureField = true;
     version.prerelease = "no";
 
-    const message = expectRejectMessage(index);
-
-    expect(message).toContain(`Invalid repo index at ${SOURCE}:`);
-    expect(message).toContain("prerelease");
+    expect(ignoredBy(index)).toEqual({ items: [`entry ${VERSION_PATH}`], reasons: expect.stringContaining("prerelease") });
   });
 
   /**
    * A recipe key is always two segments; a bare namespace is not a recipe.
    */
-  it("should reject a recipe key that is not namespace and recipe", () => {
+  it("should leave out a recipe whose key is not namespace and recipe", () => {
     const index = validIndex();
-    const message = expectRejectMessage({
+    const { items, reasons } = ignoredBy({
       ...index,
       recipes: { workflow: index.recipes["workflow/task-files"] },
     });
-    expect(message).toContain("invalid key; a recipe key must be a namespace and recipe");
+    expect(items).toEqual(["entry recipes.workflow"]);
+    expect(reasons).toContain("the key 'workflow': a recipe key must be a namespace and recipe");
   });
 
   /**
@@ -307,9 +357,9 @@ describe("parseIndexFile()", () => {
    * Version keys are exact semantic versions; a range key would make lookups
    * ambiguous.
    */
-  it("should reject a version key that is not an exact version", () => {
+  it("should leave out a version whose key is not an exact version", () => {
     const index = validIndex();
-    const message = expectRejectMessage({
+    const { items, reasons } = ignoredBy({
       ...index,
       recipes: {
         "workflow/task-files": {
@@ -318,7 +368,9 @@ describe("parseIndexFile()", () => {
         },
       },
     });
-    expect(message).toContain("invalid key; must be an exact semantic version");
+    // With no version left, the recipe goes too.
+    expect(items).toEqual(["entry recipes.workflow/task-files.versions.^1.0.0", "entry recipes.workflow/task-files"]);
+    expect(reasons).toContain("the key '^1.0.0': must be an exact semantic version");
   });
 
   /**
@@ -371,9 +423,9 @@ describe("parseIndexFile()", () => {
    * A recipe with no published versions is not usable and signals a broken
    * release.
    */
-  it("should reject a recipe with no versions", () => {
+  it("should leave out a recipe with no versions", () => {
     const index = validIndex();
-    const message = expectRejectMessage({
+    const { items, reasons } = ignoredBy({
       ...index,
       recipes: {
         "workflow/task-files": {
@@ -382,16 +434,17 @@ describe("parseIndexFile()", () => {
         },
       },
     });
-    expect(message).toContain("must list at least one published version");
+    expect(items).toEqual(["entry recipes.workflow/task-files"]);
+    expect(reasons).toContain("must list at least one published version");
   });
 
   /**
    * Hashes are always the prefixed lowercase form, so a bare digest is caught
    * at read time rather than at verification time.
    */
-  it("should reject a hash that is not the prefixed lowercase form", () => {
+  it("should leave out a version whose hash is not the prefixed lowercase form", () => {
     const index = validIndex();
-    const message = expectRejectMessage({
+    const { items, reasons } = ignoredBy({
       ...index,
       recipes: {
         "workflow/task-files": {
@@ -402,16 +455,17 @@ describe("parseIndexFile()", () => {
         },
       },
     });
-    expect(message).toContain("a content hash must be written as 'sha256-'");
+    expect(items[0]).toBe(`entry ${VERSION_PATH}`);
+    expect(reasons).toContain("a content hash must be written as 'sha256-'");
   });
 
   /**
    * `prerelease` is not optional; ranges must be able to decide whether to skip
    * a version without re-deriving it.
    */
-  it("should reject a version entry with no prerelease flag", () => {
+  it("should leave out a version entry with no prerelease flag", () => {
     const index = validIndex();
-    const message = expectRejectMessage({
+    const { items, reasons } = ignoredBy({
       ...index,
       recipes: {
         "workflow/task-files": {
@@ -420,15 +474,16 @@ describe("parseIndexFile()", () => {
         },
       },
     });
-    expect(message).toContain("prerelease");
+    expect(items[0]).toBe(`entry ${VERSION_PATH}`);
+    expect(reasons).toContain("prerelease");
   });
 
   /**
    * A recipe path must stay inside the repo.
    */
-  it("should reject a recipe path that escapes the repo root", () => {
+  it("should leave out a recipe whose path escapes the repo root", () => {
     const index = validIndex();
-    const message = expectRejectMessage({
+    const { items, reasons } = ignoredBy({
       ...index,
       recipes: {
         "workflow/task-files": {
@@ -437,7 +492,8 @@ describe("parseIndexFile()", () => {
         },
       },
     });
-    expect(message).toContain("a recipe path must not contain a '.' or '..' segment");
+    expect(items).toEqual(["entry recipes.workflow/task-files"]);
+    expect(reasons).toContain("a recipe path must not contain a '.' or '..' segment");
   });
 });
 
@@ -533,26 +589,29 @@ describe("a version's recommendations", () => {
   });
 
   /**
-   * A key that is not a namespace or `namespace/recipe`, a missing `declared`
-   * and a range that is not a range are refused, naming the field.
+   * A recommendation whose key is not a namespace or `namespace/recipe`, which
+   * has no `declared`, or whose range is not a range, is left out alone,
+   * naming the field.
    */
-  it("should reject a bad key, a missing declared and a bad range", () => {
-    const path = "recipes.workflow/task-files.versions.1.0.0.recommends[0]";
-    expect(expectRejectMessage(indexRecommending([{ key: "a/b/c", declared: "a/b/c" }]))).toContain(`${path}.key`);
-    expect(expectRejectMessage(indexRecommending([{ key: "workflow/sat" }]))).toContain(`${path}.declared`);
-    expect(
-      expectRejectMessage(indexRecommending([{ key: "workflow/sat", declared: "workflow/sat", range: "soon" }]))
-    ).toContain(`${path}.range`);
+  it("should leave out a recommendation with a bad key, a missing declared or a bad range", () => {
+    const path = `entry ${VERSION_PATH}.recommends[0]`;
+    expect(ignoredBy(indexRecommending([{ key: "a/b/c", declared: "a/b/c" }]))).toEqual({ items: [path], reasons: expect.stringContaining("key:") });
+    expect(ignoredBy(indexRecommending([{ key: "workflow/sat" }]))).toEqual({ items: [path], reasons: expect.stringContaining("declared:") });
+    expect(ignoredBy(indexRecommending([{ key: "workflow/sat", declared: "workflow/sat", range: "soon" }]))).toEqual({
+      items: [path],
+      reasons: expect.stringContaining("range:"),
+    });
   });
 
   /**
-   * A field a later sous adds to a recommendation is kept, as everywhere in
-   * the index.
+   * A field a later sous adds to a recommendation is left out and reported, as
+   * everywhere in the index.
    */
-  it("should keep a field it does not define", () => {
+  it("should drop a field it does not define and report it", () => {
     const recommends = [{ key: "workflow/sat", declared: "workflow/sat", priority: 1 }];
     const parsed = parseIndexFile(indexRecommending(recommends), SOURCE);
-    expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.recommends).toEqual(recommends);
+    expect(parsed.recipes["workflow/task-files"]!.versions["1.0.0"]!.recommends).toEqual([{ key: "workflow/sat", declared: "workflow/sat" }]);
+    expect(ignoredBy(indexRecommending(recommends)).items).toEqual([`key ${VERSION_PATH}.recommends[0].priority`]);
   });
 
   /**

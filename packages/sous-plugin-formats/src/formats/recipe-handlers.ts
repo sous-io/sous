@@ -14,13 +14,13 @@
  */
 
 import { z } from "zod";
-import { extensibleObject, relativePathSchema } from "./common.js";
+import { formatObject, relativePathSchema } from "./common.js";
 
 /** The purposes a manifest may list handlers for. The set is fixed for now. */
 export const RECIPE_HANDLER_PURPOSES = ["check", "configure", "beforeBuild", "afterBuild", "uninstall", "migrate"] as const;
 
 /** One handler: a file in the recipe and the name of the function it exports. */
-export const recipeHandlerSchema = extensibleObject({
+export const recipeHandlerSchema = formatObject({
   /** The file, relative to the recipe folder: `handlers/prerequisites.js`. */
   file: relativePathSchema("a handler file"),
   /** The name of the exported function: `checkCommands`. */
@@ -30,7 +30,7 @@ export const recipeHandlerSchema = extensibleObject({
 });
 
 /** Each purpose's handlers, in run order. */
-export const recipeHandlersSchema = extensibleObject(
+export const recipeHandlersSchema = formatObject(
   Object.fromEntries(RECIPE_HANDLER_PURPOSES.map((purpose) => [purpose, z.array(recipeHandlerSchema).optional()])) as Record<
     (typeof RECIPE_HANDLER_PURPOSES)[number],
     z.ZodOptional<z.ZodArray<typeof recipeHandlerSchema>>

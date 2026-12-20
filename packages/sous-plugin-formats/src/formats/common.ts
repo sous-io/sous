@@ -10,7 +10,8 @@
 
 import { z } from "zod";
 import semver from "semver";
-import { ConfigError } from "@sous-io/sous-plugin-api";
+import { ConfigError, NeedsNewerSousError } from "@sous-io/sous-plugin-api";
+import packageJson from "../../package.json" with { type: "json" };
 import {
   CONTENT_HASH_PATTERN,
   ENV_VAR_NAME_PATTERN,
@@ -39,21 +40,67 @@ export {
   VARIABLE_NAME_PATTERN,
 };
 
-// --- Format version -----------------------------------------------------------------------------
+// --- Format versions --------------------------------------------------------------------------
 
 /**
- * The only on-disk format version this sous understands. Every manifest, index,
- * lockfile, store entry marker and links map carries it as `formatVersion`, so
- * a future incompatible change can be detected instead of misread.
+ * What a schema-checked format is called and which versions of it this Sous reads.
+ *
+ * `version` is the newest version of the format this Sous reads; it reads every version from 1 up
+ * to it. A format without a version of its own (a part read inside another format, such as a
+ * variable definition) leaves it out.
+ *
+ * Raise a format's version only when an older Sous must refuse a file instead of reading it: when
+ * dropping what it does not know (see `formatObject`) would leave it doing something wrong. An
+ * older Sous then stops with `NeedsNewerSousError` instead of misreading the file.
  */
-export const SUPPORTED_FORMAT_VERSION = 1;
+export interface FormatInfo {
+  /** The format's name in messages, lowercase: `recipe manifest`, `lockfile`. */
+  readonly label: string;
+  /** The newest version of the format this Sous reads; absent for a format with no version. */
+  readonly version?: number;
+}
 
-/** The `formatVersion` field, present in every Repositories format. */
-export const formatVersionSchema = z.literal(SUPPORTED_FORMAT_VERSION, {
-  message:
-    `must be ${SUPPORTED_FORMAT_VERSION}; this version of sous understands no other ` +
-    `on-disk format version`,
-});
+/** The running Sous's version, which every package of Sous shares. */
+export const RUNNING_SOUS_VERSION: string = packageJson.version;
+
+/**
+ * The `formatVersion` field of a format whose newest version is `newest`: a whole number from 1.
+ * A number above `newest` never reaches it: `checkFormatVersion` refuses the file first.
+ */
+export function formatVersionField(newest: number) {
+  return z
+    .number({ error: "must be a format version: a whole number, 1 or more" })
+    .int("must be a format version: a whole number, 1 or more")
+    .min(1, "must be a format version: a whole number, 1 or more")
+    .max(newest, `must be at most ${newest}`);
+}
+
+/** A format's label as the proper noun messages name it by: `recipe manifest` gives `Recipe Manifest`. */
+export function formatTitle(format: FormatInfo): string {
+  return format.label.replace(/(^|\s)([a-z])/g, (_match, space: string, letter: string) => space + letter.toUpperCase());
+}
+
+/**
+ * Throws `NeedsNewerSousError` when a file's numeric `formatVersion` is newer than this Sous reads.
+ * Runs before anything else in the schema, so the newer version is the only problem reported.
+ *
+ * @param value - The file's parsed contents.
+ * @param sourceLabel - The file path (or other label) the error names.
+ * @param format - The format, with its newest version.
+ */
+export function checkFormatVersion(value: unknown, sourceLabel: string, format: FormatInfo): void {
+  if (format.version === undefined || !isPlainObject(value)) return;
+  const found = value.formatVersion;
+  if (typeof found !== "number" || !Number.isFinite(found) || found <= format.version) return;
+
+  throw new NeedsNewerSousError({
+    file: sourceLabel,
+    format: formatTitle(format),
+    found,
+    newest: format.version,
+    running: RUNNING_SOUS_VERSION,
+  });
+}
 
 // --- Canonical file names -----------------------------------------------------------------------
 
@@ -321,54 +368,104 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Drops keys in the reserved `x-` extension namespace from a plain object.
- * Anything that is not a plain object passes through untouched, so the wrapped
- * object schema still reports "expected object" for a string or an array.
- */
-function stripExtensionKeys(value: unknown): unknown {
-  if (!isPlainObject(value)) return value;
-  let found = false;
-  for (const key of Object.keys(value)) {
-    if (key.startsWith("x-")) {
-      found = true;
-      break;
-    }
-  }
-  if (!found) return value;
-
-  const copy: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (!key.startsWith("x-")) copy[key] = entry;
-  }
-  return copy;
-}
-
-/**
- * Builds a strict object schema for a HAND-WRITTEN format: unknown keys are
- * rejected so typos surface immediately, except keys in the reserved `x-`
- * extension namespace, which are accepted and ignored. A format read with
- * `parseFormat`'s `unknownKeys: "warn"` (the recipe manifest) drops an unknown
- * key with a warning instead. Machine-written formats use `z.strictObject` or
- * `forwardCompatibleObject` instead; nothing writes extension keys into them.
- */
-export function extensibleObject<Shape extends z.ZodRawShape>(shape: Shape) {
-  return z.preprocess(stripExtensionKeys, z.strictObject(shape));
-}
-
-/**
- * Builds an object schema for a machine-written format that other versions of
- * sous publish and this one reads: the repo index. Every known key is validated
- * exactly as strictly as `z.strictObject` would, and a key this version does not
- * define is kept, unread, rather than refused.
+ * Builds the object schema every format uses. Each key in `shape` is checked in full. A key the
+ * shape does not name is not an error: reading drops it, at any depth, and lists it among what was
+ * ignored (`IgnoredItem`, kind `key`), so a file written for a newer Sous still reads here. A key
+ * starting `x-` is a reserved extension key: it is dropped the same way but never listed. A writer
+ * that passes the file it read to `stringify` puts both kinds back (`restoreIgnored`).
  *
- * A later sous adds fields to the index, and a repository published by it is
- * read by every older sous a project happens to pin; refusing the whole index
- * over a field it cannot use would break those projects for nothing. The key is
- * kept rather than dropped, so a release carrying a published version forward
- * writes it back byte for byte, whichever sous runs the release.
+ * The rule for whoever adds a key to a format:
+ *
+ * - In a file a person writes (a manifest), an older Sous drops the new key. Add it only when the
+ *   file still does the right thing without it: dropping it must remove the whole new feature and
+ *   nothing else. If it would change what the keys beside it mean, or remove a restriction (an
+ *   exclusion, a refusal), raise the format's version (`FormatInfo.version`) instead.
+ * - In a file Sous writes back (the lockfile, the index, a store entry marker, the links map), an
+ *   older Sous keeps the new key unchanged while it changes the keys beside it. Add it only when it
+ *   is still correct after such a rewrite; otherwise raise the format's version.
+ *
+ * A test of a new key shows both: `expectOlderOutcome` in `test/support/forward-compat.ts` removes
+ * the new content and checks that the file reads with nothing ignored and gives the older result.
+ *
+ * ```ts
+ * formatObject({ name: z.string() });
+ * // reads { name: "a", later: 1, "x-note": "n" } as { name: "a" }, ignoring the key 'later'
+ * ```
  */
-export function forwardCompatibleObject<Shape extends z.ZodRawShape>(shape: Shape) {
-  return z.looseObject(shape);
+export function formatObject<Shape extends z.ZodRawShape>(shape: Shape) {
+  return z.strictObject(shape);
+}
+
+/** Marks an entry of a droppable collection that reading left out, so its neighbours keep their places. */
+const DROPPED_ENTRY: object = Object.freeze({});
+
+/** The `params` marker of the issue a droppable collection adds for an entry it cannot read. */
+const DROPPABLE_ENTRY_PARAM = "sousDroppableEntry";
+
+/** The issue a droppable collection adds for one entry that failed its schema. */
+function addDroppableIssue(ctx: z.RefinementCtx, path: PropertyKey[], issues: readonly z.core.$ZodIssue[]): void {
+  ctx.addIssue({
+    code: "custom",
+    path,
+    message: "is an entry this version of Sous cannot read",
+    params: { [DROPPABLE_ENTRY_PARAM]: true, issues },
+  });
+}
+
+/**
+ * Marks a list whose entries may be left out one at a time. An entry that fails `entry` for any
+ * reason (an unknown value, a missing field, a key the entry's schema refuses) is left out whole
+ * and listed among what was ignored (`IgnoredItem`, kind `entry`); an unknown key inside an entry
+ * is only dropped, as anywhere else. Outside a collection marked this way, a value this Sous does
+ * not recognize makes the whole file unreadable.
+ *
+ * Mark a collection droppable only when leaving one entry out removes exactly that entry's effect
+ * and never widens what the rest allows. A list of things to install may be droppable; a list of
+ * exclusions or refusals never is, because dropping one would let through what it stopped.
+ *
+ * ```ts
+ * droppableList(z.strictObject({ kind: z.enum(["a", "b"]) }));
+ * // reads [{ kind: "a" }, { kind: "later" }] as [{ kind: "a" }], ignoring the entry [1]
+ * ```
+ */
+export function droppableList<Entry extends z.ZodType>(entry: Entry) {
+  return z.array(z.unknown()).transform((items, ctx) => {
+    const kept: z.output<Entry>[] = [];
+    items.forEach((item, index) => {
+      if (item === DROPPED_ENTRY) return;
+      const result = entry.safeParse(item);
+      if (result.success) kept.push(result.data);
+      else addDroppableIssue(ctx, [index], result.error.issues);
+    });
+    return kept;
+  });
+}
+
+/**
+ * Marks a map whose entries may be left out one at a time: an entry whose key fails `key`, or whose
+ * value fails `entry`, is left out whole and listed among what was ignored. The rule for marking
+ * one is `droppableList`'s.
+ *
+ * ```ts
+ * droppableMap(z.string(), z.strictObject({ size: z.number() }));
+ * // reads { a: { size: 1 }, b: { size: "big" } } as { a: { size: 1 } }, ignoring the entry 'b'
+ * ```
+ */
+export function droppableMap<Key extends z.ZodType<string>, Entry extends z.ZodType>(key: Key, entry: Entry) {
+  return z.record(z.string(), z.unknown()).transform((entries, ctx) => {
+    const kept: Record<z.output<Key> & string, z.output<Entry>> = {} as Record<z.output<Key> & string, z.output<Entry>>;
+    for (const [name, value] of Object.entries(entries)) {
+      const keyResult = key.safeParse(name);
+      const valueResult = entry.safeParse(value);
+      if (keyResult.success && valueResult.success) {
+        kept[name as z.output<Key> & string] = valueResult.data;
+        continue;
+      }
+      const keyIssues = keyResult.success ? [] : keyResult.error.issues.map((issue) => ({ ...issue, message: `the key '${name}': ${issue.message}` }));
+      addDroppableIssue(ctx, [name], [...keyIssues, ...(valueResult.success ? [] : valueResult.error.issues)]);
+    }
+    return kept;
+  });
 }
 
 /**
@@ -381,7 +478,7 @@ export function forwardCompatibleObject<Shape extends z.ZodRawShape>(shape: Shap
  *       allowed: false
  *       instead: Propose changes in the team repository, under recipes/tools/review/.
  */
-export const submissionsSchema = extensibleObject({
+export const submissionsSchema = formatObject({
   /** Whether a proposed change to the covered recipes is accepted. Defaults to true. */
   allowed: z.boolean().default(true),
   /** Where a change should go instead, printed when one is proposed anyway. */
@@ -403,125 +500,238 @@ export function formatIssuePath(parts: ReadonlyArray<PropertyKey>): string {
   return out;
 }
 
+// --- Reading ------------------------------------------------------------------------------------
+
 /**
- * How a format treats a key it does not know (one outside its schema and outside the `x-`
- * extension namespace).
- *
- * - `refuse` (the default): the key is an error, reported as a likely typo.
- * - `warn`: the key is dropped from the result and each one is reported through `onWarning`,
- *   so a manifest written for a newer sous still reads here. Every other problem is still an
- *   error.
+ * One thing reading a file left out because this Sous does not know it: a key (`formatObject`),
+ * or a whole entry of a collection marked droppable (`droppableList`, `droppableMap`).
  */
-export interface ParseFormatOptions {
-  unknownKeys?: "refuse" | "warn";
-  /** Receives one plain-language warning per unknown key dropped in `warn` mode. */
-  onWarning?: (message: string) => void;
+export interface IgnoredItem {
+  /** Where it was, as a path into the file: `contents[0].later`, `recipes.acme/widget`. */
+  readonly path: string;
+  /** `key` for a key the schema does not name, `entry` for an entry left out whole. */
+  readonly kind: "key" | "entry";
+  /** Why, in plain words: `this version of Sous does not know the key 'later'`. */
+  readonly reason: string;
+}
+
+/** What reading found to leave out, with the path as segments, so a writer can put it back. */
+interface FoundItem extends IgnoredItem {
+  readonly segments: readonly PropertyKey[];
+  /** A reserved `x-` key: dropped and put back, never listed. */
+  readonly extension: boolean;
+}
+
+/** A file read: its value with what it held that this Sous does not know left out, and what that was. */
+export interface FormatRead<T> {
+  readonly value: T;
+  /** Every key and entry left out, in the order found; `[]` when there was none. */
+  readonly ignored: IgnoredItem[];
 }
 
 /**
- * Validates a value against a format schema, returning it typed. Throws a
- * ConfigError (never a raw ZodError) naming the format, the file it came from
- * and the path of every bad field.
+ * Reads a value as a format: checks its format version first (`checkFormatVersion`), then the
+ * schema, leaving out every unknown key and every droppable entry that fails, and listing them.
+ * Throws a ConfigError (never a raw ZodError) naming the format, the file and the path of every
+ * remaining problem, or `NeedsNewerSousError` for a newer format version.
  *
  * @param schema - The zod schema for the format.
  * @param value - The already-parsed file contents.
  * @param sourceLabel - The file path (or other label) named in error messages.
- * @param formatLabel - Plain-language name of the format, such as "recipe manifest".
- * @param options - How unknown keys are treated; see `ParseFormatOptions`.
+ * @param format - The format's label and version.
+ */
+export function readFormat<Schema extends z.ZodType>(
+  schema: Schema,
+  value: unknown,
+  sourceLabel: string,
+  format: FormatInfo
+): FormatRead<z.output<Schema>> {
+  checkFormatVersion(value, sourceLabel, format);
+  const read = readLeniently(schema, value);
+  if (!read.success) {
+    throw new ConfigError([`Invalid ${format.label} at ${sourceLabel}:`, ...describeFailure(read)].join("\n"));
+  }
+  return { value: read.value, ignored: listed(read.found) };
+}
+
+/**
+ * The same as `readFormat`, returning only the value; each item left out goes to `onIgnored`.
  */
 export function parseFormat<Schema extends z.ZodType>(
   schema: Schema,
   value: unknown,
   sourceLabel: string,
-  formatLabel: string,
-  options: ParseFormatOptions = {}
+  format: FormatInfo,
+  onIgnored?: (item: IgnoredItem) => void
 ): z.output<Schema> {
-  const result = safeParseWith(schema, value, sourceLabel, formatLabel, options);
-  if (result.success) return result.data;
-
-  throw new ConfigError(
-    [`Invalid ${formatLabel} at ${sourceLabel}:`, ...describeIssues(result.error)].join("\n")
-  );
+  const read = readFormat(schema, value, sourceLabel, format);
+  if (onIgnored !== undefined) read.ignored.forEach((item) => onIgnored(item));
+  return read.value;
 }
 
 /**
- * Checks a value against a schema, returning the readable problems instead of
- * throwing. In `warn` mode a successful result also carries the warnings.
+ * Checks a value against a format, returning the readable problems instead of throwing them. A
+ * newer format version is not a problem with the file, so it still throws `NeedsNewerSousError`.
  */
 export function checkFormat<Schema extends z.ZodType>(
   schema: Schema,
   value: unknown,
-  options: { unknownKeys?: "refuse" | "warn"; sourceLabel?: string; formatLabel?: string } = {}
+  sourceLabel: string,
+  format: FormatInfo
 ):
-  | { value: z.output<Schema>; issues?: undefined; warnings?: string[] }
-  | { value?: undefined; issues: string[]; warnings?: undefined } {
-  const warnings: string[] = [];
-  const result = safeParseWith(schema, value, options.sourceLabel ?? "(input)", options.formatLabel ?? "file", {
-    unknownKeys: options.unknownKeys ?? "refuse",
-    onWarning: (message) => warnings.push(message),
-  });
-  if (!result.success) return { issues: describeIssues(result.error) };
-  return warnings.length > 0 ? { value: result.data, warnings } : { value: result.data };
+  | { value: z.output<Schema>; ignored: IgnoredItem[]; issues?: undefined }
+  | { value?: undefined; ignored?: undefined; issues: string[] } {
+  checkFormatVersion(value, sourceLabel, format);
+  const read = readLeniently(schema, value);
+  if (!read.success) return { issues: describeFailure(read) };
+  return { value: read.value, ignored: listed(read.found) };
 }
 
-/** Runs the schema; in `warn` mode, drops each unknown key and runs it again. */
-function safeParseWith<Schema extends z.ZodType>(
-  schema: Schema,
-  value: unknown,
-  sourceLabel: string,
-  formatLabel: string,
-  options: ParseFormatOptions
-): z.ZodSafeParseResult<z.output<Schema>> {
+/**
+ * Puts back into `value`, a file's new contents, what reading `previous` (the file as it was read,
+ * already parsed) left out, so a rewrite by this Sous keeps what a newer one wrote. An item goes
+ * back where its parent still exists and its key is free; inside a list, only when the list's known
+ * content is unchanged, so an entry never lands beside different neighbours. `x-` keys go back too.
+ *
+ * Throws `NeedsNewerSousError` when `previous` is in a newer format version: no writer replaces a
+ * file this Sous cannot read. A `previous` that does not read as the format at all gives nothing
+ * back.
+ *
+ * @param schema - The zod schema for the format.
+ * @param value - The new contents, as the writer built them.
+ * @param previous - The file's contents as they were read, parsed but unchecked.
+ * @param sourceLabel - The file path (or other label) the error names.
+ * @param format - The format's label and version.
+ */
+export function restoreIgnored<T>(schema: z.ZodType, value: T, previous: unknown, sourceLabel: string, format: FormatInfo): T {
+  checkFormatVersion(previous, sourceLabel, format);
+  const read = readLeniently(schema, previous);
+  if (!read.success || read.found.length === 0) return value;
+
+  const dropped = read.found.filter((item) => item.kind === "entry");
+  const restorer = new Restorer(previous, read.value, value, dropped);
+
+  // An entry put back brings everything inside it.
+  return restorer.restore(read.found.filter((item) => !dropped.some((entry) => isInside(item.segments, entry.segments))));
+}
+
+/**
+ * The lines for a file that did not read: each problem, then each entry left out on the way, since
+ * leaving one out can be why a check across the file fails (a recipe naming a repository whose
+ * entry was left out).
+ */
+function describeFailure(read: Extract<LenientRead, { success: false }>): string[] {
+  const dropped = read.found.filter((item) => item.kind === "entry").map((item) => `  - ${item.path}: was left out, because ${item.reason}`);
+  return [...describeIssues(read.issues), ...dropped];
+}
+
+/**
+ * The items a caller is shown: every one but the `x-` keys, and but the keys inside an entry left
+ * out, which the entry stands for. An entry inside one left out is still shown: it says why the
+ * outer one failed.
+ */
+function listed(found: readonly FoundItem[]): IgnoredItem[] {
+  const dropped = found.filter((item) => item.kind === "entry");
+  return found
+    .filter((item) => !item.extension && !(item.kind === "key" && dropped.some((entry) => isInside(item.segments, entry.segments))))
+    .map(({ path, kind, reason }) => ({ path, kind, reason }));
+}
+
+/** Whether `inner` lies strictly below `outer`. */
+function isInside(inner: readonly PropertyKey[], outer: readonly PropertyKey[]): boolean {
+  return inner.length > outer.length && outer.every((segment, index) => inner[index] === segment);
+}
+
+/** The outcome of `readLeniently`. */
+type LenientRead =
+  | { success: true; value: any; found: FoundItem[] }
+  | { success: false; issues: z.core.$ZodIssue[]; found: FoundItem[] };
+
+/**
+ * Runs the schema, and while it fails only on what may be left out, leaves that out and runs it
+ * again: first every unknown key (an outer failure can hide keys further in), then the innermost
+ * failing droppable entries. A list entry is replaced by `DROPPED_ENTRY` rather than removed, so
+ * every path found stays a path into the file as written. A value is finite, so the passes end;
+ * the cap only guards against a schema that keeps reporting what was already removed.
+ */
+function readLeniently(schema: z.ZodType, value: unknown): LenientRead {
   let current = value;
   let copied = false;
+  const found: FoundItem[] = [];
 
-  // Each pass drops the unknown keys zod reported; a key inside an object zod
-  // only reaches once an outer problem is gone shows up on a later pass. A
-  // value is finite, so the passes end; the cap only guards against a schema
-  // that reports a key it then keeps reporting.
-  for (let pass = 0; pass < 32; pass++) {
+  for (let pass = 0; pass < 64; pass++) {
     const result = schema.safeParse(current);
-    if (result.success || options.unknownKeys !== "warn") return result;
+    if (result.success) return { success: true, value: result.data, found };
 
-    const unknown = unknownKeysIn(result.error.issues, []);
-    if (unknown.length === 0) return result;
+    const keys = unknownKeysIn(result.error.issues, []);
+    const entries = keys.length > 0 ? [] : droppedEntriesIn(result.error.issues, []);
+    if (keys.length === 0 && entries.length === 0) return { success: false, issues: result.error.issues, found };
 
     if (!copied) {
       current = structuredClone(current);
       copied = true;
     }
 
-    for (const found of unknown) {
-      const holder = valueAt(current, found.path);
-      if (!isPlainObject(holder)) return result;
-      for (const key of found.keys) {
-        delete holder[key];
-        options.onWarning?.(unknownKeyWarning(formatLabel, sourceLabel, found.path, key));
-      }
+    for (const key of keys) {
+      const holder = valueAt(current, key.path);
+      if (!isPlainObject(holder)) return { success: false, issues: result.error.issues, found };
+      delete holder[key.key];
+      found.push(keyItem(key.path, key.key));
+    }
+
+    for (const entry of entries) {
+      const holder = valueAt(current, entry.path.slice(0, -1));
+      const last = entry.path[entry.path.length - 1]!;
+      if (Array.isArray(holder)) holder[last as number] = DROPPED_ENTRY;
+      else if (isPlainObject(holder)) delete holder[last as string];
+      else return { success: false, issues: result.error.issues, found };
+      found.push({ segments: entry.path, path: formatIssuePath(entry.path), kind: "entry", reason: entry.reason, extension: false });
     }
   }
 
-  /* c8 ignore next: the passes end once no unknown key is left */
-  return schema.safeParse(current);
+  /* c8 ignore next: the passes end once nothing is left to leave out */
+  return { success: false, issues: schema.safeParse(current).error?.issues ?? [], found };
 }
 
-/** Where an unknown key sits, and the keys found there. */
-interface UnknownKeys {
+/** The item for one unknown key. */
+function keyItem(holderPath: readonly PropertyKey[], key: string): FoundItem {
+  const segments = [...holderPath, key];
+  return {
+    segments,
+    path: formatIssuePath(segments),
+    kind: "key",
+    reason: `this version of Sous does not know the key '${key}'`,
+    extension: key.startsWith("x-"),
+  };
+}
+
+/** One unknown key zod reported, with the path of the object holding it. */
+interface UnknownKey {
   path: PropertyKey[];
-  keys: string[];
+  key: string;
+}
+
+/** The issues a droppable collection recorded for one entry, or `undefined` for any other issue. */
+function droppableIssues(issue: z.core.$ZodIssue): readonly z.core.$ZodIssue[] | undefined {
+  if (issue.code !== "custom") return undefined;
+  const params = (issue as { params?: Record<string, unknown> }).params;
+  return params?.[DROPPABLE_ENTRY_PARAM] === true ? (params.issues as z.core.$ZodIssue[]) : undefined;
 }
 
 /**
- * Every unknown key zod reported, with its full path. Inside a union, only a
- * branch whose every problem is an unknown key counts, so the value is read as
- * that branch.
+ * Every unknown key zod reported, with its full path, including those inside a droppable entry.
+ * Inside a union, only a branch whose every problem is an unknown key counts, so the value is
+ * read as that branch.
  */
-function unknownKeysIn(issues: readonly z.core.$ZodIssue[], prefix: PropertyKey[]): UnknownKeys[] {
-  const found: UnknownKeys[] = [];
+function unknownKeysIn(issues: readonly z.core.$ZodIssue[], prefix: readonly PropertyKey[]): UnknownKey[] {
+  const found: UnknownKey[] = [];
   for (const issue of issues) {
     const path = [...prefix, ...issue.path];
-    if (issue.code === "unrecognized_keys") {
-      found.push({ path, keys: issue.keys });
+    const inEntry = droppableIssues(issue);
+    if (inEntry !== undefined) {
+      found.push(...unknownKeysIn(inEntry, path));
+    } else if (issue.code === "unrecognized_keys") {
+      for (const key of issue.keys) found.push({ path, key });
     } else if (issue.code === "invalid_union") {
       for (const branch of issue.errors) {
         if (!branch.every((inner) => inner.code === "unrecognized_keys" || inner.code === "invalid_union")) continue;
@@ -536,6 +746,30 @@ function unknownKeysIn(issues: readonly z.core.$ZodIssue[], prefix: PropertyKey[
   return found;
 }
 
+/** One droppable entry to leave out: its full path, and why. */
+interface DroppedEntry {
+  path: PropertyKey[];
+  reason: string;
+}
+
+/**
+ * The droppable entries to leave out: for each failing one, the failing droppable entries inside
+ * it when it has any (the innermost go first; the outer one goes on a later pass if it still
+ * fails), otherwise the entry itself.
+ */
+function droppedEntriesIn(issues: readonly z.core.$ZodIssue[], prefix: readonly PropertyKey[]): DroppedEntry[] {
+  const found: DroppedEntry[] = [];
+  for (const issue of issues) {
+    const inEntry = droppableIssues(issue);
+    if (inEntry === undefined) continue;
+    const path = [...prefix, ...issue.path];
+    const inner = droppedEntriesIn(inEntry, path);
+    if (inner.length > 0) found.push(...inner);
+    else found.push({ path, reason: describeIssues(inEntry).map((line) => line.replace(/^\s*-\s*(?:\(root\): )?/, "")).join("; ") });
+  }
+  return found;
+}
+
 /** The value at a path inside a parsed file, or `undefined`. */
 function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
   let current = value;
@@ -546,32 +780,94 @@ function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
   return current;
 }
 
-/** The warning for one unknown key dropped in `warn` mode. */
-function unknownKeyWarning(formatLabel: string, sourceLabel: string, path: PropertyKey[], key: string): string {
-  const where = formatIssuePath(path);
-  const location = where.length > 0 ? `under '${where}'` : "at the top level";
-  return (
-    `The ${formatLabel} at ${sourceLabel} has the key '${key}' ${location}, which this version ` +
-    `of sous does not know, so it was ignored. Check its spelling, or update sous if the key ` +
-    `is newer than this version.`
-  );
+/**
+ * Puts what reading left out back into new contents (`restoreIgnored`). Paths found while reading
+ * are paths into the file as written; `toClean` turns one into a path into the value read, where
+ * the list entries left out are gone, which is also a path into the new contents wherever the
+ * lists are unchanged.
+ */
+class Restorer {
+  constructor(
+    private readonly previous: unknown,
+    private readonly previousValue: unknown,
+    private readonly value: unknown,
+    private readonly dropped: readonly FoundItem[]
+  ) {}
+
+  /** The new contents with every item that has somewhere to go put back. */
+  restore<T>(items: readonly FoundItem[]): T {
+    const out = structuredClone(this.value) as T;
+    const listEntries: FoundItem[] = [];
+
+    for (const item of items) {
+      if (!this.listsUnchanged(item.segments)) continue;
+      if (item.kind === "entry" && Array.isArray(valueAt(this.previous, item.segments.slice(0, -1)))) {
+        listEntries.push(item);
+        continue;
+      }
+      const holder = valueAt(out, this.toClean(item.segments.slice(0, -1)));
+      const key = item.segments[item.segments.length - 1] as string;
+      if (isPlainObject(holder) && !Object.hasOwn(holder, key)) {
+        holder[key] = structuredClone(valueAt(this.previous, item.segments));
+      }
+    }
+
+    // The deepest lists first, so putting entries into an outer list never moves an inner one.
+    const byDepth = [...listEntries].sort((left, right) => right.segments.length - left.segments.length || compareIndex(left, right));
+    for (const item of byDepth) {
+      const list = valueAt(out, this.toClean(item.segments.slice(0, -1)));
+      const index = item.segments[item.segments.length - 1] as number;
+      if (Array.isArray(list) && index <= list.length) list.splice(index, 0, structuredClone(valueAt(this.previous, item.segments)));
+    }
+
+    return out;
+  }
+
+  /** Whether every list on the way to `segments` holds the same known content in the new contents. */
+  private listsUnchanged(segments: readonly PropertyKey[]): boolean {
+    for (let length = 0; length < segments.length; length++) {
+      const prefix = segments.slice(0, length);
+      if (!Array.isArray(valueAt(this.previous, prefix))) continue;
+      const clean = this.toClean(prefix);
+      if (stableJsonStringify(valueAt(this.previousValue, clean)) !== stableJsonStringify(valueAt(this.value, clean))) return false;
+    }
+    return true;
+  }
+
+  /** A path into the file as written, as a path into the value read. */
+  private toClean(segments: readonly PropertyKey[]): PropertyKey[] {
+    return segments.map((segment, index) => {
+      if (typeof segment !== "number") return segment;
+      const list = segments.slice(0, index);
+      const before = this.dropped.filter(
+        (entry) => entry.segments.length === index + 1 && typeof entry.segments[index] === "number" && list.every((part, at) => entry.segments[at] === part) && (entry.segments[index] as number) < segment
+      ).length;
+      return segment - before;
+    });
+  }
 }
 
-/** One readable line per problem zod found. */
-function describeIssues(error: z.ZodError): string[] {
+/** Orders two list entries of the same depth by their index, lowest first. */
+function compareIndex(left: FoundItem, right: FoundItem): number {
+  return (left.segments[left.segments.length - 1] as number) - (right.segments[right.segments.length - 1] as number);
+}
+
+/** One readable line per problem zod found; `prefix` is the path of the value the issues are about. */
+function describeIssues(issues: readonly z.core.$ZodIssue[], prefix: readonly PropertyKey[] = []): string[] {
   const lines: string[] = [];
-  for (const issue of error.issues) {
-    const where = formatIssuePath(issue.path);
-    if (issue.code === "unrecognized_keys") {
+  for (const issue of issues) {
+    const path = [...prefix, ...issue.path];
+    const where = formatIssuePath(path);
+    const inEntry = droppableIssues(issue);
+    if (inEntry !== undefined) {
+      lines.push(...describeIssues(inEntry, path));
+    } else if (issue.code === "unrecognized_keys") {
       const keys = issue.keys.map((key) => `'${key}'`).join(", ");
       const location = where.length > 0 ? `under '${where}'` : "at the top level";
-      lines.push(
-        `  - unknown key ${keys} ${location}. This is likely a typo; sous ignores ` +
-          `only keys that start with 'x-'.`
-      );
+      lines.push(`  - unknown key ${keys} ${location}.`);
     } else if (issue.code === "invalid_key") {
       // zod reports a bad record KEY as a generic "Invalid key in record" and
-      // hides the real reason in a nested issue list. Surface the reason, since
+      // hides the real reason in a nested issue list. Show the reason, since
       // it is the part that tells the author how to fix the key.
       const reasons = issue.issues.map((inner) => inner.message).join("; ");
       lines.push(`  - ${where}: invalid key; ${reasons}`);
@@ -581,6 +877,31 @@ function describeIssues(error: z.ZodError): string[] {
   }
 
   return lines;
+}
+
+/**
+ * Writes a value of a JSON format sous writes back: stable JSON (`stableJsonStringify`). Given the
+ * file's text as it was read, it first puts back what reading it left out (`restoreIgnored`), so
+ * a rewrite keeps what a newer Sous wrote, and throws `NeedsNewerSousError` when that text is in a
+ * newer format version. Text that is not JSON gives nothing back.
+ *
+ * @param schema - The zod schema for the format.
+ * @param format - The format's label and version.
+ * @param value - The new contents.
+ * @param previous - The file's text as it was read, when there was a file.
+ * @param sourceLabel - The file's path, named by the error; defaults to the format's label.
+ */
+export function stringifyFormat(schema: z.ZodType, format: FormatInfo, value: unknown, previous?: string, sourceLabel?: string): string {
+  if (previous === undefined) return stableJsonStringify(value);
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(previous);
+  } catch {
+    return stableJsonStringify(value);
+  }
+
+  return stableJsonStringify(restoreIgnored(schema, value, parsed, sourceLabel ?? `the ${format.label} being replaced`, format));
 }
 
 /**

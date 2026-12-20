@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
 import { parseNamespaceManifest } from "./namespace-manifest.js";
 
 /**
@@ -32,13 +33,24 @@ describe("parseNamespaceManifest()", () => {
   });
 
   /**
-   * Any other key is a typo and is rejected, naming the file; `x-` keys are
-   * accepted and dropped.
+   * Any other key is dropped and reported; an `x-` key is dropped and never
+   * reported.
+   *
+   * parseNamespaceManifest({ settings: {}, "x-owner": "platform" }, SOURCE, onIgnored);
+   * // -> {}, and onIgnored receives only { path: "settings", kind: "key" }
    */
-  it("should reject an unknown key and drop x- keys", () => {
-    expect(() => parseNamespaceManifest({ settings: {} }, SOURCE)).toThrow(
-      `Invalid namespace manifest at ${SOURCE}`
-    );
-    expect(parseNamespaceManifest({ "x-owner": "platform" }, SOURCE)).toEqual({});
+  it("should drop an unknown key and report it, and drop x- keys silently", () => {
+    const ignored: unknown[] = [];
+    expect(parseNamespaceManifest({ settings: {}, "x-owner": "platform" }, SOURCE, (item) => ignored.push(item))).toEqual({});
+    expect(ignored).toEqual([{ path: "settings", kind: "key", reason: "this version of Sous does not know the key 'settings'" }]);
+  });
+
+  /**
+   * A namespace manifest may say which format version it is written in; one
+   * newer than this Sous reads is refused.
+   */
+  it("should read its own format version and refuse a newer one", () => {
+    expect(parseNamespaceManifest({ formatVersion: 1, name: "tooling" }, SOURCE)).toEqual({ formatVersion: 1, name: "tooling" });
+    expect(() => parseNamespaceManifest({ formatVersion: 2 }, SOURCE)).toThrow(NeedsNewerSousError);
   });
 });

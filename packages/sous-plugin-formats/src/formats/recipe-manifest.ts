@@ -34,10 +34,13 @@
 import { z } from "zod";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import {
-  extensibleObject,
-  formatVersionSchema,
+  droppableList,
+  formatObject,
+  formatVersionField,
   namespaceNameSchema,
   parseFormat,
+  type FormatInfo,
+  type IgnoredItem,
   recipeNameSchema,
   relativePathSchema,
   semverVersionSchema,
@@ -45,6 +48,7 @@ import {
 } from "./common.js";
 import { variableDefinitionSchema } from "./variable-definition.js";
 import { recipeHandlersSchema } from "./recipe-handlers.js";
+import { requirementsSchema } from "./requirements.js";
 import type { InlineContent } from "../types.js";
 
 // Variable definitions live in their own module, so the index can read them
@@ -95,7 +99,7 @@ function refListSchema(label: string, check: DependencyRefChecker) {
 
 /** A `recommends` entry written as an object: the ref, and why it is recommended. */
 function recommendationObjectSchema(check: DependencyRefChecker) {
-  return extensibleObject({
+  return formatObject({
     /** The recommended recipe or namespace, written as a `subscribes` entry would be. */
     ref: dependencyRefSchema(check),
     /** Why it is recommended, shown when the project is offered it. */
@@ -113,9 +117,13 @@ function recommendationSchema(check: DependencyRefChecker) {
   });
 }
 
-/** The `recommends` list: the same target listed twice, in either form, is rejected. */
+/**
+ * The `recommends` list: the same target listed twice, in either form, is rejected. An entry this
+ * Sous cannot read is left out: a recommendation is only an offer, so leaving one out removes that
+ * offer and nothing else.
+ */
 function recommendationListSchema(check: DependencyRefChecker) {
-  return z.array(recommendationSchema(check)).superRefine((entries, ctx) => {
+  return droppableList(recommendationSchema(check)).superRefine((entries, ctx) => {
     const seen = new Set<string>();
     entries.forEach((entry, index) => {
       const ref = (typeof entry === "string" ? entry : entry.ref).trim();
@@ -216,7 +224,7 @@ const contentKindSchema = z
  * expressions are evaluated: what a subscriber's config holds under
  * `recipes.contents`.
  */
-export const recipeContentGroupSchema = extensibleObject({
+export const recipeContentGroupSchema = formatObject({
   /** What the files are; the plugin that registered the kind decides where they land. */
   kind: contentKindSchema,
   /** Glob patterns, relative to the recipe folder, or inline content, naming the files to contribute. */
@@ -232,7 +240,7 @@ export const recipeContentGroupSchema = extensibleObject({
  * values, may be an expression, evaluated when a subscriber's config is built.
  */
 export const recipeContentSchema = expressible(
-  extensibleObject({
+  formatObject({
     kind: expressible(contentKindSchema),
     include: z
       .array(expressible(z.union([relativePathSchema("an include pattern", true), inlineContentSchema])))
@@ -266,32 +274,31 @@ export const recipeEditSchema = expressible(
 // --- Recipe plugins and requirements -----------------------------------------------------------
 
 /** The plugin a recipe ships: one bundled file, and optionally its types, loaded while the config is built. */
-export const recipePluginSchema = extensibleObject({
+export const recipePluginSchema = formatObject({
   /** The bundle, relative to the recipe folder: `plugin/index.js`. */
   bundle: relativePathSchema("the plugin bundle"),
   /** Its `.d.ts`, relative to the recipe folder, copied to `.sous/types/`. */
   types: relativePathSchema("the plugin types file").optional(),
 });
 
-/** What a recipe needs that is not a recipe: npm plugins, each with a version range. */
-export const recipeRequirementsSchema = extensibleObject({
-  plugins: z
-    .record(
-      z.string().min(1, "a plugin name must not be empty"),
-      z.string().min(1, "a version range must not be empty")
-    )
-    .optional(),
-});
-
 // --- The manifest -------------------------------------------------------------------------------
+
+/** The newest recipe manifest format version this Sous reads. */
+export const RECIPE_MANIFEST_FORMAT_VERSION = 1;
+
+/** The recipe manifest's name in messages, and its version. */
+export const RECIPE_MANIFEST_FORMAT: FormatInfo = { label: "recipe manifest", version: RECIPE_MANIFEST_FORMAT_VERSION };
+
+/** The recipe manifest's name in messages. */
+export const RECIPE_MANIFEST_LABEL = RECIPE_MANIFEST_FORMAT.label;
 
 /**
  * Builds the recipe manifest schema around a dependency ref checker. The
  * default checker accepts any non-empty ref.
  */
 export function createRecipeManifestSchema(check: DependencyRefChecker = acceptAnyRef) {
-  return extensibleObject({
-  formatVersion: formatVersionSchema,
+  return formatObject({
+  formatVersion: formatVersionField(RECIPE_MANIFEST_FORMAT_VERSION),
   /**
    * The namespace this recipe belongs to. Optional: a recipe that names none
    * gets one from where it lives, and a published recipe always has one.
@@ -330,9 +337,10 @@ export function createRecipeManifestSchema(check: DependencyRefChecker = acceptA
   recommends: recommendationListSchema(check).optional(),
   /**
    * The files this recipe contributes. A curated bundle contributes no files of
-   * its own, so this may be omitted; it then defaults to an empty list.
+   * its own, so this may be omitted; it then defaults to an empty list. A group
+   * this Sous cannot read is left out: it removes only the files it would add.
    */
-  contents: z.array(recipeContentSchema).default([]),
+  contents: droppableList(recipeContentSchema).default([]),
   /** Variable definitions this recipe publishes. */
   variables: z
     .array(variableDefinitionSchema)
@@ -368,8 +376,8 @@ export function createRecipeManifestSchema(check: DependencyRefChecker = acceptA
     .optional(),
   /** The plugin this recipe ships, loaded while the config is built. */
   plugin: recipePluginSchema.optional(),
-  /** What this recipe needs that is not a recipe. */
-  requires: recipeRequirementsSchema.optional(),
+  /** What this recipe needs that is not a recipe: a range of Sous versions, and npm plugins. */
+  requires: requirementsSchema.optional(),
   /** Each purpose's handlers: exported functions in the recipe's own files, run in the order listed. */
   handlers: recipeHandlersSchema.optional(),
   /** Declared edits to document files, appended to the subscriber's `editor.edits`. */
@@ -407,7 +415,7 @@ export type ContentKind = (typeof CONTENT_KINDS)[number] | (string & {});
  * @param sourceLabel - Where it came from: `acme/widget contents[0]`.
  */
 export function parseRecipeContentGroup(value: unknown, sourceLabel: string): RecipeContentGroup {
-  return parseFormat(recipeContentGroupSchema, value, sourceLabel, "content group");
+  return parseFormat(recipeContentGroupSchema, value, sourceLabel, { label: "content group" });
 }
 
 /**
@@ -527,30 +535,24 @@ export function branchValues(expression: Record<string, unknown>): unknown[] {
 
 /**
  * Validates a parsed recipe manifest, throwing a ConfigError that names the
- * file and the path of every bad field. A key the manifest format does not
- * know is not an error: it is dropped, and reported through `onWarning`, so a
- * manifest written for a newer sous still reads here.
+ * file and the path of every bad field. What the manifest holds that this Sous
+ * does not know is not an error: it is left out, and each item goes to
+ * `onIgnored`, so a manifest written for a newer Sous still reads here.
  *
  * @param value - The parsed contents of the manifest file.
  * @param sourceLabel - The manifest's file path, named in error messages.
  * @param check - Checks each ref in `depends`, `subscribes` and `recommends`.
- * @param onWarning - Receives one warning per unknown key dropped.
+ * @param onIgnored - Receives each key and entry left out.
  */
 export function parseRecipeManifest(
   value: unknown,
   sourceLabel: string,
   check?: DependencyRefChecker,
-  onWarning?: (message: string) => void
+  onIgnored?: (item: IgnoredItem) => void
 ): RecipeManifest {
   const schema = check === undefined ? recipeManifestSchema : createRecipeManifestSchema(check);
-  return parseFormat(schema, value, sourceLabel, RECIPE_MANIFEST_LABEL, {
-    unknownKeys: "warn",
-    ...(onWarning === undefined ? {} : { onWarning }),
-  });
+  return parseFormat(schema, value, sourceLabel, RECIPE_MANIFEST_FORMAT, onIgnored);
 }
-
-/** The recipe manifest's name in messages. */
-export const RECIPE_MANIFEST_LABEL = "recipe manifest";
 
 /**
  * The recipe's key (`namespace/name`), which is how it is stored in an index,

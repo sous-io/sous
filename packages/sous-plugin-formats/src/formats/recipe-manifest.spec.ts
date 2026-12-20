@@ -8,7 +8,11 @@ import {
 } from "./recipe-manifest.js";
 import type { DependencyRefChecker } from "./recipe-manifest.js";
 import { VariablePriority } from "../types.js";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
+import type { IgnoredItem } from "./common.js";
+import { unmetRequirements } from "./requirements.js";
 import { isConfigError } from "../../test/errors.js";
+import { expectOlderOutcome } from "../../test/support/forward-compat.js";
 
 /**
  * Unit tests for the recipe manifest schema (`sous.recipe.yaml`), including its
@@ -52,11 +56,18 @@ function expectRejectMessage(value: unknown, check?: DependencyRefChecker): stri
   throw new Error("expected parseRecipeManifest to throw, but it returned");
 }
 
-/** Runs parseRecipeManifest and returns the manifest with every warning it reported. */
-function parseWithWarnings(value: unknown, check?: DependencyRefChecker) {
-  const warnings: string[] = [];
-  const manifest = parseRecipeManifest(value, SOURCE, check, (message) => warnings.push(message));
-  return { manifest, warnings };
+/** Runs parseRecipeManifest and returns the manifest with every item it left out. */
+function parseWithIgnored(value: unknown, check?: DependencyRefChecker) {
+  const ignored: IgnoredItem[] = [];
+  const manifest = parseRecipeManifest(value, SOURCE, check, (item) => ignored.push(item));
+  return { manifest, ignored, paths: ignored.map((item) => item.path) };
+}
+
+/** Asserts that reading left out exactly one entry, at `path`, and returns why. */
+function expectDroppedEntry(value: unknown, path: string, check?: DependencyRefChecker): string {
+  const { ignored } = parseWithIgnored(value, check);
+  expect(ignored.map((item) => ({ path: item.path, kind: item.kind }))).toEqual([{ path, kind: "entry" }]);
+  return ignored[0]!.reason;
 }
 
 /**
@@ -161,20 +172,24 @@ describe("parseRecipeManifest()", () => {
   });
 
   /**
-   * An unknown top-level key is dropped with a warning naming the file and the
-   * key, so a manifest written for a newer sous still reads here.
+   * An unknown top-level key is dropped and reported, so a manifest written
+   * for a newer Sous still reads here.
    *
    * { ...manifest, dependencies: [] }
-   * // -> manifest without `dependencies`; one warning naming 'dependencies'
+   * // -> manifest without `dependencies`; one ignored key, 'dependencies'
    */
-  it("should drop an unknown top-level key with a warning", () => {
-    const { manifest, warnings } = parseWithWarnings({ ...validManifest(), dependencies: [] });
+  it("should drop an unknown top-level key and report it", () => {
+    const { manifest, ignored } = parseWithIgnored({ ...validManifest(), dependencies: [] });
     expect(manifest).not.toHaveProperty("dependencies");
-    expect(warnings).toEqual([
-      `The recipe manifest at ${SOURCE} has the key 'dependencies' at the top level, which this ` +
-        `version of sous does not know, so it was ignored. Check its spelling, or update sous if ` +
-        `the key is newer than this version.`,
-    ]);
+    expect(ignored).toEqual([{ path: "dependencies", kind: "key", reason: "this version of Sous does not know the key 'dependencies'" }]);
+  });
+
+  /**
+   * A manifest in a newer format version is refused before anything else, so
+   * the newer version is the only problem reported.
+   */
+  it("should refuse a newer format version before any other problem", () => {
+    expect(() => parseRecipeManifest({ ...validManifest(), formatVersion: 2, version: "^1.2.0" }, SOURCE)).toThrow(NeedsNewerSousError);
   });
 
   /**
@@ -191,20 +206,19 @@ describe("parseRecipeManifest()", () => {
    * An unknown key inside a content group, which a manifest may also write as
    * an expression, is dropped with a warning naming its path.
    */
-  it("should drop an unknown key inside a content group with a warning", () => {
-    const { manifest, warnings } = parseWithWarnings({
+  it("should drop an unknown key inside a content group and report it", () => {
+    const { manifest, paths } = parseWithIgnored({
       ...validManifest(),
       contents: [{ kind: "skills", include: ["skills/**/*.md"], priority: 1 }],
     });
     expect(manifest.contents).toEqual([{ kind: "skills", include: ["skills/**/*.md"] }]);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("the key 'priority' under 'contents[0]'");
+    expect(paths).toEqual(["contents[0].priority"]);
   });
 
   /**
-   * Without a warning callback the unknown key is still dropped, never refused.
+   * Without a callback the unknown key is still dropped, never refused.
    */
-  it("should drop an unknown key when nobody listens for warnings", () => {
+  it("should drop an unknown key when nobody listens", () => {
     expect(parseRecipeManifest({ ...validManifest(), dependencies: [] }, SOURCE)).not.toHaveProperty("dependencies");
   });
 
@@ -344,9 +358,9 @@ describe("recipe manifest recommendations", () => {
       { ref: "review" },
       { ref: "github://sous-io/sous-recipes/core/sous-skills", reason: "Teaches the agent sous." },
     ];
-    const { manifest, warnings } = parseWithWarnings({ ...validManifest(), recommends }, standInRefChecker);
+    const { manifest, ignored } = parseWithIgnored({ ...validManifest(), recommends }, standInRefChecker);
     expect(manifest.recommends).toEqual(recommends);
-    expect(warnings).toEqual([]);
+    expect(ignored).toEqual([]);
   });
 
   /**
@@ -362,32 +376,27 @@ describe("recipe manifest recommendations", () => {
   });
 
   /**
-   * A bad ref is refused with the ref checker's own message, in either form,
-   * naming where it sits.
+   * A recommendation is only an offer, so an entry with a bad ref is left
+   * out and reported with the ref checker's own message, in either form.
    */
-  it("should reject a bad ref in a string or an object entry", () => {
-    const asString = expectRejectMessage({ ...validManifest(), recommends: ["@workflow"] }, standInRefChecker);
-    expect(asString).toContain("recommends[0]:");
+  it("should leave out an entry with a bad ref in a string or an object", () => {
+    const asString = expectDroppedEntry({ ...validManifest(), recommends: ["@workflow"] }, "recommends[0]", standInRefChecker);
     expect(asString).toContain("refs take no '@' prefix");
 
-    const asObject = expectRejectMessage(
-      { ...validManifest(), recommends: [{ ref: "local://var/recipes/x" }] },
-      standInRefChecker
-    );
-    expect(asObject).toContain("recommends[0].ref:");
+    const asObject = expectDroppedEntry({ ...validManifest(), recommends: [{ ref: "local://var/recipes/x" }] }, "recommends[0]", standInRefChecker);
     expect(asObject).toContain("not a published location");
   });
 
   /**
    * An entry that is neither a ref nor an object, or an object with no ref, is
-   * refused, saying what an entry may be.
+   * left out, saying what an entry may be.
    */
-  it("should reject an entry that is neither a ref nor an object with a ref", () => {
-    expect(expectRejectMessage({ ...validManifest(), recommends: [3] })).toContain(
-      "recommends[0]: must be a ref, or an object with a 'ref' and an optional 'reason'"
+  it("should leave out an entry that is neither a ref nor an object with a ref", () => {
+    expect(expectDroppedEntry({ ...validManifest(), recommends: [3] }, "recommends[0]")).toContain(
+      "must be a ref, or an object with a 'ref' and an optional 'reason'"
     );
-    expect(expectRejectMessage({ ...validManifest(), recommends: [{ reason: "Why not." }] })).toContain(
-      "recommends[0]: must be a ref, or an object with a 'ref' and an optional 'reason'"
+    expect(expectDroppedEntry({ ...validManifest(), recommends: [{ reason: "Why not." }] }, "recommends[0]")).toContain(
+      "must be a ref, or an object with a 'ref' and an optional 'reason'"
     );
   });
 
@@ -406,13 +415,13 @@ describe("recipe manifest recommendations", () => {
    * An unknown key in an object entry is dropped with a warning, like any
    * other unknown manifest key.
    */
-  it("should drop an unknown key in an object entry with a warning", () => {
-    const { manifest, warnings } = parseWithWarnings({
+  it("should drop an unknown key in an object entry and report it", () => {
+    const { manifest, paths } = parseWithIgnored({
       ...validManifest(),
       recommends: [{ ref: "workflow/sat", why: "x" }],
     });
     expect(manifest.recommends).toEqual([{ ref: "workflow/sat" }]);
-    expect(warnings[0]).toContain("the key 'why' under 'recommends[0]'");
+    expect(paths).toEqual(["recommends[0].why"]);
   });
 });
 
@@ -453,13 +462,14 @@ describe("recipe manifest contents", () => {
     expect(parsed.contents).toEqual([{ kind: "claude-code-plugin", include: ["plugin/**"] }]);
   });
 
-  /** A kind is still a name: lowercase words joined by hyphens. */
-  it("should reject a kind that is not a kind name", () => {
-    const message = expectRejectMessage({
-      ...validManifest(),
-      contents: [{ kind: "Scripts Here", include: ["scripts/*.sh"] }],
-    });
-    expect(message).toContain("contents[0]");
+  /**
+   * A kind is still a name: lowercase words joined by hyphens. A group whose
+   * kind is not one is left out, removing only the files it would add.
+   */
+  it("should leave out a group whose kind is not a kind name", () => {
+    const value = { ...validManifest(), contents: [{ kind: "Scripts Here", include: ["scripts/*.sh"] }, { kind: "skills", include: ["s/**"] }] };
+    expectDroppedEntry(value, "contents[0]");
+    expect(parseRecipeManifest(value, SOURCE).contents).toEqual([{ kind: "skills", include: ["s/**"] }]);
   });
 
   /**
@@ -493,38 +503,30 @@ describe("recipe manifest contents", () => {
     expect(
       parseRecipeManifest({ ...validManifest(), contents: [{ kind: "skills", include: [inline] }] }, SOURCE).contents
     ).toEqual([{ kind: "skills", include: [inline] }]);
-    expect(
-      expectRejectMessage({ ...validManifest(), contents: [{ kind: "skills", include: [{ $inline: "# Hello" }] }] })
-    ).toContain("contents[0]");
+    expectDroppedEntry({ ...validManifest(), contents: [{ kind: "skills", include: [{ $inline: "# Hello" }] }] }, "contents[0]");
   });
 
   /**
    * A content group with no include patterns contributes nothing, which is
    * almost certainly a mistake.
    */
-  it("should reject a content group with no include patterns", () => {
-    expect(
-      expectRejectMessage({ ...validManifest(), contents: [{ kind: "skills", include: [] }] })
-    ).toContain("must list at least one include pattern");
+  it("should leave out a content group with no include patterns", () => {
+    expect(expectDroppedEntry({ ...validManifest(), contents: [{ kind: "skills", include: [] }] }, "contents[0]")).toContain(
+      "must list at least one include pattern"
+    );
   });
 
   /**
    * Include and exclude patterns are relative to the recipe folder and may not
    * escape it, so a manifest can never reach into the rest of the repo.
    */
-  it("should reject include and exclude patterns that escape the recipe folder", () => {
+  it("should leave out groups whose patterns escape the recipe folder", () => {
+    expect(expectDroppedEntry({ ...validManifest(), contents: [{ kind: "skills", include: ["../../etc/**"] }] }, "contents[0]")).toContain(
+      "an include pattern must not contain"
+    );
     expect(
-      expectRejectMessage({
-        ...validManifest(),
-        contents: [{ kind: "skills", include: ["../../etc/**"] }],
-      })
-    ).toContain("contents[0].include[0]: an include pattern must not contain");
-    expect(
-      expectRejectMessage({
-        ...validManifest(),
-        contents: [{ kind: "skills", include: ["**/*.md"], exclude: ["/etc/passwd"] }],
-      })
-    ).toContain("contents[0].exclude[0]: an exclude pattern must be relative");
+      expectDroppedEntry({ ...validManifest(), contents: [{ kind: "skills", include: ["**/*.md"], exclude: ["/etc/passwd"] }] }, "contents[0]")
+    ).toContain("an exclude pattern must be relative");
   });
 });
 
@@ -756,11 +758,11 @@ describe("recipe manifest variable definitions", () => {
    */
   it("should read 'standard' and 'high' as the priority, and leave it out when absent", () => {
     for (const value of [VariablePriority.Standard, VariablePriority.High]) {
-      const { manifest, warnings } = parseWithWarnings(
+      const { manifest, ignored } = parseWithIgnored(
         withVariable({ name: "teamName", type: "string", prompt: "Team?", default: "my-team", priority: value })
       );
       expect(manifest.variables?.[0]?.priority).toBe(value);
-      expect(warnings).toEqual([]);
+      expect(ignored).toEqual([]);
     }
 
     const parsed = parseRecipeManifest(withVariable({ name: "teamName", type: "string", prompt: "Team?" }), SOURCE);
@@ -790,11 +792,11 @@ describe("recipe manifest variable definitions", () => {
    */
   it("should read allowEmpty as a boolean, leave it out when absent, and refuse anything else", () => {
     for (const value of [true, false]) {
-      const { manifest, warnings } = parseWithWarnings(
+      const { manifest, ignored } = parseWithIgnored(
         withVariable({ name: "teamName", type: "string", prompt: "Team?", required: false, allowEmpty: value })
       );
       expect(manifest.variables?.[0]?.allowEmpty).toBe(value);
-      expect(warnings).toEqual([]);
+      expect(ignored).toEqual([]);
     }
 
     const parsed = parseRecipeManifest(withVariable({ name: "teamName", type: "string", prompt: "Team?" }), SOURCE);
@@ -869,13 +871,12 @@ describe("recipe manifest variable definitions", () => {
    * An unknown key inside a variable definition is dropped, with a warning
    * naming its full path.
    */
-  it("should drop an unknown key inside a variable definition with a warning", () => {
-    const { manifest, warnings } = parseWithWarnings(
+  it("should drop an unknown key inside a variable definition and report it", () => {
+    const { manifest, paths } = parseWithIgnored(
       withVariable({ name: "apiUrl", type: "string", prompt: "?", secrit: true })
     );
     expect(manifest.variables?.[0]).not.toHaveProperty("secrit");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("the key 'secrit' under 'variables[0]'");
+    expect(paths).toEqual(["variables[0].secrit"]);
   });
 });
 
@@ -936,17 +937,47 @@ describe("the recipe plugin and requires blocks", () => {
   /**
    * An unknown key inside `plugin` is dropped, with a warning naming it.
    */
-  it("should drop an unknown key inside plugin with a warning", () => {
-    const { manifest, warnings } = parseWithWarnings({
+  it("should drop an unknown key inside plugin and report it", () => {
+    const { manifest, paths } = parseWithIgnored({
       ...validManifest(),
       plugin: { bundle: "plugin/index.js", entry: "x" },
     });
     expect(manifest.plugin).toEqual({ bundle: "plugin/index.js" });
-    expect(warnings[0]).toContain("the key 'entry' under 'plugin'");
+    expect(paths).toEqual(["plugin.entry"]);
   });
 
   it("should refuse a required plugin with an empty version range", () => {
     expect(expectRejectMessage({ ...validManifest(), requires: { plugins: { "sous-plugin-extra": "" } } })).toMatch(/version range/);
+  });
+
+  /**
+   * `requires.sous` states the Sous versions the recipe can be used with; a
+   * bare version reads as that version or newer, stored as the range.
+   *
+   * requires: { sous: "1.8.0" }  // -> manifest.requires.sous === ">=1.8.0"
+   */
+  it("should read requires.sous, storing a bare version as a range", () => {
+    expect(parseRecipeManifest({ ...validManifest(), requires: { sous: "1.8.0" } }, SOURCE).requires).toEqual({ sous: ">=1.8.0" });
+    expect(parseRecipeManifest({ ...validManifest(), requires: { sous: "^2.0.0" } }, SOURCE).requires).toEqual({ sous: "^2.0.0" });
+    expect(expectRejectMessage({ ...validManifest(), requires: { sous: "soon" } })).toContain("requires.sous:");
+  });
+
+  /**
+   * A Sous that predates `requires.sous` drops it: the recipe without it reads
+   * with nothing left out, and no Sous requirement is unmet, while the whole
+   * manifest states one this Sous does not meet.
+   */
+  it("should give the older outcome without requires.sous", () => {
+    expectOlderOutcome({
+      content: { ...validManifest(), requires: { sous: ">=99.0.0" } },
+      newContent: [["requires", "sous"]],
+      read: (value) => {
+        const { manifest, ignored } = parseWithIgnored(value);
+        return { value: manifest, ignored };
+      },
+      outcome: (manifest) => unmetRequirements(manifest.requires ?? {}, { sous: "1.7.0", plugins: [] }),
+      olderOutcome: [],
+    });
   });
 });
 
@@ -980,13 +1011,13 @@ describe("the recipe handlers block", () => {
    *
    * handlers: { onSave: [...] }  // -> handlers: {}, one warning naming onSave
    */
-  it("should drop a purpose that does not exist with a warning", () => {
-    const { manifest, warnings } = parseWithWarnings({
+  it("should drop a purpose that does not exist and report it", () => {
+    const { manifest, paths } = parseWithIgnored({
       ...validManifest(),
       handlers: { onSave: [{ file: "a.js", handler: "a" }] },
     });
     expect(manifest.handlers).toEqual({});
-    expect(warnings[0]).toContain("the key 'onSave' under 'handlers'");
+    expect(paths).toEqual(["handlers.onSave"]);
   });
 
   /**
