@@ -6,3 +6,6 @@
   are not research. For research, this rule takes precedence over that memory's line "A one-command script runs in
   the main session". Ruling by the user (Luke Chavers, in an agent session, 2026-12-19): "you're a Fable agent.. you
   should be delegating most work and ALL research".
+- Reading and writing the task file is never delegated; the main session always does both itself. Ruling by the
+  user (Luke Chavers, in an agent session, 2026-12-19): "reading or writing to the task file remains something that
+  you should never delegate".
