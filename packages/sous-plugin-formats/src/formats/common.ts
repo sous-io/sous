@@ -12,6 +12,7 @@ import { z } from "zod";
 import semver from "semver";
 import { ConfigError, NeedsNewerSousError } from "@sous-io/sous-plugin-api";
 import packageJson from "../../package.json" with { type: "json" };
+import type { IgnoredItem } from "../types.js";
 import {
   CONTENT_HASH_PATTERN,
   ENV_VAR_NAME_PATTERN,
@@ -502,18 +503,8 @@ export function formatIssuePath(parts: ReadonlyArray<PropertyKey>): string {
 
 // --- Reading ------------------------------------------------------------------------------------
 
-/**
- * One thing reading a file left out because this Sous does not know it: a key (`formatObject`),
- * or a whole entry of a collection marked droppable (`droppableList`, `droppableMap`).
- */
-export interface IgnoredItem {
-  /** Where it was, as a path into the file: `contents[0].later`, `recipes.acme/widget`. */
-  readonly path: string;
-  /** `key` for a key the schema does not name, `entry` for an entry left out whole. */
-  readonly kind: "key" | "entry";
-  /** Why, in plain words: `this version of Sous does not know the key 'later'`. */
-  readonly reason: string;
-}
+/** One thing reading a file left out; the contract's type (`types.ts`). */
+export type { IgnoredItem };
 
 /** What reading found to leave out, with the path as segments, so a writer can put it back. */
 interface FoundItem extends IgnoredItem {

@@ -148,6 +148,21 @@ describe("the other formats", () => {
         expect(namespaceManifestFormat.parse({ name: "tooling" }, SOURCE)).toEqual({ name: "tooling" });
     });
 
+    /**
+     * Given the manifest's previous text, the repo manifest format keeps what that text held that
+     * this Sous does not know, reading JSON by the file's extension; text that does not parse gives
+     * nothing back.
+     */
+    it("should keep unknown keys of a previous repo manifest, and ignore one that does not parse", () => {
+        const previous = '{ "recipes": ["a"], "x-team": "docs", // a comment\n "later": 1 }';
+        expect(repoManifestFormat.stringify({ recipes: ["b"] }, previous, "/r/sous.repo.jsonc")).toBe(
+            "# Note: Comments are systematically removed from this file.\nrecipes:\n  - b\nx-team: docs\nlater: 1\n",
+        );
+        expect(repoManifestFormat.stringify({ recipes: ["b"] }, "recipes: [", "/r/sous.repo.yaml")).toBe(
+            "# Note: Comments are systematically removed from this file.\nrecipes:\n  - b\n",
+        );
+    });
+
     /** A variable definition applies its defaults. */
     it("should parse a variable definition and fill in defaults", () => {
         const parsed = variableDefinitionFormat.parse(

@@ -15,6 +15,7 @@
 import { z } from "zod";
 import semver from "semver";
 import { formatObject } from "./common.js";
+import type { Requirements, UnmetRequirement } from "../types.js";
 
 /**
  * Reads a version range as a requirement states it, or `undefined` when it is not one. A range is
@@ -60,27 +61,6 @@ export const requirementsSchema = formatObject({
   /** npm plugins, by package name, each with the versions the file can be used with. */
   plugins: z.record(z.string().min(1, "a plugin name must not be empty"), requirementRangeSchema).optional(),
 });
-
-/** A validated `requires` block. */
-export type Requirements = z.infer<typeof requirementsSchema>;
-
-/** One requirement that what is running does not meet. */
-export type UnmetRequirement =
-  | {
-      readonly kind: "sous";
-      /** The range required. */
-      readonly range: string;
-      /** The running Sous's version. */
-      readonly running: string;
-    }
-  | {
-      readonly kind: "plugin";
-      readonly plugin: string;
-      /** The range required. */
-      readonly range: string;
-      /** The version loaded, when one is, outside the range; absent when the plugin is not loaded. */
-      readonly installed?: string;
-    };
 
 /** What is running, as `unmetRequirements` compares requirements with it. */
 export interface RunningSoftware {
