@@ -17,6 +17,7 @@
  */
 
 import path from "node:path";
+import { describeIgnored, inFile } from "@sous-io/sous-plugin-formats";
 import type { FormatParser, FormatsManifests, NamespaceManifest, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
 import type {
@@ -324,8 +325,9 @@ export class RecipeFinder implements RecipesFinder {
         }
 
         const raw = await this.parseTreeFile(reader, file);
+        const name = reader.nameOf(relativeIn(reader, file));
         const warnings: string[] = [];
-        const manifest = this.deps.recipeManifest.parse(raw, reader.nameOf(relativeIn(reader, file)), (message) => warnings.push(message));
+        const manifest = this.deps.recipeManifest.parse(raw, name, (item) => warnings.push(describeIgnored(inFile(item, name, this.deps.recipeManifest.label))));
 
         return { path: file, manifest, raw, warnings };
     }

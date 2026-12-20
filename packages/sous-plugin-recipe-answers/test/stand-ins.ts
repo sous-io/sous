@@ -218,7 +218,7 @@ export const definitionParser: FormatParser<VariableDefinition> = {
             return { issues };
         }
 
-        return { value: { required: true, secret: false, scope: "shared", ...raw } as VariableDefinition };
+        return { value: { required: true, secret: false, scope: "shared", ...raw } as VariableDefinition, ignored: [] };
     },
 };
 

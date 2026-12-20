@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { definePlugin, IntentOutputs, jsonSchema, scriptedPrompter, type Context, type SousError } from "@sous-io/sous-plugin-api";
 import type { PluginsInstallInput } from "@sous-io/sous-plugin-update/types";
 import { cleanTemp, fakeHost, fakeUrl, hashOf, indexFile, startEngine, tempDir, writeRecipe, type FakeRepo } from "../part-b/helpers.js";
-import { ensureRequiredPlugins, unmetRequirements, type RequirementFlags } from "../../src/part-a/required-plugins.js";
+import { ensureRequiredPlugins, unmetPluginRequirements, type RequirementFlags } from "../../src/part-a/required-plugins.js";
 import type { ResolvedRecipe } from "../../src/types.js";
 
 const URL = fakeUrl("acme", "recipes");
@@ -135,8 +135,17 @@ describe("ensureRequiredPlugins()", () => {
     });
 });
 
-describe("unmetRequirements()", () => {
+describe("unmetPluginRequirements()", () => {
+    /**
+     * Each plugin requirement the loaded plugins do not meet is returned with its recipe; whether
+     * one is met is decided in sous-plugin-formats.
+     *
+     * unmetPluginRequirements([{ recipe: "a/b", plugins: { x: "^2.0.0" } }], [{ name: "x", version: "1.0.0" }], "1.7.0");
+     * // -> [{ recipe: "a/b", plugin: "x", range: "^2.0.0", installed: "1.0.0" }]
+     */
     it("should report a plugin outside its range with the version loaded", () => {
-        expect(unmetRequirements([{ recipe: "a/b", plugins: { x: "^2.0.0" } }], [{ name: "x", version: "1.0.0" }])).toEqual([{ recipe: "a/b", plugin: "x", range: "^2.0.0", installed: "1.0.0" }]);
+        expect(unmetPluginRequirements([{ recipe: "a/b", plugins: { x: "^2.0.0" } }], [{ name: "x", version: "1.0.0" }], "1.7.0")).toEqual([
+            { recipe: "a/b", plugin: "x", range: "^2.0.0", installed: "1.0.0" },
+        ]);
     });
 });

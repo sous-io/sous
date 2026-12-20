@@ -16,8 +16,8 @@
  */
 
 import { SousError, type Context } from "@sous-io/sous-plugin-api";
+import { unmetRequirements } from "@sous-io/sous-plugin-formats";
 import type {} from "@sous-io/sous-plugin-update/types";
-import semver from "semver";
 import type { ResolvedRecipe } from "../types.js";
 import type { RanFollowUp } from "./outputs.js";
 import { trustedRepos } from "./project.js";
@@ -60,27 +60,20 @@ function specsOf(unmet: readonly UnmetRequirement[]): string[] {
     return [...new Set(unmet.map((entry) => `${entry.plugin}@${entry.range}`))];
 }
 
-/** The requirements of some manifests the loaded plugins do not meet. */
-export function unmetRequirements(
+/**
+ * The plugin requirements of some manifests the loaded plugins do not meet, each with the recipe
+ * that states it. Whether one is met is decided by `unmetRequirements` (sous-plugin-formats).
+ */
+export function unmetPluginRequirements(
     required: ReadonlyArray<{ readonly recipe: string; readonly plugins: Readonly<Record<string, string>> }>,
     loaded: ReadonlyArray<{ readonly name: string; readonly version: string | undefined }>,
+    sousVersion: string,
 ): UnmetRequirement[] {
-    const unmet: UnmetRequirement[] = [];
-
-    for (const { recipe, plugins } of required) {
-        for (const [plugin, range] of Object.entries(plugins)) {
-            const found = loaded.find((entry) => entry.name === plugin);
-            const version = found?.version;
-
-            if (found !== undefined && (version === undefined || semver.satisfies(version, range, { includePrerelease: true }))) {
-                continue;
-            }
-
-            unmet.push({ recipe, plugin, range, ...(found === undefined || version === undefined ? {} : { installed: version }) });
-        }
-    }
-
-    return unmet;
+    return required.flatMap(({ recipe, plugins }) =>
+        unmetRequirements({ plugins: { ...plugins } }, { sous: sousVersion, plugins: loaded }).flatMap((unmet) =>
+            unmet.kind === "plugin" ? [{ recipe, plugin: unmet.plugin, range: unmet.range, ...(unmet.installed === undefined ? {} : { installed: unmet.installed }) }] : [],
+        ),
+    );
 }
 
 /**
@@ -207,7 +200,7 @@ export async function requiredPlugins(ctx: Context, resolved: readonly ResolvedR
 export async function ensureRequiredPlugins(ctx: Context, resolved: readonly ResolvedRecipe[], flags: RequirementFlags, ref: string): Promise<RanFollowUp | undefined> {
     // A dry run downloads what it has to read too, into its temporary directory (`recipes.index-cache`).
     const required = await requiredPlugins(ctx, resolved, true);
-    const unmet = required.length === 0 ? [] : unmetRequirements(required, ctx.engine.plugins());
+    const unmet = required.length === 0 ? [] : unmetPluginRequirements(required, ctx.engine.plugins(), ctx.engine.app.version);
 
     if (unmet.length === 0) {
         return undefined;
