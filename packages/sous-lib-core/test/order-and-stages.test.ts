@@ -278,10 +278,10 @@ describe("validation", () => {
     });
 
     /**
-     * An unknown top-level key, or a value against its schema, fails the build, naming the key and the
-     * contributor that set it.
+     * A value against its schema fails the build, naming the key and the contributor that set it.
+     * An unknown top-level key beside it is not one of the problems.
      */
-    it("should reject unknown keys and wrong values, naming who set them", async () => {
+    it("should reject wrong values, naming who set them", async () => {
         const { engine } = makeEngine([
             plugin("p", (sous) => {
                 sous.entities.add("config-key", {
@@ -298,11 +298,69 @@ describe("validation", () => {
         const error = (await engine.buildConfig().catch((caught: unknown) => caught)) as ConfigError;
 
         expect(error).toBeInstanceOf(ConfigError);
-        expect(error.message).toBe("The config is not valid (2 problems).");
-        expect(error.details).toEqual([
-            "mystery: Not a known config key; likely a typo. (set by confd/610-mac.jsonc)",
-            "diagrams.sourceGlob: Expected string, got number 3. (set by confd/610-mac.jsonc)",
+        expect(error.message).toBe("The config is not valid (1 problem).");
+        expect(error.details).toEqual(["diagrams.sourceGlob: Expected string, got number 3. (set by confd/610-mac.jsonc)"]);
+    });
+
+    /**
+     * An unknown top-level key is left out of the finished config and warned about once, naming the
+     * key, who set it and the running Sous version, so a config written for a newer Sous still loads.
+     *
+     * { diagrams: {}, mystery: true } set by confd/610-mac.jsonc
+     * // -> config { diagrams: {} }, warning: Sous ignored the config key "mystery", set by confd/610-mac.jsonc, ...
+     */
+    it("should drop an unknown top-level key and warn, naming the key and who set it", async () => {
+        const { engine, reporter } = makeEngine(
+            [
+                keysPlugin("diagrams"),
+                contributorsPlugin("p", [{ id: "confd/610-mac.jsonc", contribute: (config) => config.root().merge({ diagrams: {}, mystery: true }) }]),
+            ],
+            { app: { name: "sous", version: "1.2.3" } },
+        );
+
+        const built = await engine.buildConfig();
+
+        expect(built.has("mystery")).toBe(false);
+        expect(userKeys(built.value())).toEqual({ diagrams: {} });
+        expect(reporter.at("warning")).toEqual([
+            'Sous ignored the config key "mystery", set by confd/610-mac.jsonc, because Sous 1.2.3 does not know it. ' +
+                "It may be a typo, it may belong to a plugin that is not installed or is switched off in this project, " +
+                "or it may be a key that a newer version of Sous reads.",
         ]);
+    });
+
+    /**
+     * Every build of a process drops the key again, but the warning is given once per process.
+     *
+     * buildConfig(); buildConfig(); // -> one warning about "mystery"
+     */
+    it("should warn about the same unknown key once per process", async () => {
+        const { engine, reporter } = makeEngine([contributorsPlugin("p", [{ id: "c", contribute: (config) => config.root().merge({ mystery: 1 }) }])]);
+
+        await engine.buildConfig();
+        const second = await engine.buildConfig();
+
+        expect(second.has("mystery")).toBe(false);
+        expect(reporter.at("warning").filter((message) => message.includes('"mystery"'))).toHaveLength(1);
+    });
+
+    /**
+     * A key inside a known key is still judged by that key's schema: one that forbids other keys
+     * fails the build on an unknown nested key, as before.
+     */
+    it("should still reject an unknown nested key that the key's schema forbids", async () => {
+        const { engine, reporter } = makeEngine([
+            plugin("p", (sous) => {
+                sous.entities.add("config-key", { id: "diagrams", schema: jsonSchema({ type: "object", additionalProperties: false, properties: {} }) });
+                sous.config.contribute({ id: "c", contribute: (config) => config.root().merge({ diagrams: { mystery: true } }) });
+            }),
+        ]);
+
+        const error = (await engine.buildConfig().catch((caught: unknown) => caught)) as ConfigError;
+
+        expect(error).toBeInstanceOf(ConfigError);
+        expect(error.details).toEqual(["diagrams.mystery: Not a known key. (set by c)"]);
+        expect(reporter.at("warning")).toEqual([]);
     });
 
     /**

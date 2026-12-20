@@ -17,6 +17,7 @@ import { CORE_PLUGIN, currentPluginName } from "../util/names.js";
 import type { ActivePlugin, ContributorRecord } from "./build.js";
 import { primitiveTarget, WHAT_IF_PLUGIN } from "./build.js";
 import { type ListSegment, overlapsList } from "./harness-merge.js";
+import type { IgnoredConfigKey } from "./validate.js";
 
 /** What a built config is made of. */
 export interface BuiltConfigData {
@@ -38,6 +39,8 @@ export interface BuiltConfigData {
      * also names the changes each harness build made to them.
      */
     readonly mergedLists?: readonly (readonly ListSegment[])[];
+    /** The unknown top-level keys validation left out of `config`. Default `[]`. */
+    readonly ignoredKeys?: readonly IgnoredConfigKey[];
 }
 
 /** Every config build of one run: the one with no harness and one per harness. */
@@ -81,6 +84,14 @@ export class BuiltConfigImpl implements BuiltConfig {
     /** Every contributor's latest run, in the order their patches apply. */
     get records(): readonly ContributorRecord[] {
         return this.data.records;
+    }
+
+    /**
+     * The top-level keys this build left out of the config because no `config-key` entity names
+     * them, each with who set it. The merged config lists those of every build of the run, once.
+     */
+    get ignoredKeys(): readonly IgnoredConfigKey[] {
+        return this.data.ignoredKeys ?? [];
     }
 
     /** The ids of every harness that had its own build, sorted. */

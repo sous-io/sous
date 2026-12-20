@@ -58,7 +58,7 @@ import { ContributorRegistry } from "./config/contributor-registry.js";
 import { CORE_CONFIG_KEYS } from "./config/core-keys.js";
 import { CORE_HARNESS_LISTS, HARNESS_LIST_KIND, type HarnessListEntity, mergeHarnessBuilds, parseListPath } from "./config/harness-merge.js";
 import { entitySignature, type View } from "./config/reads.js";
-import { validateConfig } from "./config/validate.js";
+import { type IgnoredConfigKey, ignoredKeyWarning, validateConfig } from "./config/validate.js";
 import { type CallHost, type CallState, ChainState, configOf, createContext } from "./context.js";
 import { EntityRegistry, EntitySnapshot, type StoredEntity } from "./entities/entity-registry.js";
 import { EventBus, type StoredListenerFn } from "./events/event-bus.js";
@@ -560,11 +560,12 @@ export class Engine {
         await this.checkDependencies(outcome.active);
 
         const entities = new EntitySnapshot(this.entityRegistry.recheck(outcome.entities.allRecords()), () => this.kindNames());
-        const config = await this.validate(outcome, entities);
+        const { config, ignored } = await this.validate(outcome, entities);
         const built = this.makeBuilt({
             buildNumber,
             whatIf,
             config,
+            ignoredKeys: ignored,
             entities,
             records: outcome.records,
             active: outcome.active,
@@ -574,6 +575,10 @@ export class Engine {
         });
 
         this.reportBuildWarnings(outcome, entities, harness);
+
+        for (const key of ignored) {
+            this.warnOnce(ignoredKeyWarning(key, this.app.version));
+        }
 
         return built;
     }
@@ -684,6 +689,7 @@ export class Engine {
             harness: NO_HARNESS,
             family,
             mergedLists: lists,
+            ignoredKeys: mergedIgnoredKeys([noHarness, ...byHarness.values()]),
         });
     }
 
@@ -737,7 +743,11 @@ export class Engine {
         };
     }
 
-    private async validate(outcome: BuildOutcome, entities: EntitySnapshot): Promise<Readonly<JsonObject>> {
+    /**
+     * Checks a build's values and fills in their defaults. A problem stops the build; an unknown
+     * top-level key is only left out, and returned in `ignored` for the caller to report.
+     */
+    private async validate(outcome: BuildOutcome, entities: EntitySnapshot): Promise<{ config: Readonly<JsonObject>; ignored: IgnoredConfigKey[] }> {
         const keys = entities.records("config-key") as StoredEntity[];
         const result = await this.timer.measure("config.validate", "config", undefined, () =>
             validateConfig(outcome.config, keys, (path) => {
@@ -759,7 +769,7 @@ export class Engine {
             });
         }
 
-        return deepFreeze(result.config);
+        return { config: deepFreeze(result.config), ignored: result.ignored };
     }
 
     /** A file as messages name it: from the project's root when it is inside it (`.sous/sous.config.js`), else in full. */
@@ -1692,6 +1702,21 @@ function hashOf(config: Readonly<JsonObject>, entities: EntitySnapshot): string 
 }
 
 /** The ids of the harnesses a build registered, sorted. */
+/** The ignored keys of every build of a run, each key and setter once, in the order first met. */
+function mergedIgnoredKeys(builds: readonly BuiltConfigImpl[]): IgnoredConfigKey[] {
+    const seen = new Map<string, IgnoredConfigKey>();
+
+    for (const ignored of builds.flatMap((built) => built.ignoredKeys)) {
+        const id = JSON.stringify([ignored.key, ignored.setBy]);
+
+        if (!seen.has(id)) {
+            seen.set(id, ignored);
+        }
+    }
+
+    return [...seen.values()];
+}
+
 function harnessIdsOf(built: BuiltConfigImpl): string[] {
     return built.entities
         .records(HARNESS_KIND)
