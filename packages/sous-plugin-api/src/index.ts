@@ -28,12 +28,14 @@ export {
     isSousError,
     isSousErrorOfKind,
     LoopError,
+    NeedsNewerSousError,
     NonInteractiveError,
     NotFoundError,
     PluginError,
     SousError,
+    SousRequirementError,
 } from "./errors.js";
-export type { InputIssue, SousErrorKind, SousErrorOptions } from "./errors.js";
+export type { InputIssue, NeedsNewerSousFacts, SousErrorKind, SousErrorOptions, SousRequirementFacts } from "./errors.js";
 
 export { nonInteractivePrompter, scriptedPrompter } from "./prompter.js";
 export type * from "./prompter.js";

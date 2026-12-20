@@ -50,6 +50,94 @@ export class ConfigError extends SousError {
     override readonly sousErrorKind: SousErrorKind = "config";
 }
 
+/** What `NeedsNewerSousError` records about the file it refused. */
+export interface NeedsNewerSousFacts {
+    /** The file, as a path or another label naming where it came from. */
+    readonly file: string;
+    /** The format's name, a Title Case proper noun: `Recipe Manifest`, `Lockfile`. */
+    readonly format: string;
+    /** The format version the file is written in. */
+    readonly found: number;
+    /** The newest version of that format this Sous reads. */
+    readonly newest: number;
+    /** The running Sous's version. */
+    readonly running: string;
+}
+
+/**
+ * A file is written in a newer version of its format than this Sous reads, so Sous refuses to read
+ * it rather than misread it, and never changes it. The message names the file and both versions,
+ * and ends by naming `sous upgrade`, the command that installs a newer Sous.
+ *
+ * ```text
+ * The file /work/.sous/sous.lock.json is written in Lockfile Format Version 2, and this Sous
+ * (version 1.7.0) reads Lockfile Format Version 1 at the newest. Sous did not change the file. Run
+ * "sous upgrade" to install a newer Sous.
+ * ```
+ */
+export class NeedsNewerSousError extends ConfigError {
+    /** The file it refused. */
+    readonly file: string;
+    /** The format's name, in Title Case. */
+    readonly format: string;
+    /** The format version the file is written in. */
+    readonly found: number;
+    /** The newest version of the format this Sous reads. */
+    readonly newest: number;
+    /** The running Sous's version. */
+    readonly running: string;
+
+    constructor(facts: NeedsNewerSousFacts, options: SousErrorOptions = {}) {
+        super(
+            `The file ${facts.file} is written in ${facts.format} Format Version ${facts.found}, and this Sous ` +
+                `(version ${facts.running}) reads ${facts.format} Format Version ${facts.newest} at the newest. ` +
+                `Sous did not change the file. Run "sous upgrade" to install a newer Sous.`,
+            options,
+        );
+        this.file = facts.file;
+        this.format = facts.format;
+        this.found = facts.found;
+        this.newest = facts.newest;
+        this.running = facts.running;
+    }
+}
+
+/** What `SousRequirementError` records about the requirement this Sous does not meet. */
+export interface SousRequirementFacts {
+    /** What states the requirement, as the message opens with it: a file path, or a recipe key (`acme/widget`). */
+    readonly subject: string;
+    /** The range of Sous versions it requires, as stored: `>=1.8.0`. */
+    readonly range: string;
+    /** The running Sous's version. */
+    readonly running: string;
+}
+
+/**
+ * A file or a recipe states that it requires a range of Sous versions the running Sous is outside.
+ * The message names what states it, the range and the running version, and ends by naming
+ * `sous upgrade`.
+ *
+ * ```text
+ * acme/widget requires Sous >=1.8.0, and this is Sous 1.7.0. Run "sous upgrade" to install a
+ * newer Sous.
+ * ```
+ */
+export class SousRequirementError extends ConfigError {
+    /** What states the requirement. */
+    readonly subject: string;
+    /** The range it requires. */
+    readonly range: string;
+    /** The running Sous's version. */
+    readonly running: string;
+
+    constructor(facts: SousRequirementFacts, options: SousErrorOptions = {}) {
+        super(`${facts.subject} requires Sous ${facts.range}, and this is Sous ${facts.running}. Run "sous upgrade" to install a newer Sous.`, options);
+        this.subject = facts.subject;
+        this.range = facts.range;
+        this.running = facts.running;
+    }
+}
+
 /** One problem with an intent's input, or a config value: where, and what. */
 export interface InputIssue {
     /** Where, as a path string (`ref`, `targets[2].id`); `""` for the value itself. */

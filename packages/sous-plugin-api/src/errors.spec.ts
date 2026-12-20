@@ -7,10 +7,12 @@ import {
     isSousError,
     isSousErrorOfKind,
     LoopError,
+    NeedsNewerSousError,
     NonInteractiveError,
     NotFoundError,
     PluginError,
     SousError,
+    SousRequirementError,
 } from "./errors.js";
 
 describe("SousError", () => {
@@ -50,6 +52,42 @@ describe("SousError", () => {
         expect(new NonInteractiveError("Sure?", "--yes")).toMatchObject({ question: "Sure?", answeredBy: "--yes", exitCode: 1 });
         expect(new CancelledError("build", "no").message).toBe('"build" was cancelled: no');
         expect(new CancelledError("build", "no", "guard")).toMatchObject({ target: "build", reason: "no", cancelledBy: "guard" });
+    });
+});
+
+describe("NeedsNewerSousError", () => {
+    /**
+     * NeedsNewerSousError is a config error that names the file, the format and both versions, says
+     * Sous left the file alone, and ends by naming "sous upgrade".
+     *
+     * new NeedsNewerSousError({ file: "/p/sous.lock.json", format: "Lockfile", found: 2, newest: 1, running: "1.7.0" }).message;
+     * // -> 'The file /p/sous.lock.json is written in Lockfile Format Version 2, ... Run "sous upgrade" to install a newer Sous.'
+     */
+    it("should name the file and both versions, and end by naming sous upgrade", () => {
+        const error = new NeedsNewerSousError({ file: "/p/sous.lock.json", format: "Lockfile", found: 2, newest: 1, running: "1.7.0" });
+
+        expect(error).toBeInstanceOf(ConfigError);
+        expect(error).toMatchObject({ name: "NeedsNewerSousError", sousErrorKind: "config", file: "/p/sous.lock.json", format: "Lockfile", found: 2, newest: 1, running: "1.7.0" });
+        expect(error.message).toBe(
+            'The file /p/sous.lock.json is written in Lockfile Format Version 2, and this Sous (version 1.7.0) reads Lockfile Format Version 1 at the newest. Sous did not change the file. Run "sous upgrade" to install a newer Sous.',
+        );
+    });
+});
+
+describe("SousRequirementError", () => {
+    /**
+     * SousRequirementError is a config error that names what states the requirement, the range and
+     * the running version, and ends by naming "sous upgrade".
+     *
+     * new SousRequirementError({ subject: "acme/widget", range: ">=1.8.0", running: "1.7.0" }).message;
+     * // -> 'acme/widget requires Sous >=1.8.0, and this is Sous 1.7.0. Run "sous upgrade" to install a newer Sous.'
+     */
+    it("should name the subject, the range and the running version", () => {
+        const error = new SousRequirementError({ subject: "acme/widget", range: ">=1.8.0", running: "1.7.0" });
+
+        expect(error).toBeInstanceOf(ConfigError);
+        expect(error).toMatchObject({ subject: "acme/widget", range: ">=1.8.0", running: "1.7.0" });
+        expect(error.message).toBe('acme/widget requires Sous >=1.8.0, and this is Sous 1.7.0. Run "sous upgrade" to install a newer Sous.');
     });
 });
 
