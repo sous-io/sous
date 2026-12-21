@@ -29,7 +29,8 @@ describe("ignoredFixedBy()", () => {
     /**
      * Who can fix a file is worked out from its format and where it is: Sous's own files, published
      * files (an index, a store entry, a file read from a git commit), and the user's (the project's
-     * recipes, a linked folder, the project's own repository manifest).
+     * recipes, a linked folder, the project's own repository manifest, the machine-wide
+     * `global.config.jsonc`).
      *
      * ignoredFixedBy({ file: "<root>/.sous/recipes/local/lint/sous.recipe.yaml", format: "recipe manifest" }, root); // -> "project"
      */
@@ -47,6 +48,7 @@ describe("ignoredFixedBy()", () => {
         expect(at(path.join(root, ".sous/sous.lock.json"), "lockfile")).toBe("sous");
         expect(at(path.join(tmp.path, "home/sous.links.json"), "links map")).toBe("sous");
         expect(at(path.join(storeEntry, ".sous.entry.json"), "store entry marker")).toBe("sous");
+        expect(at(path.join(tmp.path, "home/global.config.jsonc"), "machine-wide config file")).toBe("project");
     });
 });
 

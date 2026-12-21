@@ -114,7 +114,11 @@ export interface GlobalConfig {
 /** One entry, read and checked. */
 export interface ListedOverride {
     readonly kind: OverrideKind;
-    /** Its place in its list, from 0. */
+    /**
+     * Its place in its list as written in the file, from 0. An entry this Sous could not read is
+     * left out of what is read but keeps its place, so the entries after it keep theirs, and
+     * `removeAt(index)` on the file removes this entry.
+     */
     readonly index: number;
     /** `load` as written. */
     readonly load: string;

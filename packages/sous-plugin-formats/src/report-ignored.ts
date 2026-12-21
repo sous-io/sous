@@ -1,8 +1,9 @@
 /**
  * Saying what the parsers left out, once a command has run, by who can fix the file:
  *
- * - `project`: a file the user wrote in this project (a manifest of one of the project's own
- *   recipes, in the project or in a linked folder): a warning, on every command that read it.
+ * - `project`: a file the user wrote (a manifest of one of the project's own recipes, in the
+ *   project or in a linked folder, or the machine-wide `$SOUS_HOME/global.config.jsonc`): a
+ *   warning, on every command that read it.
  * - `publisher`: a file someone else published (a subscribed recipe's manifest in the store, a
  *   repository's manifest or index): one debug line, since the user cannot change it.
  * - `sous`: a file Sous writes itself (a lockfile, a store entry marker, a links map): one debug
@@ -46,8 +47,8 @@ function isInside(file: string, directory: string): boolean {
  * - A manifest read from a git commit (its file is a label such as `1a2b3c:sous.repo.yaml`, not an
  *   absolute path) or from a recipe store entry (a folder holding a store entry marker) is its
  *   publisher's.
- * - A repository manifest is the user's only inside `root`; any other manifest on disk (a recipe in
- *   the project, a linked folder) is the user's.
+ * - A repository manifest is the user's only inside `root`; any other file on disk (a recipe in
+ *   the project, a linked folder, the machine-wide `$SOUS_HOME/global.config.jsonc`) is the user's.
  *
  * ```ts
  * ignoredFixedBy({ file: "/work/app/.sous/recipes/lint/sous.recipe.yaml", format: "recipe manifest", ... }, "/work/app");

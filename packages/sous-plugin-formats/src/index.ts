@@ -182,7 +182,14 @@ export {
     VARIABLE_NAME_PATTERN,
     ENV_VAR_NAME_PATTERN,
     stableJsonStringify,
+    checkFormat,
+    droppableList,
+    droppableMap,
+    formatObject,
+    parseFormat,
+    readFormat,
 } from "./formats/common.js";
+export type { FormatInfo, FormatRead } from "./formats/common.js";
 export type { DependencyRefChecker, PossibleContentGroup } from "./formats/recipe-manifest.js";
 export {
     branchValues,
