@@ -67,19 +67,19 @@ export const reposPlugin = definePlugin({
 });
 
 /** A plugin adding its own global argument, read back through ctx.globals. */
-export const verbosePlugin = definePlugin({
-    name: "sous-plugin-verbose",
+export const detailedPlugin = definePlugin({
+    name: "sous-plugin-detailed",
 
     register(sous) {
         sous.entities.add("cli-global-argument", {
-            id: "verbose",
+            id: "detailed",
             schema: jsonSchema({ type: "boolean", default: false }),
             description: "Print more detail",
         });
         sous.intents.add({
             intent: "show.globals",
             summary: "Show the global arguments",
-            handle: (_input, ctx) => data({ verbose: ctx.globals.verbose ?? false, debug: ctx.globals.debug ?? false }),
+            handle: (_input, ctx) => data({ detailed: ctx.globals.detailed ?? false, debug: ctx.globals.debug ?? false }),
         });
     },
 });
