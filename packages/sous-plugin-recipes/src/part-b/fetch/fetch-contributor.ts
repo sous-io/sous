@@ -23,7 +23,7 @@
  */
 
 import path from "node:path";
-import { NeedsNewerSousError, type ConfigBuilder, type ContributorDefinition } from "@sous-io/sous-plugin-api";
+import { NeedsNewerSousError, type ConfigBuilder, type ContributorDefinition, type RunPlan } from "@sous-io/sous-plugin-api";
 import type { FormatsManifests, IndexFile, IndexVersion, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
 import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, SOUS_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
@@ -42,6 +42,27 @@ import { notInForceAfterMove, trustedWithMoved } from "../moved/moved.js";
 
 /** The intent of `sous update`, which moves a pin this Sous cannot use rather than stopping at it. */
 const UPDATE_INTENT = "update";
+
+/** The intent of `sous build`, which runs `update` first when its input says `update: true` (`--update`). */
+const BUILD_INTENT = "build";
+
+/**
+ * Whether the command about to run moves the lockfile's pins before it uses them: `sous update`, and
+ * `sous build --update`, which runs the same update first. The config build leaves a pinned version
+ * this Sous cannot use out for such a command instead of stopping, so the update can move the pin up
+ * to a newer usable version, or stop with its own message when there is none.
+ *
+ * ```ts
+ * updatesPinsFirst({ intent: updateDefinition });                            // -> true
+ * updatesPinsFirst({ intent: buildDefinition, input: { update: true } });    // -> true
+ * updatesPinsFirst({ intent: buildDefinition, input: {} });                  // -> false
+ * ```
+ */
+export function updatesPinsFirst(plan: RunPlan | undefined): boolean {
+    const intent = plan?.intent?.intent;
+
+    return intent === UPDATE_INTENT || (intent === BUILD_INTENT && plan?.input?.update === true);
+}
 
 /** This plugin's options, under `plugins.options."@sous-io/sous-plugin-recipes"`. */
 export interface RecipesPluginOptions {
@@ -103,13 +124,13 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             const download = runtime.downloadsRecipeFiles(config.plan);
             const recipes = await activeRecipes(runtime, config, lockfile, reached, projectRecipes, repos, project.sousDir, download);
             // A pinned version this Sous cannot use is no download failure: it stops the command, except
-            // `sous update`, which moves the pin itself.
+            // one that moves the pin itself first.
             const unusable = recipes.failed.find((failure) => pinnedUnusableFactsOf(failure.error) !== undefined);
             const failed = recipes.failed.filter((failure) => pinnedUnusableFactsOf(failure.error) === undefined);
 
             runtime.noteLeftOut(download ? 0 : recipes.failed.length);
 
-            if (download && unusable !== undefined && config.plan?.intent?.intent !== UPDATE_INTENT) {
+            if (download && unusable !== undefined && !updatesPinsFirst(config.plan)) {
                 throw unusable.error;
             }
 

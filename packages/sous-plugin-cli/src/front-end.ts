@@ -229,8 +229,8 @@ export function commandLineNeedsConfig(engine: EngineHandle, argv: readonly stri
  * later plugin adds, say), so the config build cannot hold anything back for it.
  *
  * ```ts
- * commandLinePlan(engine, ["repo", "list"]);        // { intent: <the repo.list definition>, globals: { ... } }
- * commandLinePlan(engine, ["build", "--dry-run"]);  // { intent: <the build definition>, dryRun: true, globals: { ... } }
+ * commandLinePlan(engine, ["repo", "list"]);        // { intent: <the repo.list definition>, globals: { ... }, input: {} }
+ * commandLinePlan(engine, ["build", "--dry-run"]);  // { intent: <the build definition>, dryRun: true, globals: { ... }, input: { dryRun: true } }
  * commandLinePlan(engine, ["--help"]);              // { intent: undefined, globals: { ... } }
  * commandLinePlan(engine, ["acme", "deploy"]);      // undefined
  * ```
@@ -247,7 +247,7 @@ export function commandLinePlan(engine: EngineHandle, argv: readonly string[]): 
         case "run": {
             const definition = engine.intents.get(line.command.intent)?.definition;
 
-            return definition === undefined ? undefined : { intent: definition, ...(line.input.dryRun === true ? { dryRun: true } : {}), globals: line.globals };
+            return definition === undefined ? undefined : { intent: definition, ...(line.input.dryRun === true ? { dryRun: true } : {}), globals: line.globals, input: line.input };
         }
         default:
             return undefined;

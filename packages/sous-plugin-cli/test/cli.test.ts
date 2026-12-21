@@ -361,6 +361,20 @@ describe("the CLI front end", () => {
         });
 
         /**
+         * The plan also carries the intent's input as the command line gave it, so a contributor can
+         * honor what the command will do (`sous build --update` runs an update first).
+         *
+         * plan(["repo", "add", "x", "--name", "acme"]).input  // -> { url: "x", name: "acme" }
+         */
+        it("should give the config build the command's input in its plan", async () => {
+            const engine = createEngine({ builtIns: [createCliPlugin({ io: () => fakeIo() }), reposPlugin], env: {}, app: { name: "sous", version: "9.8.7" } });
+
+            await engine.buildConfig();
+
+            expect(engine.frontEnd("cli").plan(["repo", "add", "x", "--name", "acme"])?.input).toMatchObject({ url: "x", name: "acme" });
+        });
+
+        /**
          * `--verbose` is a second name for `--debug`: the handler sees `debug`, and help lists it on
          * `--debug`'s line.
          *

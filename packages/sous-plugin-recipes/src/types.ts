@@ -937,7 +937,7 @@ export interface ResolveResult {
     /**
      * The recipes for which a newer version in range was left out because this Sous cannot use it,
      * each with the version taken instead, by key. Absent or empty when none was. The command
-     * layer prints one sentence for each (`heldBackMessage`, `part-b/resolver/usability.ts`).
+     * layer prints each one's `message`.
      */
     readonly heldBack?: readonly HeldBackVersion[];
     /**
@@ -975,6 +975,41 @@ export interface HeldBackVersion {
     readonly usingFormat: number;
     /** The running Sous's version. */
     readonly sousVersion: string;
+    /**
+     * The sentence a command prints for it, in the maintainer's wording:
+     * `tooling/lint 1.4.0 requires Sous >=1.9.0; using tooling/lint 1.3.2, instead. Run "sous upgrade" to use tooling/lint 1.4.0.`
+     */
+    readonly message: string;
+}
+
+/** What stops a command because the lockfile pins a version this Sous cannot use. */
+export interface PinnedUnusableFacts {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    /** The pinned version. */
+    readonly version: string;
+    readonly reason: UnusableReason;
+    /** The running Sous's version. */
+    readonly sousVersion: string;
+    /** Where the format version was read, when it was read from a file: the manifest's path. */
+    readonly file?: string;
+}
+
+/** Which command a pinned version this Sous cannot use stops: a build, or `sous update`. */
+export type PinnedUnusablePurpose = "build" | "update";
+
+/**
+ * What the error carries that stops a command because the lockfile pins a version this Sous cannot
+ * use. `recipes.resolver` (`resolve`, `resolveSubscriptions`), `recipes.lock` (`restore`) and the
+ * config build throw it; its message and details are the full message of the maintainer's wording.
+ * A caller that turns their other errors into a printed problem lets this one through, recognized by
+ * `pinned`, since it must stop the command. Two of its classes are also a `SousRequirementError`
+ * (an unmet `requires.sous`) or a `NeedsNewerSousError` (a newer Recipe Manifest Format); the third,
+ * an index entry or store entry this Sous cannot read at all, is a `ConfigError`.
+ */
+export interface PinnedUnusableStop {
+    readonly pinned: PinnedUnusableFacts;
+    readonly purpose: PinnedUnusablePurpose;
 }
 
 /** One version an index publishes in a form this Sous cannot read, so reading the index left it out. */

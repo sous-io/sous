@@ -14,7 +14,9 @@ import semver from "semver";
 import { ConfigError, NeedsNewerSousError, SousRequirementError, skipsSousVersionChecks, sousRequirementChoices, type CheckSwitchSource } from "@sous-io/sous-plugin-api";
 import { RECIPE_MANIFEST_FORMAT_VERSION, satisfiesRequirement } from "@sous-io/sous-plugin-formats";
 import type { IgnoredInFile, IndexVersion } from "@sous-io/sous-plugin-formats/types";
-import type { HeldBackVersion, LeftOutVersion, UnusableReason } from "../../types.js";
+import type { HeldBackVersion, LeftOutVersion, PinnedUnusableFacts, PinnedUnusablePurpose, UnusableReason } from "../../types.js";
+
+export type { PinnedUnusableFacts, PinnedUnusablePurpose } from "../../types.js";
 
 /** The name of the recipe manifest's format in messages. */
 const MANIFEST_FORMAT = "Recipe Manifest Format";
@@ -265,7 +267,7 @@ function needs(key: string, version: string, reason: UnusableReason, sousVersion
  * tooling/lint 1.4.0 requires Sous >=1.9.0; using tooling/lint 1.3.2, instead. Run "sous upgrade" to use tooling/lint 1.4.0.
  * ```
  */
-export function heldBackMessage(held: HeldBackVersion): string {
+export function heldBackMessage(held: Omit<HeldBackVersion, "message">): string {
     const upgrade = `Run "sous upgrade" to use ${held.key} ${held.version}.`;
     const opening = needs(held.key, held.version, held.reason, held.sousVersion);
 
@@ -307,22 +309,6 @@ export function noUsableVersionMessage(key: string, version: string, reason: Unu
 export function leftOutMessage(entry: LeftOutVersion): string {
     return `${entry.repo} publishes ${entry.key} ${entry.version} in a form this version of Sous cannot read.`;
 }
-
-/** What stops a command because the lockfile pins a version this Sous cannot use. */
-export interface PinnedUnusableFacts {
-    /** `namespace/recipe`. */
-    readonly key: string;
-    /** The pinned version. */
-    readonly version: string;
-    readonly reason: UnusableReason;
-    /** The running Sous's version. */
-    readonly sousVersion: string;
-    /** Where the format version was read, when it was read from a file: the manifest's path. */
-    readonly file?: string;
-}
-
-/** Which command a pinned version this Sous cannot use stops: a build, or `sous update`. */
-export type PinnedUnusablePurpose = "build" | "update";
 
 /**
  * The message that stops a command whose lockfile pins a version this Sous cannot use, and the

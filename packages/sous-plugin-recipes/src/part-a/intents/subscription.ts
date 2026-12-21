@@ -70,7 +70,7 @@ import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
 import { publishedOrRetired } from "../../part-b/support.js";
-import { heldBackMessage, leftOutMessage, sousVersionFacts } from "../../part-b/resolver/usability.js";
+import { leftOutMessage, sousVersionFacts } from "../../part-b/resolver/usability.js";
 import { subscriptionListOutputs } from "./catalog-outputs.js";
 import { settingInEffect } from "../settings/version-setting-entities.js";
 import {
@@ -937,7 +937,7 @@ function reportVersionChoices(reporter: Reporter, result: { readonly heldBack?: 
     }
 
     for (const held of result.heldBack ?? []) {
-        reporter.warning(heldBackMessage(held));
+        reporter.warning(held.message);
     }
 }
 

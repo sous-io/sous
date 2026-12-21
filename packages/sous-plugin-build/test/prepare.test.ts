@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ConfigError, SousRequirementError } from "@sous-io/sous-plugin-api";
 import type { BuildPrepareResult } from "../src/types.js";
 import { isLocked } from "../src/prepare.js";
 import { harness, locked, plugin } from "./helpers.js";
@@ -22,7 +23,7 @@ describe("build.prepare", () => {
 
         expect(result.locked.added).toEqual([{ key: "acme/jira", to: "1.0.0" }]);
         expect(h.world.lockfile.recipes["acme/jira"]?.version).toBe("1.0.0");
-        expect(h.world.resolveCalls[0]).toEqual({ keep: {}, keepPins: {}, download: true });
+        expect(h.world.resolveCalls[0]).toEqual({ keep: {}, keepPins: {}, download: true, checks: "passed" });
 
         await h.run("build.prepare", { offline: true });
         expect(h.engine.config.buildNumber).toBeGreaterThan(before);
@@ -492,5 +493,92 @@ describe("isLocked()", () => {
         const result = await h.run<BuildPrepareResult>("build.prepare", { offline: true });
 
         expect(result.retired).toEqual([widget]);
+    });
+});
+
+describe("build.prepare with versions this Sous cannot use", () => {
+    const HELD_BACK = 'acme/jira 1.4.0 requires Sous >=1.9.0; using acme/jira 1.3.2, instead. Run "sous upgrade" to use acme/jira 1.4.0.';
+
+    /**
+     * A resolve whose result the build writes says each newer version in range it held back, once,
+     * in the resolver's own words, and passes the chain's switches (`checks`) so
+     * `--skip-sous-version-checks` reaches it.
+     *
+     * subscriptions: { acme: {} }, lockfile empty, 1.4.0 held back // -> warning HELD_BACK, once
+     */
+    it("should say once which newer version a resolve held back", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { acme: {} } };
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.3.2" } };
+                world.heldBack = [
+                    {
+                        key: "acme/jira",
+                        repo: "acme",
+                        version: "1.4.0",
+                        reason: { kind: "requires-sous", range: ">=1.9.0" },
+                        using: "1.3.2",
+                        usingFormat: 1,
+                        sousVersion: "1.8.3",
+                        message: HELD_BACK,
+                    },
+                ];
+            },
+        });
+
+        await h.run<BuildPrepareResult>("build.prepare", { offline: true });
+
+        expect(h.reporter.at("warning").filter((message) => message === HELD_BACK)).toHaveLength(1);
+        expect(h.world.resolveCalls[0]?.checks).toBe("passed");
+    });
+
+    /**
+     * A resolve that stops at a pinned version this Sous cannot use stops the build with that
+     * message, instead of being printed as a problem and built around; so does an unmet Sous
+     * requirement, and a pinned entry this Sous cannot read at all (a `ConfigError` with `pinned`).
+     *
+     * resolve throws "acme/jira is pinned at 1.4.0 ..." // -> build.prepare rejects with it
+     */
+    it("should stop at a pinned version this Sous cannot use, with its message", async () => {
+        const pinned = { key: "acme/jira", version: "1.4.0", reason: { kind: "unreadable-entry" as const }, sousVersion: "1.8.3" };
+        const errors = [
+            Object.assign(new ConfigError("acme/jira is pinned at 1.4.0 for this project, via the project lockfile. That version is published in a form your current version of Sous (1.8.3) cannot read."), {
+                pinned,
+                purpose: "build",
+            }),
+            new SousRequirementError("acme/jira is pinned at 1.4.0 for this project, via the project lockfile.", { subject: "acme/jira", range: ">=1.9.0", running: "1.8.3" }),
+        ];
+
+        for (const error of errors) {
+            const h = await harness({
+                world: (world) => {
+                    world.config = { subscriptions: { acme: {} } };
+                    world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.4.0" } };
+                    world.resolveError = error;
+                },
+            });
+
+            await expect(h.run<BuildPrepareResult>("build.prepare", { offline: true })).rejects.toBe(error);
+            expect(h.world.lockWrites).toEqual([]);
+        }
+    });
+
+    /**
+     * Any other resolve error is still printed as a problem, and the build goes on.
+     *
+     * resolve throws "the network is down" // -> problem "Sous could not work out which version of 'acme' to use, ..."
+     */
+    it("should still print any other resolve error as a problem", async () => {
+        const h = await harness({
+            world: (world) => {
+                world.config = { subscriptions: { acme: {} } };
+                world.published = { "acme/jira": { repo: "acme", namespace: "acme", version: "1.4.0" } };
+                world.resolveError = new Error("the network is down");
+            },
+        });
+
+        await h.run<BuildPrepareResult>("build.prepare", { offline: true });
+
+        expect(h.reporter.at("warning")).toContain("Sous could not work out which version of 'acme' to use, so nothing from it was compiled.\n  the network is down");
     });
 });

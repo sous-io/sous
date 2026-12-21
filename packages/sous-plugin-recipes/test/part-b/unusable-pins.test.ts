@@ -2,7 +2,9 @@
  * Building the config of a project whose lockfile pins a recipe version this Sous cannot use: the
  * build stops with the pinned-version message, whatever the plugin option `fetch.missing` says,
  * whether the index entry says so before any download or the manifest says so once the files are
- * here. `sous update` leaves such a recipe out instead, since it moves the pin itself. The engine
+ * here. `sous update` and `sous build --update` leave such a recipe out instead, since the update
+ * moves the pin itself. `--skip-sous-version-checks` gets past a `requires.sous`, never past a
+ * newer manifest format. The engine
  * here runs as Sous 0.0.0, so `requires.sous: ">=1.9.0"` excludes it.
  */
 
@@ -110,6 +112,23 @@ describe("building the config with a pinned version this Sous cannot use", () =>
         const { engine } = await startEngine({ root, home, data: config, hosts: [fakeHost([repo], calls)], plan: { intent: update } });
 
         expect(engine.config.entities.list("active-recipe")).toEqual([]);
+    });
+
+    /**
+     * `sous build --update` runs the same update first, so its config build leaves such a pin out
+     * too, and the update can move it; a plain `sous build` stops.
+     *
+     * plan { intent: build, input: { update: true } } // -> builds, workflow/alpha left out
+     * plan { intent: build, input: {} }               // -> PinnedRequirementError
+     */
+    it("should leave the pinned recipe out for sous build --update, and stop for a plain sous build", async () => {
+        publish({ requires: { sous: ">=1.9.0" } });
+
+        const build = { intent: "build", needsRecipeFiles: true } as IntentDefinition;
+        const { engine } = await startEngine({ root, home, data: config, hosts: [fakeHost([repo], calls)], plan: { intent: build, input: { update: true } } });
+
+        expect(engine.config.entities.list("active-recipe")).toEqual([]);
+        await expect(startEngine({ root, home, data: config, hosts: [fakeHost([repo], calls)], plan: { intent: build, input: {} } })).rejects.toBeInstanceOf(PinnedRequirementError);
     });
 
     /**

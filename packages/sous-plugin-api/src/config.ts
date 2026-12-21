@@ -286,4 +286,10 @@ export interface RunPlan {
      * any chain starts. Absent when the front end read none.
      */
     readonly globals?: Readonly<Record<string, unknown>>;
+    /**
+     * The intent's input as the command line gave it, by input name, before defaults are applied
+     * (`sous build --update` gives `{ update: true }`), so the config build can honor what the
+     * command will do. Absent when the front end read none.
+     */
+    readonly input?: Readonly<Record<string, unknown>>;
 }

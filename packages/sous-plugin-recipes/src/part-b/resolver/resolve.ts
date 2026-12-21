@@ -18,7 +18,7 @@ import type { HeldBackVersion, MissingRepo, ResolvedPin, ResolvedRecipe, Resolve
 import { PROJECT_HOLDER } from "../constants.js";
 import { identitySegments, publishedOrRetired, sortKeys, splitStoredKey } from "../support.js";
 import { recordedRange } from "./ranges.js";
-import { newestUnusable, noUsableVersionMessage, pinnedUnusableError, splitByUsability, type VersionUsability } from "./usability.js";
+import { heldBackMessage, newestUnusable, noUsableVersionMessage, pinnedUnusableError, splitByUsability, type VersionUsability } from "./usability.js";
 
 /** One thing to resolve, in the resolver's own terms. */
 export interface Wanted {
@@ -779,7 +779,7 @@ function settleUsable(
     if (newest === undefined) {
         heldBack.delete(key);
     } else {
-        heldBack.set(key, {
+        const held = {
             key,
             repo,
             version: newest,
@@ -787,7 +787,9 @@ function settleUsable(
             using: settled.version,
             usingFormat: entry.versions[settled.version]?.manifestFormatVersion ?? 1,
             sousVersion: usability.sousVersion,
-        });
+        };
+
+        heldBack.set(key, { ...held, message: heldBackMessage(held) });
     }
 
     return { entry, settled };
