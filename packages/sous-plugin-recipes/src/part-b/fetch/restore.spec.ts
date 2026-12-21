@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { nullReporter } from "@sous-io/sous-plugin-api";
-import { indexFileFormat } from "@sous-io/sous-plugin-formats";
+import { indexFileFormat, stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RecipesStore, RepositoryHostContext, RepositoryHostEntity } from "../../types.js";
@@ -59,7 +59,7 @@ beforeEach(() => {
         hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
     });
     // Seeded as a fresh SOUS_HOME is: the index file, no sidecar.
-    core.writeIndex(IDENTITY, seeded);
+    core.writeIndex(IDENTITY, seeded, stableJsonStringify(seeded));
 });
 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));

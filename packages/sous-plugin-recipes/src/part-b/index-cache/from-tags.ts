@@ -32,6 +32,7 @@ import os from "node:os";
 import path from "node:path";
 import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
+import { stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { ContentHash, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion, RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import type { IndexReader, RemoteTag, RepositoryHostContext, RepositoryHostEntity, RepositoryToken, RepoSnapshot, SettledDependency, TreeReader, VersionDescription } from "../../types.js";
@@ -94,6 +95,11 @@ export interface TagsBuildTarget {
 /** What a build gave. */
 export interface TagsBuildResult {
     readonly index: IndexFile;
+    /**
+     * What the index cache stores and hashes: the stable JSON (`stableJsonStringify`) of the index as
+     * built, before the index format dropped anything this Sous does not know.
+     */
+    readonly text: string;
     /** False when the versions' dependencies were left out, because the refs services do not exist yet. */
     readonly complete: boolean;
     /** The clone URL that worked. */
@@ -292,9 +298,10 @@ export class TagsIndexBuilder {
 
         this.writeCache(target.identity, { formatVersion: 1, loaded: [...loaded].sort(), tags: sortKeys(tags), settled: sortKeys(Object.fromEntries(settled)) });
 
-        const index = tools.indexFile.parse(this.assemble(tools, headSnapshot, tags, settled, target.fallbackName, describes), `the index built from the tags of ${target.identity}`);
+        const assembled = this.assemble(tools, headSnapshot, tags, settled, target.fallbackName, describes);
+        const index = tools.indexFile.parse(assembled, `the index built from the tags of ${target.identity}`);
 
-        return { index, complete: describes, url };
+        return { index, text: stableJsonStringify(assembled), complete: describes, url };
     }
 
     /** The index, from the manifest at `HEAD` and every tag's entry. */

@@ -1369,6 +1369,7 @@ export interface IndexMeta {
     readonly fetchedAt: string;
     readonly lastCheckedAt: string;
     readonly etag?: string;
+    /** The sha256 of the cached file's text: the index file exactly as the repository served it, or the stable JSON of an index it embeds or that its tags make. */
     readonly hash: ContentHash;
     /** The read strategy that worked. */
     readonly strategy?: string;

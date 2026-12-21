@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { nullReporter } from "@sous-io/sous-plugin-api";
-import { hashDirectorySync, indexFileFormat } from "@sous-io/sous-plugin-formats";
+import { hashDirectorySync, indexFileFormat, stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { IndexFile, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RecipesStore, RepositoryHostContext, StoreKey } from "../../types.js";
@@ -161,7 +161,7 @@ describe("seedCoreRecipe", () => {
     it("should leave a real cached index alone, and teach the cache the packaged version through the overlay", async () => {
         const real: IndexFile = { formatVersion: 1, name: "sous", generatedAt: "2026-10-01T00:00:00.000Z", generator: "0.2.33", namespaces: {}, recipes: {} };
 
-        cache.writeIndex(SOUS_REPO_IDENTITY, real);
+        cache.writeIndex(SOUS_REPO_IDENTITY, real, stableJsonStringify(real));
 
         const report = await seed();
 
@@ -199,7 +199,9 @@ describe("seedCoreRecipe", () => {
         const report = await seed();
 
         expect(report.skippedBecause).toMatch(/could not seed the core recipe.*read-only file system/);
-        cache.writeIndex(SOUS_REPO_IDENTITY, { formatVersion: 1, name: "sous", generatedAt: "x", generator: "x", namespaces: {}, recipes: {} });
+        const empty: IndexFile = { formatVersion: 1, name: "sous", generatedAt: "x", generator: "x", namespaces: {}, recipes: {} };
+
+        cache.writeIndex(SOUS_REPO_IDENTITY, empty, stableJsonStringify(empty));
         expect(cache.readCached(SOUS_REPO_IDENTITY)?.recipes[CORE_RECIPE_KEY]).toBeUndefined();
     });
 });
