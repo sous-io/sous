@@ -290,6 +290,27 @@ describe("the sous upgrade command", () => {
   );
 
   /**
+   * A project whose config requires a newer Sous stops every other command, but `sous upgrade`
+   * still plans the update that would meet it.
+   *
+   * requires.sous: ">=999.0.0"; sous upgrade --project --dry-run -> the plan, exit 0
+   */
+  it(
+    "should still upgrade a project that requires a newer Sous",
+    async () => {
+      const project = makeProject();
+      fs.writeFileSync(path.join(project, ".sous", "sous.config.json"), '{ "version": 1, "requires": { "sous": ">=999.0.0" } }', "utf8");
+
+      const result = await runSous(project, "upgrade", "--project", "--dry-run");
+
+      expect(result.status).toBe(0);
+      expect(flat(result.stdout)).toContain("Would run : npm i -D -E @sous-io/sous@0.2.34");
+      expect(flat(result.stderr)).not.toContain("Error:");
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
    * A rejected config in a subdirectory of the project is still where the
    * build runs, exactly as a config that loaded would be; the project root,
    * which has no config of its own here, is not.
