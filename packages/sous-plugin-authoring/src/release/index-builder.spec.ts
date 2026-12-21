@@ -119,6 +119,33 @@ describe("buildIndex()", { timeout: GIT_TIMEOUT }, () => {
   });
 
   /**
+   * A published version records its manifest's `requires` block unchanged, so a consumer can tell
+   * without a download whether its Sous can use it. A manifest in Recipe Manifest Format Version 1
+   * records no manifestFormatVersion (absent means 1), and a manifest with no `requires` records none.
+   *
+   * 1.0.0 (no requires) and 1.1.0 (requires sous >=1.0.0), both tagged
+   * // -> 1.0.0 has neither field; 1.1.0 has requires { sous: ">=1.0.0" } and no manifestFormatVersion
+   */
+  it("should record a version's requirements, and its manifest format version only above 1", async () => {
+    git(repo, "tag", "--annotate", "core/example@1.0.0", "--message", "release");
+    writeFile(
+      repo,
+      "recipes/core/example/sous.recipe.yaml",
+      "formatVersion: 1\nnamespace: core\nname: example\nversion: 1.1.0\n" +
+        "description: An example recipe.\nrequires:\n  sous: '>=1.0.0'\n"
+    );
+    commitAll(repo, "second version");
+    git(repo, "tag", "--annotate", "core/example@1.1.0", "--message", "release");
+
+    const versions = (await build()).index.recipes["core/example"]!.versions;
+
+    expect(versions["1.0.0"]!.requires).toBeUndefined();
+    expect(versions["1.0.0"]!.manifestFormatVersion).toBeUndefined();
+    expect(versions["1.1.0"]!.requires).toEqual({ sous: ">=1.0.0" });
+    expect(versions["1.1.0"]!.manifestFormatVersion).toBeUndefined();
+  });
+
+  /**
    * Each version records what it installs, item by item, with a hash per item: a tagged version
    * rebuilt from its tag and a new version read from the working tree describe the same files the
    * same way, so an unchanged item keeps its hash. The warning about which sous reads contents is

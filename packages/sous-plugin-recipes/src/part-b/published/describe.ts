@@ -173,19 +173,27 @@ function siblingRange(version: string | undefined): string {
     return version === undefined ? "*" : `^${version}`;
 }
 
-/** What a version records beyond its hash, tag and date; recorded even when empty. */
+/**
+ * What a version records beyond its hash, tag and date. The lists are recorded even when empty;
+ * the manifest's format version only when it is above 1, and its `requires` block, unchanged, only
+ * when it states one, so a consumer can tell without a download whether its Sous can use the version.
+ */
 export function describeVersion(
     recipe: PublishedRecipe,
     declared: DeclaredDependencies,
     siblings: SiblingState,
     recommendations: readonly SettledRecommendation[],
 ): VersionDescription {
+    const { formatVersion, requires } = recipe.manifest;
+
     return {
         dependencies: resolveIndexDependencies(declared, siblings),
         depends: (recipe.manifest.depends ?? []).map((written) => written.trim()),
         subscribes: (recipe.manifest.subscribes ?? []).map((written) => written.trim()),
         recommends: recommendations.map((recommendation) => recommendation.entry),
         variables: recipe.manifest.variables ?? [],
+        ...(formatVersion > 1 ? { manifestFormatVersion: formatVersion } : {}),
+        ...(requires === undefined ? {} : { requires }),
     };
 }
 
