@@ -90,7 +90,7 @@ export function registerPartA(sous: Sous, partB: PartBAccess): void {
                 hashDirectory: (directory: string) => hash().hashDirectory(directory),
                 hashesEqual: (left: string, right: string) => hash().equal(left, right),
                 parseEntry: (value: unknown, source: string) => entries().parse(value, source),
-                stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0]) => entries().stringify(entry),
+                stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0], previous?: string, source?: string) => entries().stringify(entry, previous, source),
                 warn: (message: string) => sous.reporter.warning(message),
             };
             const real = new RecipeStore({
