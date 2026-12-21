@@ -15,7 +15,7 @@
  *
  * Every machine's Sous versions share the store, so an entry may carry a marker in a newer format
  * version than this Sous reads. Such an entry is never rewritten, removed or collected: `get`
- * hands its files out read-only (`NewerStoreHit`), and `put` refuses to replace it. A marker that
+ * hands its files out read-only (`StoreHit.newerMarker`), and `put` refuses to replace it. A marker that
  * is only damaged is treated as absent, and the entry is fetched again.
  */
 
@@ -86,26 +86,15 @@ export interface StoreDependencies {
 }
 
 /**
- * What `get` returns for an entry whose marker is in a newer format version than this Sous reads.
- * Its files may be used, read-only, when `entry.hash` (the hash of the files as they are now)
- * matches the hash the lockfile pins; otherwise this Sous cannot use the entry, and `newerMarker`
- * says why. The rest of `entry` is worked out from the key and the files, never from the marker.
- */
-export interface NewerStoreHit extends StoreHit {
-    /** Why the marker cannot be read: it names the marker file and both format versions. */
-    readonly newerMarker: NeedsNewerSousError;
-}
-
-/**
- * Whether a hit is on an entry whose marker is in a newer format version (`NewerStoreHit`).
+ * Whether a hit is on an entry whose marker is in a newer format version (`StoreHit.newerMarker`).
  *
  * ```ts
  * const hit = await store.get(key);
  * if (isNewerStoreHit(hit) && hit.entry.hash !== pinned) report(hit.dir, hit.newerMarker);
  * ```
  */
-export function isNewerStoreHit(hit: StoreHit | undefined): hit is NewerStoreHit {
-    return hit !== undefined && (hit as Partial<NewerStoreHit>).newerMarker instanceof NeedsNewerSousError;
+export function isNewerStoreHit(hit: StoreHit | undefined): hit is StoreHit & { readonly newerMarker: NeedsNewerSousError } {
+    return hit?.newerMarker instanceof NeedsNewerSousError;
 }
 
 /** What reading one marker file found. */
@@ -335,14 +324,14 @@ export class RecipeStore implements RecipesStore {
     /**
      * The entry when it is here and its files match its marker's hash, refreshing the marker's
      * last access. An entry whose files changed is removed and `undefined` returned. An entry whose
-     * marker is in a newer format version is a `NewerStoreHit`, and nothing in it is written.
+     * marker is in a newer format version carries `newerMarker`, and nothing in it is written.
      */
     async get(key: StoreKey): Promise<StoreHit | undefined> {
         const marker = await this.readMarker(key);
         const dir = this.entryDir(key);
 
         if (marker.kind === "newer") {
-            const hit: NewerStoreHit = { dir, entry: await this.describeNewer(key, dir, marker.error), newerMarker: marker.error };
+            const hit: StoreHit = { dir, entry: await this.describeNewer(key, dir, marker.error), newerMarker: marker.error };
 
             return hit;
         }

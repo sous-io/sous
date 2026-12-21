@@ -5,7 +5,7 @@
  */
 
 import fs from "node:fs";
-import { jsonSchema, type ServiceReader, type Sous } from "@sous-io/sous-plugin-api";
+import { jsonSchema, NeedsNewerSousError, type ServiceReader, type Sous } from "@sous-io/sous-plugin-api";
 import { createDirectories } from "@sous-io/sous-plugin-host";
 import type { HostDirectories } from "@sous-io/sous-plugin-host/types";
 import { RECIPES_CONTENTS_KEY, RecipeContents } from "./contents.js";
@@ -160,7 +160,12 @@ function pinnedStoreKeys(services: ServiceReader): StoreKey[] {
 
             return identity === undefined ? [] : lockedVersions(entry).map((locked) => ({ identity, ...splitRecipeKey(key), version: locked.version }));
         });
-    } catch {
+    } catch (error) {
+        // Collecting garbage without the pins of a lockfile this Sous cannot read would evict them.
+        if (error instanceof NeedsNewerSousError) {
+            throw error;
+        }
+
         return [];
     }
 }

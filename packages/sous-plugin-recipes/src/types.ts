@@ -12,7 +12,7 @@
  * Other plugins import this file type-only.
  */
 
-import type { Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
+import type { NeedsNewerSousError, Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
 import type {
     ContentHash,
     ContentKind,
@@ -688,8 +688,6 @@ export interface FoundRecipe extends CoveredRecipeFolder {
     readonly manifest: RecipeManifest;
     /** The manifest exactly as it was parsed, `x-` keys included. */
     readonly raw: unknown;
-    /** One plain sentence for each key this sous does not know, dropped from the manifest. */
-    readonly warnings?: readonly string[];
     readonly namespaceFrom: NamespaceSource;
     /** The file that gave its namespace, for `namespace-file` and `package-json`. */
     readonly namespaceFile?: string;
@@ -1276,6 +1274,13 @@ export interface StoreKey {
 export interface StoreHit {
     readonly dir: string;
     readonly entry: StoreEntry;
+    /**
+     * Set when the entry's marker is in a newer format version than this Sous reads: why it cannot be
+     * read, naming the marker file and both format versions. Its files may then be used, read-only,
+     * only when `entry.hash` (the hash of the files as they are now) matches the hash the lockfile
+     * pins; the rest of `entry` is worked out from the key and the files, never from the marker.
+     */
+    readonly newerMarker?: NeedsNewerSousError;
 }
 
 /** How to collect garbage. */
@@ -2352,6 +2357,10 @@ export interface RecipeUpdatePlan {
     /** Variables the new versions declare that have no answer yet. */
     readonly newVariables: readonly PlannedQuestion[];
     readonly unreadable: string[];
+    /** Newer versions in range left out because this Sous cannot use them, each with the version taken instead. */
+    readonly heldBack?: readonly HeldBackVersion[];
+    /** Every version the indexes read publish in a form this Sous cannot read. */
+    readonly leftOut?: readonly LeftOutVersion[];
     /** Repositories whose index could not be read upstream, each with why, as a full sentence. */
     readonly unreachable: ReadonlyArray<{ readonly repo: string; readonly reason: string }>;
     /** Repositories whose index was read upstream. Absent: not recorded. */

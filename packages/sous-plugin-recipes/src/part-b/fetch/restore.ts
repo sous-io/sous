@@ -14,6 +14,7 @@ import { sweepAbandonedWork } from "../../part-a/store.js";
 import { IndexReadError } from "../index-cache/read-chain.js";
 import { CORE_NAMESPACE, CORE_RECIPE_NAME, SOUS_REPO_IDENTITY } from "../constants.js";
 import { hostFor, publishedOrRetired, splitStoredKey } from "../support.js";
+import { pinnedUnusableError } from "../resolver/usability.js";
 
 /** One pinned recipe to download. */
 export type RestoreTarget = EnsureInStoreTarget;
@@ -54,13 +55,23 @@ export async function ensureInStore(target: RestoreTarget, deps: RestoreDeps): P
 
 /**
  * The store entry of a pinned recipe when this machine already has it with the locked hash, else
- * `undefined`. Nothing is downloaded.
+ * `undefined`. Nothing is downloaded. An entry whose marker is in a newer format version with other
+ * files than the lockfile pins stops here (`PinnedUnreadableError`): the store never replaces it, so
+ * a download could not help.
  */
 export async function findInStore(target: RestoreTarget, store: RecipesStore): Promise<EnsuredRecipe | undefined> {
     const hit = await store.get(storeKeyOf(target.key, target.identity, target.entry.version));
+    const matches = hit !== undefined && hit.entry.hash.toLowerCase() === target.entry.hash.toLowerCase();
 
-    if (hit !== undefined && hit.entry.hash.toLowerCase() === target.entry.hash.toLowerCase()) {
+    if (hit !== undefined && matches) {
         return { entry: hit.entry, dir: hit.dir, downloaded: false };
+    }
+
+    if (hit?.newerMarker !== undefined) {
+        throw pinnedUnusableError(
+            { key: target.key, version: target.entry.version, reason: { kind: "unreadable-entry" }, sousVersion: hit.newerMarker.running, file: hit.newerMarker.file },
+            "build",
+        );
     }
 
     return undefined;

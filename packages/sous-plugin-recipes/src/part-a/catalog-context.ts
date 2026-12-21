@@ -11,7 +11,7 @@
  */
 
 import path from "node:path";
-import type { Context } from "@sous-io/sous-plugin-api";
+import { NeedsNewerSousError, type Context } from "@sous-io/sous-plugin-api";
 import type { RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { SousRef } from "@sous-io/sous-plugin-refs/types";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
@@ -142,8 +142,12 @@ export async function loadCatalog(ctx: Reader, flags: BrowsingFlags = {}): Promi
 
     try {
         lock = ctx.services.get("recipes.lock").read();
-    } catch {
-        // A browsing intent works without a lockfile; every other reader reports a broken one.
+    } catch (error) {
+        // A browsing intent works without a lockfile; every other reader reports a broken one. A
+        // lockfile in a newer format version stops every command that reads it.
+        if (error instanceof NeedsNewerSousError) {
+            throw error;
+        }
     }
 
     const declarations = ctx.services.has("recipes.declarations") ? ctx.services.get("recipes.declarations") : undefined;

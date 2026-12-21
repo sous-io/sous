@@ -301,7 +301,7 @@ describe("RecipeStore and a marker it cannot fully read", () => {
 
     /**
      * An entry whose marker is in a newer format version is handed out read-only: `get` gives a
-     * `NewerStoreHit` whose hash is the files' hash now, and never rewrites the marker.
+     * hit with `newerMarker` whose hash is the files' hash now, and never rewrites the marker.
      *
      * .sous.entry.json: { "formatVersion": 99, ... }
      * await store.get(key);
