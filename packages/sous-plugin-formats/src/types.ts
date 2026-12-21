@@ -113,9 +113,12 @@ export interface FormatsIgnored {
 
 /** What a file requires to be used (`requires:`): a range of Sous versions, and npm plugins. */
 export interface Requirements {
-    /** The Sous versions it can be used with, as a stored range: a bare `1.8.0` is stored `>=1.8.0`. */
+    /**
+     * The Sous versions it can be used with, as an npm semver range with its plain meaning: a bare
+     * `1.8.0` means exactly 1.8.0, `1.8` means `>=1.8.0 <1.9.0`, and `>=1.8.0` means 1.8.0 or later.
+     */
     sous?: string;
-    /** npm plugins, by package name, each with a stored range. */
+    /** npm plugins, by package name, each with an npm semver range read the same way. */
     plugins?: Record<string, string>;
 }
 
