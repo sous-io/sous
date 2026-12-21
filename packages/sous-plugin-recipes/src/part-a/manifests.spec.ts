@@ -1,13 +1,14 @@
 /**
  * Manifests as config: the `recipes.manifests` contributor adds each active recipe's `contents`
  * groups to `recipes.contents` and its `edits` to `editor.edits`, evaluating their expressions as
- * config; a kind no `content-kind` entity registers is an error once the config has settled.
+ * config, and what each recipe requires to `recipes.requirements`; a kind no `content-kind` entity
+ * registers is an error once the config has settled.
  */
 
 import { describe, expect, it } from "vitest";
 import type { ConfigBuilder, JsonValue } from "@sous-io/sous-plugin-api";
 import type { ActiveRecipeEntity } from "../types.js";
-import { BUILT_IN_CONTENT_KINDS, contentsEntry, manifestsContributor, unknownKindsError } from "./manifests.js";
+import { BUILT_IN_CONTENT_KINDS, contentsEntry, manifestsContributor, requirementsEntry, unknownKindsError } from "./manifests.js";
 
 /** An active recipe with the given manifest parts. */
 function recipe(id: string, parts: Partial<ActiveRecipeEntity["manifest"]>, kind: "subscribes" | "depends" = "subscribes"): ActiveRecipeEntity {
@@ -67,6 +68,25 @@ describe("the recipes.manifests contributor", () => {
         expect(appended["recipes.contents"]).toEqual([
             { recipe: "acme/base", dir: "/store/acme/base", kind: "memories", include: ["memories/*.md"] },
             { recipe: "acme/widget", dir: "/store/acme/widget", kind: "skills", include: ["skills/**"], exclude: ["skills/private/**"] },
+        ]);
+    });
+
+    /**
+     * Every active recipe that requires something, a dependency included, gets one
+     * recipes.requirements entry, in recipe-key order.
+     */
+    it("should add what each active recipe requires to recipes.requirements", () => {
+        const { config, appended } = builder([
+            recipe("tooling/lint", { requires: { plugins: { "@acme/sous-plugin-lint": "^2.0.0" } } }),
+            recipe("acme/base", { requires: { sous: ">=1.0.0" } }, "depends"),
+            recipe("acme/plain", {}),
+        ]);
+
+        manifestsContributor(services(), []).contribute(config);
+
+        expect(appended["recipes.requirements"]).toEqual([
+            { recipe: "acme/base", version: "1.0.0", file: "acme/base/sous.recipe.yaml", sous: ">=1.0.0" },
+            { recipe: "tooling/lint", version: "1.0.0", file: "tooling/lint/sous.recipe.yaml", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } },
         ]);
     });
 
@@ -143,5 +163,26 @@ describe("unknownKindsError()", () => {
         expect(error?.message).toBe('The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers.');
         expect(error?.details?.[0]).toContain("missing from npm");
         expect(error?.details?.[0]).toContain("ship as part of a recipe");
+    });
+});
+
+describe("requirementsEntry()", () => {
+    /**
+     * A recipe that requires something gives one entry with its version and manifest; one that
+     * requires nothing gives none.
+     *
+     * requires: { plugins: { "@acme/sous-plugin-lint": "^2.0.0" } }
+     * // -> { recipe: "tooling/lint", version: "1.0.0", file: "tooling/lint/sous.recipe.yaml", plugins: { ... } }
+     */
+    it("should give an entry only for a recipe that requires something", () => {
+        expect(requirementsEntry(recipe("tooling/lint", { requires: { sous: ">=1.9.0", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } } }))).toEqual({
+            recipe: "tooling/lint",
+            version: "1.0.0",
+            file: "tooling/lint/sous.recipe.yaml",
+            sous: ">=1.9.0",
+            plugins: { "@acme/sous-plugin-lint": "^2.0.0" },
+        });
+        expect(requirementsEntry(recipe("tooling/lint", {}))).toBeUndefined();
+        expect(requirementsEntry(recipe("tooling/lint", { requires: { plugins: {} } }))).toBeUndefined();
     });
 });

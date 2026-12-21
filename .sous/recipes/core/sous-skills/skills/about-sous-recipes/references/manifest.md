@@ -8,11 +8,42 @@ release.
 
 ## Unknown Keys
 
-A key sous does not know is dropped with a warning, so a manifest written for a newer sous still
-reads; a sous older than 1.2.0 refuses the whole manifest instead. Keys starting with `x-` are
-dropped with no warning, which makes them the place for notes of the publisher's own
-(`x-maintainer: platform`). The same holds inside a content group, a variable definition and the
-other nested objects.
+A key sous does not know is ignored, at any depth, so a manifest written for a newer sous still
+reads; a sous older than 1.2.0 refuses the whole manifest instead. In a manifest of the project's
+own recipes, every command that reads it warns about each such key ("It is a typo, or a key a newer
+Sous reads"); in a subscribed recipe's manifest, sous says nothing outside `--debug`.
+`sous repo release` lists each one as a warning, and `sous repo release --check` fails on it, so a
+typo never reaches subscribers. Keys starting with `x-` are ignored with no warning, which makes
+them the place for notes of the publisher's own (`x-maintainer: platform`).
+
+A `contents` group or a `recommends` entry that sous cannot read (a value it does not know, a
+missing field) is left out alone, and the rest of the manifest is read. A group whose kind no
+loaded plugin registers is not left out: it fails the subscriber's build (see "Contents").
+Anywhere else, a value sous does not know makes the whole manifest unreadable.
+
+## Requiring a Sous Version
+
+```yaml
+requires:
+  sous: ">=1.9.0"
+```
+
+A range has its plain npm meaning, as in `depends`: `"1.9"` is any 1.9.x, and a bare `"1.9.0"` is
+exactly 1.9.0, which shuts out every later sous (`sous repo release` warns about one). The index
+publishes each version's `requires`, so a subscriber's sous outside the range takes the newest
+version it can use instead, and says so; a project whose lockfile already pins that version stops
+at `sous build`, and at `sous update` unless a newer version it can use is published, until its sous
+is upgraded.
+
+When a recipe uses a key a newer sous added:
+
+- If the recipe still does the right thing without the key (an older sous only goes without that
+  feature), nothing more is needed.
+- If dropping the key would change what the keys beside it mean, or remove a restriction (an
+  exclusion, a narrower `include`), set `requires.sous` to the first version that reads it.
+
+A sous that predates `requires.sous` (1.7.0 and earlier) ignores it too, so for those the
+release's warnings about keys only newer versions read still matter.
 
 ## Contents
 
@@ -33,9 +64,9 @@ The kinds:
 - `claude-code-agent`: Claude Code agent files (Markdown with frontmatter), written to
   `.claude/agents/` with their sub-folders kept. Only Claude Code receives them.
 
-A Sous plugin may register more kinds, so any lowercase, hyphenated name is accepted. A kind no
-loaded plugin registers stops the subscriber's build, naming the kind and the recipe;
-`sous repo release` refuses one when nothing the recipe names (`requires.plugins`, `subscribes`,
+A Sous plugin may register more kinds, so any lowercase, hyphenated name is accepted. A group
+whose kind no loaded plugin registers fails the subscriber's build, with an error naming the kind
+and the recipe; `sous repo release` refuses one when nothing the recipe names (`requires.plugins`, `subscribes`,
 its own `plugin`) could register it, and warns otherwise.
 
 ```yaml

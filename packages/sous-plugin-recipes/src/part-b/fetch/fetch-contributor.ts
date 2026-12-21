@@ -15,12 +15,16 @@
  * `needsRecipeFiles`, or a command the front end could not read before the build). Any other
  * command (help, the version, `repo list`, `subscription list`) uses the recipe files already on
  * this machine and leaves out the rest without a word, so it works offline and without credentials.
+ *
+ * A command that downloads stops, whatever `fetch.missing` says, when the lockfile pins a version
+ * this Sous cannot use (`usability.ts`): its index entry says so before any download, or its
+ * manifest does once its files are here. `sous update` is the exception: it leaves such a recipe
+ * out, and moves its pin up itself, or stops with its own message.
  */
 
-import fs from "node:fs";
 import path from "node:path";
-import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
-import type { FormatsManifests, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
+import { NeedsNewerSousError, type ConfigBuilder, type ContributorDefinition, type RunPlan } from "@sous-io/sous-plugin-api";
+import type { FormatsManifests, IndexFile, IndexVersion, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import type { LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
 import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, SOUS_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
 import { emptyLockfile, keysHeldBySubscription, lockedVersions, restoredLabel } from "../lock/lockfile-ops.js";
@@ -28,11 +32,37 @@ import { mergeLockfiles, overrideLockfilePath } from "../lock/override-lock.js";
 import { plainSubscriptionKey, reachability } from "../lock/reachable.js";
 import { LinksFiles } from "../links/links-service.js";
 import type { PartBRuntime } from "../runtime.js";
-import { messageOf, splitStoredKey } from "../support.js";
+import { messageOf, publishedOrRetired, splitStoredKey } from "../support.js";
+import { readLockfileFile } from "../lock/lock-service.js";
+import { createVersionUsability, pinnedUnusableError, pinnedUnusableFactsOf, sousVersionFacts, whyUnusable, type VersionUsability } from "../resolver/usability.js";
 import { mapLinkedRecipes, type LinkedRecipe } from "./linked-recipes.js";
 import { byIndexRead, describeFailures, downloadFailureError, type RecipeFailure } from "./download-failures.js";
 import { ensureInStore, findInStore } from "./restore.js";
 import { notInForceAfterMove, trustedWithMoved } from "../moved/moved.js";
+
+/** The intent of `sous update`, which moves a pin this Sous cannot use rather than stopping at it. */
+const UPDATE_INTENT = "update";
+
+/** The intent of `sous build`, which runs `update` first when its input says `update: true` (`--update`). */
+const BUILD_INTENT = "build";
+
+/**
+ * Whether the command about to run moves the lockfile's pins before it uses them: `sous update`, and
+ * `sous build --update`, which runs the same update first. The config build leaves a pinned version
+ * this Sous cannot use out for such a command instead of stopping, so the update can move the pin up
+ * to a newer usable version, or stop with its own message when there is none.
+ *
+ * ```ts
+ * updatesPinsFirst({ intent: updateDefinition });                            // -> true
+ * updatesPinsFirst({ intent: buildDefinition, input: { update: true } });    // -> true
+ * updatesPinsFirst({ intent: buildDefinition, input: {} });                  // -> false
+ * ```
+ */
+export function updatesPinsFirst(plan: RunPlan | undefined): boolean {
+    const intent = plan?.intent?.intent;
+
+    return intent === UPDATE_INTENT || (intent === BUILD_INTENT && plan?.input?.update === true);
+}
 
 /** This plugin's options, under `plugins.options."@sous-io/sous-plugin-recipes"`. */
 export interface RecipesPluginOptions {
@@ -93,19 +123,27 @@ export function fetchContributor(runtime: PartBRuntime): ContributorDefinition {
             // ones already on this machine, and leaves out the rest without a word.
             const download = runtime.downloadsRecipeFiles(config.plan);
             const recipes = await activeRecipes(runtime, config, lockfile, reached, projectRecipes, repos, project.sousDir, download);
+            // A pinned version this Sous cannot use is no download failure: it stops the command, except
+            // one that moves the pin itself first.
+            const unusable = recipes.failed.find((failure) => pinnedUnusableFactsOf(failure.error) !== undefined);
+            const failed = recipes.failed.filter((failure) => pinnedUnusableFactsOf(failure.error) === undefined);
 
             runtime.noteLeftOut(download ? 0 : recipes.failed.length);
 
-            if (download && recipes.failed.length > 0) {
+            if (download && unusable !== undefined && !updatesPinsFirst(config.plan)) {
+                throw unusable.error;
+            }
+
+            if (download && failed.length > 0) {
                 if (missing === "fail") {
-                    throw downloadFailureError(recipes.failed);
+                    throw downloadFailureError(failed);
                 }
 
-                for (const group of byIndexRead(recipes.failed)) {
+                for (const group of byIndexRead(failed)) {
                     config.warn(`Skipped ${describeFailures(group).lines.join("\n")}`);
                 }
 
-                const { fixes } = describeFailures(recipes.failed);
+                const { fixes } = describeFailures(failed);
 
                 if (fixes.length > 0) {
                     config.warn(fixes.join("\n"));
@@ -184,18 +222,14 @@ function subscriptionKey(runtime: PartBRuntime, key: string): string {
     }
 }
 
-/** One lockfile file (the project's or the override lockfile), or an empty one; a damaged one is reported and treated as empty. */
+/**
+ * One lockfile file (the project's or the override lockfile), or an empty one when there is none. A
+ * file in a newer lockfile format version stops the build (`NeedsNewerSousError`); a damaged one is
+ * reported and treated as empty.
+ */
 function readLockfile(runtime: PartBRuntime, file: string, config: ConfigBuilder, hosts: readonly RepositoryHostEntity[]): Lockfile {
-    let text: string;
-
     try {
-        text = fs.readFileSync(file, "utf8");
-    } catch {
-        return emptyLockfile();
-    }
-
-    try {
-        const lockfile = runtime.services.get("formats.lockfile").parse(JSON.parse(text), file);
+        const { lockfile } = readLockfileFile(file, runtime.services.get("formats.lockfile"), "Restore it from version control, or remove it and run 'sous update'.");
         const repos: Lockfile["repos"] = {};
 
         for (const [name, entry] of Object.entries(lockfile.repos)) {
@@ -204,6 +238,10 @@ function readLockfile(runtime: PartBRuntime, file: string, config: ConfigBuilder
 
         return { ...lockfile, repos };
     } catch (error) {
+        if (error instanceof NeedsNewerSousError) {
+            throw error;
+        }
+
         config.warn(`Sous could not read the lockfile at ${file}, so no recipes are active: ${messageOf(error)}`);
 
         return emptyLockfile();
@@ -250,6 +288,17 @@ async function activeRecipes(
 
     // A version pinned for one of the project's own recipes alone is needed as well.
     const reachedSet = new Set([...reached, ...projectRecipes]);
+    const usability = lockfileUsability(runtime, config, lockfile, hosts);
+    const indexes = new Map<string, IndexFile | undefined>();
+    const indexEntry = (identity: string, key: string, version: string): IndexVersion | undefined => {
+        if (!indexes.has(identity)) {
+            indexes.set(identity, runtime.indexCore().readCached(identity));
+        }
+
+        const index = indexes.get(identity);
+
+        return index === undefined ? undefined : publishedOrRetired(index, key)?.entry.versions[version];
+    };
     const storeDeps = {
         store: services.get("recipes.store"),
         cache: runtime.indexCore(),
@@ -297,12 +346,20 @@ async function activeRecipes(
                 }
 
                 const provider = repos[entry.repo]?.provider;
+
+                // The index says, without a download, whether this Sous can use a pinned version.
+                if (download) {
+                    for (const one of versions) {
+                        checkIndexEntry(key, one.version, entry.repo, indexEntry(identity, key, one.version), usability);
+                    }
+                }
+
                 const found = await Promise.all(
                     versions.map(async (one) => {
                         const target = { key, entry: { ...entry, version: one.version, hash: one.hash }, repo: entry.repo, url: locked.url, identity, ...(provider === undefined ? {} : { provider }) };
                         const outcome = download ? await ensureInStore(target, storeDeps) : await findInStore(target, storeDeps.store);
 
-                        return outcome === undefined ? undefined : { one, outcome, manifest: await readManifest(manifests, outcome.dir, key) };
+                        return outcome === undefined ? undefined : { one, outcome, manifest: await readManifest(manifests, outcome.dir, key, one.version, usability) };
                     }),
                 );
                 const fetched = found.filter((one) => one !== undefined);
@@ -338,11 +395,60 @@ async function activeRecipes(
     return result;
 }
 
-/** A recipe's manifest from its directory. */
-async function readManifest(manifests: FormatsManifests, dir: string, key: string): Promise<RecipeManifest> {
+/**
+ * A pinned recipe's manifest from its directory. A manifest in a newer Recipe Manifest Format, or
+ * whose `requires.sous` excludes this Sous, throws the pinned-version error.
+ */
+async function readManifest(manifests: FormatsManifests, dir: string, key: string, version: string, usability: VersionUsability): Promise<RecipeManifest> {
+    let manifest: RecipeManifest;
+
     try {
-        return (await manifests.requireRecipe(dir)).manifest;
+        manifest = (await manifests.requireRecipe(dir)).manifest;
     } catch (error) {
+        if (error instanceof NeedsNewerSousError) {
+            throw pinnedUnusableError({ key, version, reason: { kind: "manifest-format", found: error.found }, sousVersion: usability.sousVersion, file: error.file }, "build");
+        }
+
         throw new Error(`the files of ${key} are in ${dir}, but its manifest could not be read: ${messageOf(error)}`);
     }
+
+    // The manifest read, so its format is one this Sous reads; only its `requires` is left to check.
+    const reason = whyUnusable(manifest.requires === undefined ? {} : { requires: manifest.requires }, usability);
+
+    if (reason !== undefined) {
+        throw pinnedUnusableError({ key, version, reason, sousVersion: usability.sousVersion }, "build");
+    }
+
+    return manifest;
+}
+
+/**
+ * Throws the pinned-version error when the index entry of a pinned version says this Sous cannot use
+ * it, or when the index left that version out as unreadable. A version the index does not list at
+ * all, for any other reason, is left to the download, which says so.
+ */
+function checkIndexEntry(key: string, version: string, repo: string, entry: IndexVersion | undefined, usability: VersionUsability): void {
+    if (entry === undefined && !usability.leftOut(repo, key).includes(version)) {
+        return;
+    }
+
+    const reason = whyUnusable(entry, usability);
+
+    if (reason !== undefined) {
+        throw pinnedUnusableError({ key, version, reason, sousVersion: usability.sousVersion }, "build");
+    }
+}
+
+/** Which versions this Sous can use, over the repositories the lockfile names and what their indexes left out in this process. */
+function lockfileUsability(runtime: PartBRuntime, config: ConfigBuilder, lockfile: Lockfile, hosts: readonly RepositoryHostEntity[]): VersionUsability {
+    const sources: Parameters<typeof createVersionUsability>[0]["sources"] = Object.fromEntries(
+        Object.entries(lockfile.repos).flatMap(([name, repo]) => {
+            const identity = repo.identity ?? runtime.tryIdentity(repo.url, hosts);
+
+            return identity === undefined ? [] : [[name, { name, url: repo.url, identity, cacheFile: runtime.indexCore().indexPath(identity) }]];
+        }),
+    );
+    const ignored = runtime.services.has("formats.ignored") ? runtime.services.get("formats.ignored") : undefined;
+
+    return createVersionUsability({ ...sousVersionFacts(runtime.host.engine, config), sources, ignored: () => ignored?.all() ?? [] });
 }

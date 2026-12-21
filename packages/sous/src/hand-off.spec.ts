@@ -274,8 +274,8 @@ describe("hand-off", () => {
 
     /**
      * The same version installed in the project hands off silently, unless
-     * SOUS_DEBUG or --verbose asks for every hand-off to be announced, in
-     * which case the full form is printed.
+     * SOUS_DEBUG, --debug or --verbose (two names for one flag) asks for every
+     * hand-off to be announced, in which case the full form is printed.
      * Example: global 2.0.0 in a project holding 2.0.0 hands off with no notice.
      */
     it("should hand off silently for the same version, and announce it in full under SOUS_DEBUG or --verbose", () => {
@@ -288,6 +288,7 @@ describe("hand-off", () => {
       for (const input of [
         { env: { [DEBUG_ENV]: "1" }, argv: [] },
         { env: {}, argv: ["--version", "--verbose"] },
+        { env: {}, argv: ["build", "--debug"] },
       ]) {
         const loud = planHandoff({ cwd: project, ownRoot, ...input });
         expect(loud.kind).toBe("hand-off");

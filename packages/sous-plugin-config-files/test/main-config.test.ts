@@ -126,7 +126,9 @@ describe("sous.config.* data files", () => {
         project.write("sous.config.json", JSON.stringify({ $schema: "./schema.json", version: 1, name: "ok" }));
         await expect(build()).resolves.toMatchObject({ version: 1, name: "ok" });
 
-        project.write("sous.config.json", JSON.stringify({ version: 2 }));
+        // A newer format version is refused before validation (test/requirements.test.ts); any
+        // other value that is not 1 is a validation problem.
+        project.write("sous.config.json", JSON.stringify({ version: 0 }));
         const error = await rejection(build());
 
         expect(error.details.join("\n")).toMatch(/^version:/m);

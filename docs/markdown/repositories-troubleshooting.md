@@ -395,10 +395,38 @@ maintainers can fix it. Where sous looks, in order, is under
 ## A recipe that requires a plugin
 
 A recipe may require a sous plugin from npm, with a version range. `sous subscription add` refuses such a
-recipe while the plugin is missing or outside the range, and a build fails when a subscribed recipe's
-requirement breaks later, for example after the plugin was removed from `package.json`. Both messages name
-the plugin and the command that installs it. Run that command, or rerun the subscribe with
-`--install-plugins`, which installs it through the project's package manager without asking.
+recipe while the plugin is missing or outside the range, and `sous build` and `sous update` stop before
+writing anything when a subscribed recipe's requirement breaks later, for example after the plugin was
+removed from `package.json`. Each message names the plugin and the command that installs it. Run that
+command, or rerun the subscribe with `--install-plugins`, which installs it through the project's package
+manager without asking. `--skip-plugin-checks` (or `SOUS_SKIP_PLUGIN_CHECKS=1` in the environment) runs a command
+without the check, and prints a warning that starts `Warning: --skip-plugin-checks is on.`
+
+## A recipe or a file that needs a newer sous
+
+Sous stops, and names `sous upgrade`, when:
+
+- the project config's `requires.sous` leaves out the running sous (every command but `sous upgrade`,
+  `sous doctor`, `sous --help` and `sous --version`);
+- the lockfile pins a recipe version whose `requires.sous` leaves it out, or whose manifest is in a newer
+  format (`sous build`; `sous update` and `sous build --update` only when no newer version this sous can
+  use is published, since they move the pin up to one first);
+- a file sous reads (the lockfile, the links map, the project config's `version`) is in a newer format
+  version than it reads.
+
+The usual cause is a teammate on a newer sous. Run `sous upgrade` (or `sous upgrade --version "<range>"` for a version the
+requirement names), then run the command again. The messages, and the other choices they offer, are under
+[When a recipe needs a newer sous](repositories-consuming.md#when-a-recipe-needs-a-newer-sous) and
+[`requires`](configuration.md#requires-what-the-project-needs). Sous never changes a file it cannot read,
+so nothing is lost while you upgrade.
+
+## A warning about a key sous does not know
+
+A warning such as `Sous ignored the config key "complation"` or `has the key "exlude" in contents[0], which
+this version of Sous (1.8.3) does not know` names a key sous left out while reading a file you wrote. It is
+either a typo (fix the spelling) or a key a newer sous reads (upgrade sous, or leave it for teammates who
+have). `sous config validate` and `sous repo release --check` fail on such keys, so a typo is caught by the
+check. See [Content sous does not know](repositories-file-formats.md#content-sous-does-not-know).
 
 ## Where to go next
 

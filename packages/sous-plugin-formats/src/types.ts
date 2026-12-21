@@ -12,16 +12,13 @@
 // Shared pieces
 // ---------------------------------------------------------------------------------------------
 
-/** The only format version sous reads and writes. */
-export type FormatVersion = 1;
-
 /** A content hash: `sha256-` and 64 lowercase hexadecimal characters. */
 export type ContentHash = `sha256-${string}`;
 
 /** How one recipe brings in another: `subscribes` (the project subscribes to it too) or `depends`. */
 export type DependencyKind = "subscribes" | "depends";
 
-/** Keys starting `x-`, which every extensible format keeps and ignores (forward compatibility). */
+/** Keys starting `x-`: reading drops them without listing them, and a rewrite puts them back. */
 export type Extensions = { [key: `x-${string}`]: unknown };
 
 /** Whether a repository or recipe accepts proposed changes, and where to send them instead. */
@@ -33,33 +30,102 @@ export interface Submissions {
 }
 
 /**
+ * One thing reading a file left out because this Sous does not know it: a key the format does not
+ * name (at any depth), or a whole entry of a list or map whose entries may be left out one at a
+ * time. Keys starting `x-` are left out too, and never listed.
+ */
+export interface IgnoredItem {
+    /** Where it was, as a path into the file: `contents[0].later`, `recipes.acme/widget`. */
+    readonly path: string;
+    /** `key` for a key the format does not name, `entry` for an entry left out whole. */
+    readonly kind: "key" | "entry";
+    /** Why, in plain words: `this version of Sous does not know the key 'later'`. */
+    readonly reason: string;
+}
+
+/** An `IgnoredItem` with the file it was in. */
+export interface IgnoredInFile extends IgnoredItem {
+    /** The file, as the parser was told it: a path, or another label. */
+    readonly file: string;
+    /** The format's label: `recipe manifest`, `lockfile`. */
+    readonly format: string;
+}
+
+/**
  * One format: parse and check a value read from disk, and write it back in its one stable form
  * ("The robustness principle": many forms read, one written).
+ *
+ * Every format reads the same way. A numeric `formatVersion` newer than `version` is checked
+ * first and throws `NeedsNewerSousError` (from `@sous-io/sous-plugin-api`), whatever else the file
+ * holds. Then what the format does not know is left out, never refused: every unknown key, at any
+ * depth, and any entry of a list or map marked as droppable that fails its schema. Each is an
+ * `IgnoredItem`. Anything else this Sous does not recognize makes the file unreadable.
  */
 export interface FormatParser<T> {
     /** The format's name in messages: `lockfile`, `recipe manifest`. */
     readonly label: string;
+    /** The newest version of the format this Sous reads; absent for a format with no version of its own. */
+    readonly version?: number;
     /** The file name it lives in, when it has a fixed one (`sous.lock.json`). */
     readonly fileName?: string;
     /**
-     * Checks a parsed value; throws a `ConfigError` naming `sourceLabel` and every problem. A
-     * format that drops what it does not know (the recipe manifest drops an unknown key) reports
-     * each drop to `onWarning`, in plain language, for the command layer to show.
+     * Checks a parsed value; throws a `ConfigError` naming `sourceLabel` and every problem. Each
+     * key and entry left out goes to `onIgnored`, and is recorded in `formats.ignored` when the
+     * parser came from the service container.
      */
-    parse(value: unknown, sourceLabel: string, onWarning?: (message: string) => void): T;
-    /** The same, returning the problems instead of throwing, and any warnings beside the value. */
+    parse(value: unknown, sourceLabel: string, onIgnored?: (item: IgnoredItem) => void): T;
+    /**
+     * The same, returning the problems instead of throwing them, and what was left out beside the
+     * value. A newer format version still throws `NeedsNewerSousError`.
+     */
     check(
         value: unknown,
         sourceLabel: string,
-    ): { value: T; issues?: undefined; warnings?: string[] } | { value?: undefined; issues: string[]; warnings?: undefined };
+    ): { value: T; ignored: IgnoredItem[]; issues?: undefined } | { value?: undefined; ignored?: undefined; issues: string[] };
 }
 
 /** A format sous also writes: stable JSON with sorted keys and a trailing newline. */
 export interface WritableFormatParser<T> extends FormatParser<T> {
-    stringify(value: T): string;
+    /**
+     * The file's text. Given `previous`, the file's text as it was read, what reading it left out
+     * (including `x-` keys) is put back where its parent still exists and its key is free; inside
+     * a list, only when the list's known content is unchanged. Throws `NeedsNewerSousError` when
+     * `previous` is in a newer format version than this Sous reads, naming `sourceLabel`, so no
+     * writer replaces a file this Sous cannot read.
+     */
+    stringify(value: T, previous?: string, sourceLabel?: string): string;
     /** An empty file of this format. */
     empty(): T;
 }
+
+/**
+ * Every item the parsers from the service container left out in this process, each once, so
+ * another plugin can report them. It never prints.
+ */
+export interface FormatsIgnored {
+    /** Records items; one already recorded (same file, format, path and kind) is not added again. */
+    record(items: readonly IgnoredInFile[]): void;
+    /** Every item recorded, in the order first recorded. */
+    all(): readonly IgnoredInFile[];
+    /** The items recorded since the last call, in the order recorded; each is returned once. */
+    takeNew(): IgnoredInFile[];
+}
+
+/** What a file requires to be used (`requires:`): a range of Sous versions, and npm plugins. */
+export interface Requirements {
+    /**
+     * The Sous versions it can be used with, as an npm semver range with its plain meaning: a bare
+     * `1.8.0` means exactly 1.8.0, `1.8` means `>=1.8.0 <1.9.0`, and `>=1.8.0` means 1.8.0 or later.
+     */
+    sous?: string;
+    /** npm plugins, by package name, each with an npm semver range read the same way. */
+    plugins?: Record<string, string>;
+}
+
+/** One requirement that what is running does not meet (`unmetRequirements`). */
+export type UnmetRequirement =
+    | { readonly kind: "sous"; readonly range: string; readonly running: string }
+    | { readonly kind: "plugin"; readonly plugin: string; readonly range: string; readonly installed?: string };
 
 // ---------------------------------------------------------------------------------------------
 // The lockfile (`sous.lock.json`)
@@ -102,7 +168,7 @@ export interface LockedPin {
 
 /** The lockfile: every pinned recipe and the repositories they come from. */
 export interface Lockfile {
-    formatVersion: FormatVersion;
+    formatVersion: number;
     repos: Record<string, LockedRepo>;
     recipes: Record<string, LockedRecipe>;
     /** The version of sous whose migrations the project last ran; every later migration is pending. */
@@ -234,12 +300,6 @@ export interface RecipePluginEntry {
     types?: string;
 }
 
-/** What a recipe needs that is not a recipe. */
-export interface RecipeRequirements {
-    /** npm plugins, each with a version range. */
-    plugins?: Record<string, string>;
-}
-
 /**
  * One `recommends` entry, as a manifest writes it in object form, and as `recommendationsOf` reads
  * either form.
@@ -253,7 +313,7 @@ export interface RecommendationEntry {
 
 /** A recipe's manifest. */
 export interface RecipeManifest extends Extensions {
-    formatVersion: FormatVersion;
+    formatVersion: number;
     /** Absent when the manifest leaves it to be worked out from where the recipe lives. */
     namespace?: string;
     name: string;
@@ -274,7 +334,7 @@ export interface RecipeManifest extends Extensions {
     contents: Array<Expressible<RecipeContent>>;
     variables?: VariableDefinition[];
     plugin?: RecipePluginEntry;
-    requires?: RecipeRequirements;
+    requires?: Requirements;
     /** Each purpose's handlers, run in the order listed. */
     handlers?: RecipeHandlers;
     /** Declared edits to document files; each entry may be an expression. */
@@ -319,7 +379,7 @@ export type PublishedIndex = Omit<IndexFile, "$comment" | "formatVersion" | "nam
 
 /** A recipe repository's manifest. Only `recipes` is required. */
 export interface RepoManifest extends Extensions {
-    formatVersion?: FormatVersion;
+    formatVersion?: number;
     name?: string;
     description?: string;
     /** Where to read how to contribute. */
@@ -348,10 +408,12 @@ export interface RepoManifest extends Extensions {
 export interface RepoManifestFormat extends FormatParser<RepoManifest> {
     /**
      * The manifest as YAML: `# Note: Comments are systematically removed from this file.`, the
-     * hand-edited fields in a fixed order, any extension key (`x-...`) the object carries, then a
-     * marker line and the `published:` block.
+     * hand-edited fields in a fixed order, any other key the object carries, then a marker line
+     * and the `published:` block. Given `previous`, the manifest's text as it was read (YAML or
+     * JSON, chosen by the extension of `sourceLabel`, YAML when it has none), what reading it left
+     * out is put back first, as `WritableFormatParser.stringify` does.
      */
-    stringify(manifest: RepoManifest & Record<`x-${string}`, unknown>): string;
+    stringify(manifest: RepoManifest & Record<`x-${string}`, unknown>, previous?: string, sourceLabel?: string): string;
     /** The embedded index as a whole index file, or `undefined` without a `published:` block. */
     embeddedIndex(manifest: RepoManifest, fallbackName: string): IndexFile | undefined;
 }
@@ -405,6 +467,8 @@ export interface FormatsRepoLocation {
 
 /** A file describing one namespace. */
 export interface NamespaceManifest extends Extensions {
+    /** Absent means 1. */
+    formatVersion?: number;
     /** The namespace it describes, kebab-case. */
     name?: string;
     description?: string;
@@ -489,8 +553,10 @@ export interface IndexVersion {
      * released by a sous that predates it (1.6.0); an empty list means it installs nothing.
      */
     contents?: IndexContentItem[];
-    /** Unknown keys of a newer format are kept. */
-    [key: string]: unknown;
+    /** The format version of the version's manifest; absent means 1, and a release writes it only above 1. */
+    manifestFormatVersion?: number;
+    /** The version's manifest `requires` block, unchanged; absent when the manifest states none. */
+    requires?: Requirements;
 }
 
 /** One recipe an index lists. */
@@ -499,7 +565,6 @@ export interface IndexRecipe {
     description?: string;
     /** At least one, keyed by version. */
     versions: Record<string, IndexVersion>;
-    [key: string]: unknown;
 }
 
 /** One item a published version installs into a subscriber (ADR 0052). */
@@ -510,7 +575,6 @@ export interface IndexContentItem {
     name: string;
     /** A hash over the item's files; equal hashes mean the same files. */
     hash: ContentHash;
-    [key: string]: unknown;
 }
 
 /**
@@ -528,7 +592,6 @@ export interface IndexRecommendation {
     range?: string;
     /** Why it is recommended, as the manifest wrote it. */
     reason?: string;
-    [key: string]: unknown;
 }
 
 /** One replacement an index suggests for a retired recipe. */
@@ -539,7 +602,6 @@ export interface IndexReplacement {
     repo?: string;
     /** The entry exactly as `sous.repo.yaml` wrote it. */
     declared: string;
-    [key: string]: unknown;
 }
 
 /** One recipe an index keeps as retired: every version it published, and what replaces it. */
@@ -550,19 +612,17 @@ export interface IndexRetiredRecipe {
     replacements?: IndexReplacement[];
     /** At least one, keyed by version. */
     versions: Record<string, IndexVersion>;
-    [key: string]: unknown;
 }
 
 /** One namespace an index lists. */
 export interface IndexNamespace {
     description?: string;
-    [key: string]: unknown;
 }
 
 /** A repository's index: every recipe and version it publishes. */
 export interface IndexFile {
     $comment?: string;
-    formatVersion: FormatVersion;
+    formatVersion: number;
     name: string;
     generatedAt: string;
     /** The sous version that wrote it. */
@@ -571,7 +631,6 @@ export interface IndexFile {
     recipes: Record<string, IndexRecipe>;
     /** Recipes it published once and no longer does; never a key `recipes` also holds. */
     retired?: Record<string, IndexRetiredRecipe>;
-    [key: string]: unknown;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -591,13 +650,13 @@ export interface RepoLink {
 
 /** A links map, project or machine-wide, keyed by repository short name. */
 export interface LinksMap {
-    formatVersion: FormatVersion;
+    formatVersion: number;
     links: Record<string, RepoLink>;
 }
 
 /** The marker of one recipe version in the store. */
 export interface StoreEntry {
-    formatVersion: FormatVersion;
+    formatVersion: number;
     /** The repository identity. */
     repo: string;
     namespace: string;
@@ -623,11 +682,8 @@ export interface FoundManifest<T> {
     /** The file it was read from (`sous.recipe.yaml`, `.yml`, `.json` or `.jsonc`). */
     readonly path: string;
     readonly manifest: T;
-    /**
-     * What the command layer should show: one plain-language line per key the manifest holds that
-     * this sous does not know and dropped (recipe manifests only). Absent when there are none.
-     */
-    readonly warnings?: readonly string[];
+    /** What reading the manifest left out because this Sous does not know it; `[]` when nothing was. */
+    readonly ignored: readonly IgnoredInFile[];
 }
 
 /** Reading files in the formats sous reads, from disk. */
@@ -699,5 +755,7 @@ declare module "@sous-io/sous-plugin-api" {
         "formats.manifests": FormatsManifests;
         /** The recipe content hash. */
         "formats.recipe-hash": FormatsRecipeHash;
+        /** What the parsers left out in this process, for another plugin to report. */
+        "formats.ignored": FormatsIgnored;
     }
 }

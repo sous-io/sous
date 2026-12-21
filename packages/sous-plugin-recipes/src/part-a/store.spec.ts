@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isSousErrorOfKind } from "@sous-io/sous-plugin-api";
+import { isSousErrorOfKind, NeedsNewerSousError } from "@sous-io/sous-plugin-api";
+import { storeEntryFormat } from "@sous-io/sous-plugin-formats";
 import type { ContentHash, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, describe, expect, it } from "vitest";
 import type { StoreKey } from "../types.js";
-import { DryRunAwareStore, formatStoreKey, RecipeStore, STORE_ENTRY_FILENAME, storeKeyOf } from "./store.js";
+import { DryRunAwareStore, formatStoreKey, isNewerStoreHit, RecipeStore, STORE_ENTRY_FILENAME, storeKeyOf } from "./store.js";
 
 const dirs: string[] = [];
 
@@ -59,14 +60,8 @@ function makeStore(writable?: () => boolean): { store: RecipeStore; warnings: st
         root,
         hashDirectory,
         hashesEqual: (left, right) => left.toLowerCase() === right.toLowerCase(),
-        parseEntry: (value) => {
-            if (typeof value !== "object" || value === null || (value as { formatVersion?: unknown }).formatVersion !== 1) {
-                throw new Error("not a store entry");
-            }
-
-            return value as StoreEntry;
-        },
-        stringifyEntry: (entry) => `${JSON.stringify(entry, null, 2)}\n`,
+        parseEntry: (value, source) => storeEntryFormat.parse(value, source),
+        stringifyEntry: (entry, previous, source) => storeEntryFormat.stringify(entry, previous, source),
         warn: (message) => warnings.push(message),
     });
 
@@ -288,6 +283,125 @@ describe("RecipeStore", () => {
         expect(fs.existsSync(oldRestore)).toBe(false);
         expect(fs.existsSync(oldFetch)).toBe(false);
         expect(fs.existsSync(fresh)).toBe(true);
+    });
+});
+
+describe("RecipeStore and a marker it cannot fully read", () => {
+    /** Puts the key, then rewrites its marker in a newer format version; returns the marker's path and text. */
+    async function putNewer(store: RecipeStore, contents = "alpha"): Promise<{ marker: string; text: string }> {
+        await store.put(key, makeSource(contents));
+
+        const marker = path.join(store.entryDir(key), STORE_ENTRY_FILENAME);
+        const text = `${JSON.stringify({ ...JSON.parse(fs.readFileSync(marker, "utf8")), formatVersion: 99, later: true })}\n`;
+
+        fs.writeFileSync(marker, text);
+
+        return { marker, text };
+    }
+
+    /**
+     * An entry whose marker is in a newer format version is handed out read-only: `get` gives a
+     * hit with `newerMarker` whose hash is the files' hash now, and never rewrites the marker.
+     *
+     * .sous.entry.json: { "formatVersion": 99, ... }
+     * await store.get(key);
+     * // -> { dir, entry: { hash: <the files' hash>, ... }, newerMarker: NeedsNewerSousError }
+     */
+    it("should hand out an entry with a newer marker read-only, leaving the marker as it was", async () => {
+        const { store, warnings } = makeStore();
+        const source = makeSource();
+        const { marker, text } = await putNewer(store);
+        const hit = await store.get(key);
+
+        expect(isNewerStoreHit(hit)).toBe(true);
+        expect(hit?.dir).toBe(store.entryDir(key));
+        expect(hit?.entry).toMatchObject({ repo: key.identity, namespace: key.namespace, name: key.name, version: key.version, hash: await hashDirectory(source) });
+        expect(isNewerStoreHit(hit) ? hit.newerMarker.file : undefined).toBe(marker);
+        expect(await store.has(key)).toBe(true);
+        expect(fs.readFileSync(marker, "utf8")).toBe(text);
+        expect(warnings).toEqual([]);
+    });
+
+    /**
+     * When the files no longer match, the entry is still neither removed nor rewritten: the hit
+     * carries the files' hash, and the caller sees it differs from the pin.
+     */
+    it("should never remove an entry with a newer marker whose files changed", async () => {
+        const { store } = makeStore();
+        const { marker, text } = await putNewer(store);
+
+        write(store.entryDir(key), "SKILL.md", "changed by a newer Sous");
+
+        const hit = await store.get(key);
+
+        expect(isNewerStoreHit(hit)).toBe(true);
+        expect(hit?.entry.hash).not.toBe(await hashDirectory(makeSource()));
+        expect(fs.readFileSync(marker, "utf8")).toBe(text);
+        expect(fs.readFileSync(path.join(store.entryDir(key), "SKILL.md"), "utf8")).toBe("changed by a newer Sous");
+    });
+
+    /**
+     * `put` over an entry with a newer marker writes nothing: the same content gives the entry as
+     * it is, and other content is refused with `NeedsNewerSousError` naming the entry's folder.
+     */
+    it("should never replace an entry with a newer marker", async () => {
+        const { store } = makeStore();
+        const { marker, text } = await putNewer(store);
+
+        await expect(store.put(key, makeSource())).resolves.toMatchObject({ version: key.version, hash: await hashDirectory(makeSource()) });
+        await expect(store.put(key, makeSource("other"))).rejects.toThrow(NeedsNewerSousError);
+        await expect(store.put(key, makeSource("other"))).rejects.toMatchObject({ details: [expect.stringContaining(store.entryDir(key))] });
+        expect(fs.readFileSync(marker, "utf8")).toBe(text);
+        expect(fs.readFileSync(path.join(store.entryDir(key), "SKILL.md"), "utf8")).toBe("alpha");
+    });
+
+    /**
+     * Neither `remove` nor `gc` deletes an entry with a newer marker; `gc` lists it as kept, even
+     * past the size cap and when nothing keeps its key.
+     */
+    it("should never remove or collect an entry with a newer marker, and list it as kept", async () => {
+        const { store } = makeStore();
+        const other: StoreKey = { ...key, version: "1.0.0" };
+
+        await store.put(other, makeSource());
+        await putNewer(store);
+
+        await expect(store.remove(key)).rejects.toThrow(NeedsNewerSousError);
+
+        const report = await store.gc({ maxBytes: 0, keep: [] });
+
+        expect(report.kept.map((entry) => entry.version)).toEqual([key.version]);
+        expect(report.evicted.map((entry) => entry.version)).toEqual(["1.0.0"]);
+        expect(await store.has(key)).toBe(true);
+        expect(await store.has(other)).toBe(false);
+        expect((await store.list()).map((entry) => entry.version)).toEqual([]);
+    });
+
+    /**
+     * A marker key this Sous does not know survives the rewrite `get` makes to record its last
+     * access, and the rewrite `put` makes when the same version is put again.
+     *
+     * { ...marker, "later": 1 }  ->  get(key) / put(key, same files)  ->  still holds "later": 1
+     */
+    it("should keep what it did not recognize in a marker when it rewrites it", async () => {
+        const { store } = makeStore();
+
+        await store.put(key, makeSource());
+
+        const marker = path.join(store.entryDir(key), STORE_ENTRY_FILENAME);
+        const entry = JSON.parse(fs.readFileSync(marker, "utf8")) as StoreEntry;
+
+        // A day-old access stamp makes `get` rewrite the marker.
+        fs.writeFileSync(marker, JSON.stringify({ ...entry, lastAccessAt: "2026-01-01T00:00:00.000Z", later: 1, "x-note": "kept" }));
+
+        await store.get(key);
+
+        expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ later: 1, "x-note": "kept" });
+        expect(JSON.parse(fs.readFileSync(marker, "utf8")).lastAccessAt).not.toBe("2026-01-01T00:00:00.000Z");
+
+        await store.put(key, makeSource());
+
+        expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ later: 1, "x-note": "kept" });
     });
 });
 

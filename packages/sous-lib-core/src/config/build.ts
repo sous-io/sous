@@ -24,6 +24,7 @@ import type { PluginRecord } from "../plugins/plugin-registry.js";
 import type { Timer } from "../timing/timer.js";
 import { CORE_PLUGIN, currentPluginName } from "../util/names.js";
 import { ConfigBuilderImpl } from "./builder.js";
+import { lastSetter } from "./built-config.js";
 import { type ContributorEntry, toEntry } from "./contributor-registry.js";
 import { sortContributors } from "./order.js";
 import { changedReads, firstChangedRead, type Read, type ReadChange, type View } from "./reads.js";
@@ -80,6 +81,8 @@ export interface BuildHost {
     leaveContributor(id: string): void;
     /** Resolves limits from the config's `limits` key. */
     limitsFrom(config: JsonValue): Limits;
+    /** A file as messages name it: from the project root when it is inside it. */
+    displayPath(file: string): string;
 }
 
 /** What a finished build hands back. */
@@ -339,6 +342,12 @@ export class ConfigBuild {
                 plan: this.host.plan,
                 harness: this.host.harness,
                 log:(level, message, details, style) => this.host.log(level, message, details, style),
+                setBy: (path) =>
+                    lastSetter(
+                        this.patchOrder().flatMap((id) => (id === entry.id ? [] : [this.records.get(id)!])),
+                        path,
+                        (file) => this.host.displayPath(file),
+                    ),
             },
             entry.definition.monitors,
         );

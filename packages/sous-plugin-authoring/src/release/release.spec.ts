@@ -8,8 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BufferedReporter, nonInteractivePrompter, scriptedPrompter, type Prompter } from "@sous-io/sous-plugin-api";
-import { createRecipeManifestFormat } from "@sous-io/sous-plugin-formats";
+import { BufferedReporter, nonInteractivePrompter, ReportEntryStyle, scriptedPrompter, type Prompter } from "@sous-io/sous-plugin-api";
+import { createRecipeManifestFormat, repoManifestFormat } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { commitAll, git, initRepo, makeTmpDir, writeFile, type TmpDir } from "../../test/support/git-repo.js";
 import { testTools } from "../../test/support/standins.js";
@@ -565,8 +565,10 @@ describe("runRelease()", () => {
 
     /**
      * A recipe manifest key this sous does not know is dropped by the manifest format, and the
-     * release prints the format's warning about it. The real format is used here, since the
-     * stand-in parser drops nothing.
+     * release lists it as a warning, naming the recipe, the key and the running version, and still
+     * publishes. The real format is used here, since the stand-in parser drops nothing.
+     *
+     * // warning: core/example: the key "laterKey" is not known to this version of Sous (1.2.3). ...
      */
     it("should warn about a recipe manifest key it does not know", async () => {
         writeRecipe("example", "0.1.0", "laterKey: true\n");
@@ -576,8 +578,87 @@ describe("runRelease()", () => {
         await runRelease(lastTools, { yes: true }, { cwd: repo, now: new Date("2026-10-29T12:00:00.000Z") });
 
         const warnings = reporter.at("warning").filter((line) => line.includes("laterKey"));
-        expect(warnings).toHaveLength(1);
+        expect(warnings).toEqual(['the key "laterKey" is not known to this version of Sous (1.2.3). It is a typo, or a key a newer Sous reads.']);
+        expect(reporter.styled(ReportEntryStyle.Problem).find((entry) => String(entry.message).includes("laterKey"))?.details).toMatchObject({ subject: "core/example" });
         expect(tags()).toEqual(["core/example@0.1.0"]);
+    });
+
+    /**
+     * The warning comes before the question, and a yes still publishes.
+     */
+    it("should ask after listing an unknown key and publish on yes", async () => {
+        writeRecipe("example", "0.1.0", "laterKey: true\n");
+        commitAll(repo, "a key from a later sous");
+        const prompter = scriptedPrompter([true]);
+        lastTools = testTools({ reporter, prompter, sousVersion: "1.2.3", recipeManifest: createRecipeManifestFormat() });
+
+        await runRelease(lastTools, {}, { cwd: repo, now: new Date("2026-10-29T12:00:00.000Z") });
+
+        expect(reporter.at("warning").some((line) => line.includes('"laterKey"'))).toBe(true);
+        expect(prompter.asked).toEqual(["Publish these versions?"]);
+        expect(tags()).toEqual(["core/example@0.1.0"]);
+    });
+
+    /**
+     * Under --check an unknown key is an error, and the check fails (the command exits 1).
+     *
+     * // Error: This repository cannot be released yet: 1 problem is listed above.
+     * //   core/example: the key "laterKey" is not known to this version of Sous (1.2.3). ...
+     */
+    it("should fail --check on a recipe manifest key it does not know", async () => {
+        writeRecipe("example", "0.1.0", "laterKey: true\n");
+        commitAll(repo, "a key from a later sous");
+        lastTools = testTools({ reporter, prompter: nonInteractivePrompter, sousVersion: "1.2.3", recipeManifest: createRecipeManifestFormat() });
+
+        await expect(runRelease(lastTools, { check: true }, { cwd: repo })).rejects.toMatchObject({
+            message: expect.stringContaining("cannot be released yet"),
+            details: ['core/example: the key "laterKey" is not known to this version of Sous (1.2.3). It is a typo, or a key a newer Sous reads.'],
+        });
+        expect(reporter.at("error")).toContain('the key "laterKey" is not known to this version of Sous (1.2.3). It is a typo, or a key a newer Sous reads.');
+    });
+
+    /** A key starting `x-` is the author's own, and is never listed, so --check passes. */
+    it("should say nothing about an x- key", async () => {
+        writeRecipe("example", "0.1.0", "x-later: true\n");
+        commitAll(repo, "an extension key");
+        lastTools = testTools({ reporter, prompter: nonInteractivePrompter, sousVersion: "1.2.3", recipeManifest: createRecipeManifestFormat() });
+
+        const result = await runRelease(lastTools, { check: true }, { cwd: repo });
+
+        expect(result.ok).toBe(true);
+        expect(reporter.messages.map((entry) => String(entry.message)).join("\n")).not.toContain("x-later");
+    });
+
+    /** An unknown key in the repository manifest is listed against that file. */
+    it("should warn about a repository manifest key it does not know", async () => {
+        fs.appendFileSync(path.join(repo, "sous.repo.yaml"), "laterRepoKey: true\n");
+        commitAll(repo, "a repository key from a later sous");
+        lastTools = testTools({ reporter, prompter: nonInteractivePrompter, sousVersion: "1.2.3", repoManifest: repoManifestFormat });
+
+        await runRelease(lastTools, { yes: true }, { cwd: repo, now: new Date("2026-10-29T12:00:00.000Z") });
+
+        const problem = reporter.styled(ReportEntryStyle.Problem).find((entry) => String(entry.message).includes("laterRepoKey"));
+        expect(problem?.level).toBe("warning");
+        expect(problem?.details).toMatchObject({ subject: "sous.repo.yaml" });
+        expect(tags()).toEqual(["core/example@0.1.0"]);
+    });
+
+    /**
+     * An exact `requires.sous` locks out every later Sous: a warning in both modes, never an error.
+     *
+     * // warning: core/example sets requires.sous to "1.9.0", which means exactly Sous 1.9.0, ...
+     */
+    it("should warn about an exact requires.sous version in a release and in --check", async () => {
+        writeRecipe("example", "0.1.0", 'requires:\n  sous: "1.9.0"\n');
+        commitAll(repo, "an exact requirement");
+
+        const checked = await release({ check: true });
+        const expected =
+            'core/example sets requires.sous to "1.9.0", which means exactly Sous 1.9.0, so every later version of Sous refuses it. ' +
+            'Write ">=1.9.0" instead to accept Sous 1.9.0 and every version after it.';
+
+        expect(checked.ok).toBe(true);
+        expect(reporter.at("warning")).toContain(expected);
     });
 
     /** A sibling never published, outside the scope, stops the release. */

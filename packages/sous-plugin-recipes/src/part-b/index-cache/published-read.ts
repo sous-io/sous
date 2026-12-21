@@ -14,7 +14,7 @@
 
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { INDEX_FILENAME } from "@sous-io/sous-plugin-formats";
+import { INDEX_FILENAME, stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { FormatParser, FormatsManifests, FormatsRepoLocation, IndexFile, RepoManifest, RepoManifestFormat } from "@sous-io/sous-plugin-formats/types";
 import { messageOf } from "../support.js";
 
@@ -50,8 +50,13 @@ export interface PublishedReadOptions {
 
 /** What a repository publishes, as far as reading files can tell. */
 export type PublishedRead =
-    /** The index, read from `readFrom` (the manifest that embeds it, or an index file). */
-    | { readonly kind: "index"; readonly index: IndexFile; readonly readFrom: string; readonly etag?: string }
+    /**
+     * The index, read from `readFrom` (the manifest that embeds it, or an index file). `text` is what
+     * the index cache stores and hashes: an index file's text exactly as served, else the stable JSON
+     * (`stableJsonStringify`) of the index as published, before the index format dropped anything
+     * this Sous does not know, so a later read still finds what was left out.
+     */
+    | { readonly kind: "index"; readonly index: IndexFile; readonly text: string; readonly readFrom: string; readonly etag?: string }
     /** `readFrom` is unchanged since the cached copy was read from it. */
     | { readonly kind: "not-modified"; readonly readFrom: string; readonly etag?: string }
     /** The repository publishes through its tags; `manifestPath` is where its manifest is. */
@@ -144,7 +149,8 @@ export interface ManifestNamesFile {
  */
 export function followManifest(manifestPath: string, text: string, formats: PublishedReadFormats, options: PublishedReadOptions, etag?: string): ManifestSays {
     const name = `${options.label}/${manifestPath}`;
-    const manifest = formats.repoManifest.parse(formats.manifests.parseText(text, name), name);
+    const raw = formats.manifests.parseText(text, name);
+    const manifest = formats.repoManifest.parse(raw, name);
     const absolute = path.join(VIRTUAL_ROOT, ...manifestPath.split("/"));
     // Whether an index sits beside the manifest is found out by reading it.
     const where = formats.repoLocation.publishedData(manifest, { path: absolute, directory: path.dirname(absolute), root: VIRTUAL_ROOT }, () => true);
@@ -155,12 +161,14 @@ export function followManifest(manifestPath: string, text: string, formats: Publ
 
     if (where.kind === "embedded") {
         const embedded = formats.repoManifest.embeddedIndex(manifest, options.fallbackName) ?? emptyIndex(manifest, options);
+        // What the manifest publishes, before either format dropped anything, is what the cache keeps.
+        const published = formats.repoManifest.embeddedIndex({ ...manifest, published: (raw as { published?: unknown } | undefined)?.published } as RepoManifest, options.fallbackName) ?? embedded;
 
-        return { kind: "index", index: formats.indexFile.parse(embedded, name), readFrom: manifestPath, ...(etag === undefined ? {} : { etag }) };
+        return { kind: "index", index: formats.indexFile.parse(embedded, name), text: stableJsonStringify(published), readFrom: manifestPath, ...(etag === undefined ? {} : { etag }) };
     }
 
     if (where.kind === "none") {
-        return { kind: "index", index: emptyIndex(manifest, options), readFrom: manifestPath };
+        return indexOf(emptyIndex(manifest, options), manifestPath);
     }
 
     return { kind: "file", path: relativeOf(where.path), manifest, manifestPath };
@@ -177,7 +185,12 @@ export function missingIndexFile(said: ManifestNamesFile, options: PublishedRead
         });
     }
 
-    return { kind: "index", index: emptyIndex(said.manifest, options), readFrom: said.manifestPath };
+    return indexOf(emptyIndex(said.manifest, options), said.manifestPath);
+}
+
+/** An index sous made up itself (nothing published yet), with the text the cache keeps of it. */
+function indexOf(index: IndexFile, readFrom: string): Extract<PublishedRead, { kind: "index" }> {
+    return { kind: "index", index, text: stableJsonStringify(index), readFrom };
 }
 
 /**
@@ -230,7 +243,7 @@ export function fromIndexFile(file: Extract<FileRead, { found: true }>, readFrom
         });
     }
 
-    return { kind: "index", index: formats.indexFile.parse(parsed, `${options.label} (${readFrom})`), readFrom, ...etag };
+    return { kind: "index", index: formats.indexFile.parse(parsed, `${options.label} (${readFrom})`), text: file.text, readFrom, ...etag };
 }
 
 /** The index of a repository that has published nothing yet. */

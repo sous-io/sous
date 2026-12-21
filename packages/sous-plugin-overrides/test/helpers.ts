@@ -13,6 +13,7 @@ import { confdPlugin } from "@sous-io/sous-plugin-confd";
 import { doctorPlugin } from "@sous-io/sous-plugin-doctor";
 import { configFilesPlugin } from "@sous-io/sous-plugin-config-files";
 import { expressionsPlugin } from "@sous-io/sous-plugin-expressions";
+import { createIgnoredRecord } from "@sous-io/sous-plugin-formats";
 import { gitPlugin } from "@sous-io/sous-plugin-git";
 import { hostPlugin } from "@sous-io/sous-plugin-host";
 import { liquidPlugin } from "@sous-io/sous-plugin-liquid";
@@ -39,6 +40,16 @@ export interface TestMachine {
     worktree(main: string, relative: string, files?: Readonly<Record<string, string>>): ProjectInfo;
     cleanup(): void;
 }
+
+/** Stands in for the formats plugin's `formats.ignored`, the record of what reading files left out. */
+const ignoredRecordPlugin = definePlugin({
+    name: "test-formats-ignored",
+    register(sous) {
+        const record = createIgnoredRecord();
+
+        sous.services.add("formats.ignored", () => record, { lifetime: "singleton" });
+    },
+});
 
 /** Makes a machine in a temporary directory. */
 export function makeMachine(): TestMachine {
@@ -117,7 +128,7 @@ export function makeEngine(project: ProjectInfo | undefined, env: Environment): 
         reporter,
         // Busy test machines run slow; a budget warning would land among the warnings asserted on.
         budgets: Object.fromEntries(Object.keys(DEFAULT_BUDGETS).map((category) => [category, false])),
-        builtIns: [hostPlugin, gitPlugin, doctorPlugin, variablesPlugin, liquidPlugin, expressionsPlugin, configFilesPlugin, confdPlugin, overridesPlugin, keysPlugin("tools", "colors", "order")],
+        builtIns: [hostPlugin, ignoredRecordPlugin, gitPlugin, doctorPlugin, variablesPlugin, liquidPlugin, expressionsPlugin, configFilesPlugin, confdPlugin, overridesPlugin, keysPlugin("tools", "colors", "order")],
     });
 
     return { engine, reporter };

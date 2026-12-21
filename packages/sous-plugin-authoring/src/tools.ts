@@ -9,6 +9,7 @@ import path from "node:path";
 import { commandVariables, IntentOutput, IntentOutputs, ItemList, ReportEntryStyle, TextBlock, type Context, type EntityReader, type Environment, type Prompter, type Reporter } from "@sous-io/sous-plugin-api";
 import type {
     FormatParser,
+    FormatsIgnored,
     FormatsManifests,
     FormatsRecipeHash,
     FormatsRepoLocation,
@@ -43,6 +44,8 @@ export interface AuthoringTools {
     readonly names: VariablesNames;
     /** The facts a repository publishes (`recipes.published`). */
     readonly published: RecipesPublished;
+    /** What the parsers left out because this Sous does not know it (`formats.ignored`). */
+    readonly ignored: FormatsIgnored;
     readonly entities: EntityReader;
     readonly env: Environment;
     readonly reporter: Reporter;
@@ -106,6 +109,7 @@ export function toolsFrom(ctx: Context): AuthoringTools {
     const locations = lazy(() => services.get("refs.locations"));
     const names = lazy(() => services.get("variables.names"));
     const published = lazy(() => services.get("recipes.published"));
+    const ignored = lazy(() => services.get("formats.ignored"));
     const declarations = lazy(() => (services.has("recipes.declarations") ? services.get("recipes.declarations") : undefined));
 
     return {
@@ -147,6 +151,9 @@ export function toolsFrom(ctx: Context): AuthoringTools {
         },
         get published() {
             return published();
+        },
+        get ignored() {
+            return ignored();
         },
         entities: ctx.entities,
         env: ctx.env,

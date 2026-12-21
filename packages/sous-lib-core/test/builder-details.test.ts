@@ -59,6 +59,39 @@ describe("the builder, in detail", () => {
     });
 
     /**
+     * `setBy` names the file of the last contributor that changed a path (from the project root),
+     * else that contributor's id; the builder sees only the other contributors, and the built config
+     * answers the same.
+     *
+     * config.setBy("requires.sous");  // -> ".sous/sous.config.yaml"
+     */
+    it("should name who set a path, as a file when the contributor applies one", async () => {
+        const seen: Array<string | undefined> = [];
+        const { engine } = makeEngine(
+            [
+                keysPlugin("requires", "other"),
+                contributorsPlugin("p", [
+                    { id: "file", source: "/work/app/.sous/sous.config.yaml", applyOrder: 100, contribute: (config) => config.atPath("requires.sous").set(">=1.0.0") },
+                    { id: "plain", applyOrder: 200, contribute: (config) => config.atPath("other").set(1) },
+                    {
+                        id: "reader",
+                        applyOrder: 300,
+                        contribute: (config) => {
+                            seen.push(config.setBy("requires.sous"), config.setBy("other"), config.setBy("missing"));
+                        },
+                    },
+                ]),
+            ],
+            { project: { root: "/work/app", sousDir: "/work/app/.sous", configPath: "/work/app/.sous/sous.config.yaml", confDir: "/work/app/.sous/conf.d" } },
+        );
+
+        const built = await engine.buildConfig();
+
+        expect(seen.slice(-3)).toEqual([".sous/sous.config.yaml", "plain", undefined]);
+        expect([built.setBy("requires.sous"), built.setBy("other"), built.setBy("missing")]).toEqual([".sous/sous.config.yaml", "plain", undefined]);
+    });
+
+    /**
      * A ConfigError a contributor throws on purpose passes through unchanged.
      */
     it("should pass a contributor's own ConfigError through", async () => {

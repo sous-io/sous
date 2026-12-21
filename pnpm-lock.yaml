@@ -507,6 +507,9 @@ importers:
       '@sous-io/sous-plugin-expressions':
         specifier: workspace:*
         version: link:../sous-plugin-expressions
+      '@sous-io/sous-plugin-formats':
+        specifier: workspace:*
+        version: link:../sous-plugin-formats
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
@@ -1004,12 +1007,18 @@ importers:
       '@sous-io/sous-plugin-doctor':
         specifier: workspace:*
         version: link:../sous-plugin-doctor
+      '@sous-io/sous-plugin-formats':
+        specifier: workspace:*
+        version: link:../sous-plugin-formats
       '@sous-io/sous-plugin-git':
         specifier: workspace:*
         version: link:../sous-plugin-git
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
     devDependencies:
       '@sous-io/sous-lib-core':
         specifier: workspace:*

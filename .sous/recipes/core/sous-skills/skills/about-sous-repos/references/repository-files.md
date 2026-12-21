@@ -40,10 +40,16 @@ https://sous.io/markdown/#/repositories-file-formats?id=how-a-project-reads-a-re
 
 Manifests are YAML (`.yaml`, `.yml`) or JSON (`.json`, `.jsonc`, both allowing comments and
 trailing commas), never JavaScript: sous reads them before anyone has trusted the repository, so
-nothing in them may run. A key sous does not know is refused in the repo manifest and skipped with
-a warning in a recipe manifest (a sous older than 1.2.0 refuses it there too); extension keys
-starting with `x-` are carried through with no warning. A recipe folder MUST NOT contain a symbolic
-link; the release refuses one.
+nothing in them may run. Every file sous reads (both manifests, the index, the lockfile) ignores a
+key it does not know and reads the rest, warning only about a file the project wrote itself; a
+file sous rewrites keeps such keys. `sous repo release` warns about each unknown key and
+`--check` fails on it, so a typo is caught before it is published. Extension keys starting with
+`x-` are ignored with no warning (sous 1.7.0 and earlier refuse an unknown key in the repo
+manifest). Each format has its own `formatVersion`; a file in a newer one is refused, unchanged,
+with a message naming `sous upgrade`. The full rules:
+https://sous.io/markdown/#/repositories-file-formats?id=content-sous-does-not-know
+
+A recipe folder MUST NOT contain a symbolic link; the release refuses one.
 
 ```yaml
 formatVersion: 1
@@ -78,6 +84,9 @@ once a git tag shaped `namespace/recipe@version` exists for it (for example
   is a co-subscription or a build dependency;
 - its `recommends` list, settled the same way, each `reason` included;
 - the variable definitions it publishes;
+- its manifest's `requires` (`sous`, `plugins`; left out when the manifest requires nothing) and,
+  when above 1, its `manifestFormatVersion`, so a subscriber's sous skips a version it cannot use
+  without downloading it;
 - from sous 1.6.0, its `contents`: each skill, memory, prompt or config file it installs, with a
   hash per item. This is how a project lists what a recipe installs and asks, and says what an
   update adds, changes and removes, before fetching it. A version published before 1.6.0 has no

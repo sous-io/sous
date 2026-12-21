@@ -31,7 +31,10 @@ pnpm typecheck                                              # tsc --noEmit in ev
 
 `packages/sous` is the exception: its tests run the bundled bin, so its `vitest.config.ts` adds a
 global setup (`packages/sous/test/global-setup.ts`) that builds the bundle once per run, longer
-timeouts, and `SOUS_BUDGETS=off`. `pnpm e2e` runs Docker scenarios against a published version;
+timeouts, and `SOUS_BUDGETS=off`. A test that measures speed goes in `packages/sous/test/timing/`:
+those files are the `sous-timing` project (`packages/sous/vitest.timing.config.ts`), which runs one
+file at a time after every other project has finished, so a loaded machine does not skew the
+times. `pnpm e2e` runs Docker scenarios against a published version;
 it is not part of `pnpm test` and runs only by hand.
 
 ## File Layout

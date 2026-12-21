@@ -578,7 +578,7 @@ export async function searchRepos(input: RepoSearchInput, ctx: Context): Promise
             const score = Math.max(matchScore(input.text, splitRecipeKey(key).name, recipe.description), matchScore(input.text, key));
 
             const pinned = lock.recipes[key]?.repo === repo.name ? lock.recipes[key]!.version : undefined;
-            const version = latestVersion(recipe.versions);
+            const version = latestVersion(recipe.versions, catalog.inputs.usability);
             const recommends = recommendationListings(version === undefined ? undefined : recipe.versions[version]?.recommends, undefined);
 
             if (score > 0) {

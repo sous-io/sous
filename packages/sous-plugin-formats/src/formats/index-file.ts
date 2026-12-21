@@ -10,9 +10,12 @@
  * Adding a repo fetches only this file. Nothing else is downloaded until a
  * project subscribes to something inside it.
  *
- * Every object in it is a `forwardCompatibleObject`: a field a later sous adds is
- * kept and ignored rather than refused, so an index published by a newer sous
- * still reads here. The fields this version defines are validated in full.
+ * A key a later Sous adds is left out when it is read (`formatObject`), and an
+ * entry this Sous cannot read (a namespace, a recipe, a retired recipe, a
+ * version, a content item, a recommendation) is left out alone
+ * (`droppableMap`, `droppableList`), so an index published by a newer Sous
+ * still reads here. A release that rewrites the index passes the file it read
+ * to `stringify`, which puts both back.
  *
  * A repository manifest may hold the same data itself, under `published:`
  * (`publishedIndexSchema`, read by `repo-manifest.ts`).
@@ -22,8 +25,10 @@ import { z } from "zod";
 import {
   contentHashSchema,
   dependencyKindSchema,
-  formatVersionSchema,
-  forwardCompatibleObject,
+  droppableList,
+  droppableMap,
+  formatObject,
+  formatVersionField,
   isoTimestampSchema,
   namespaceNameSchema,
   parseFormat,
@@ -34,9 +39,18 @@ import {
   repoNameSchema,
   semverRangeSchema,
   semverVersionSchema,
-  stableJsonStringify,
+  stringifyFormat,
+  type FormatInfo,
+  type IgnoredItem,
 } from "./common.js";
-import { publishedVariableDefinitionSchema } from "./variable-definition.js";
+import { requirementsSchema } from "./requirements.js";
+import { variableDefinitionSchema } from "./variable-definition.js";
+
+/** The newest repo index format version this Sous reads. */
+export const INDEX_FORMAT_VERSION = 1;
+
+/** The repo index's name in messages, and its version. */
+export const INDEX_FORMAT: FormatInfo = { label: "repo index", version: INDEX_FORMAT_VERSION };
 
 /** The namespace of a stored recipe key (`workflow/task-files` gives `workflow`). */
 function namespaceOfKey(key: string): string {
@@ -59,7 +73,7 @@ function namespaceOfKey(key: string): string {
  * that release resolved. A consumer reads it as `^<version>`, further limited by
  * the range in `declared` when that entry holds one.
  */
-export const indexDependencySchema = forwardCompatibleObject({
+export const indexDependencySchema = formatObject({
   /**
    * The exact version an older release resolved this dependency to. Written
    * only before ADR 0023, and read as `^<version>`.
@@ -109,7 +123,7 @@ export const indexDependencySchema = forwardCompatibleObject({
  * as `key` (`workflow`), the same as a manifest's `subscribes` names one, and
  * carries no range.
  */
-export const indexRecommendationSchema = forwardCompatibleObject({
+export const indexRecommendationSchema = formatObject({
   /** The recommended recipe (`namespace/recipe`) or whole namespace (`namespace`). */
   key: refKeySchema,
   /**
@@ -143,7 +157,7 @@ export const indexRecommendationSchema = forwardCompatibleObject({
  * The kind is kept as a plain string, so a kind a later sous or a plugin adds never breaks this
  * reader.
  */
-export const indexContentItemSchema = forwardCompatibleObject({
+export const indexContentItemSchema = formatObject({
   /** The manifest's `kind` for the group it came from: `skills`, `memories`, `prompts`, `config`, or a plugin's. */
   kind: z.string().min(1, "must not be empty"),
   /**
@@ -160,7 +174,7 @@ export const indexContentItemSchema = forwardCompatibleObject({
 });
 
 /** One published version of one recipe. */
-export const indexVersionSchema = forwardCompatibleObject({
+export const indexVersionSchema = formatObject({
   /** Content hash of the recipe folder at this version, verified after every fetch. */
   hash: contentHashSchema,
   /**
@@ -204,7 +218,7 @@ export const indexVersionSchema = forwardCompatibleObject({
    * record them (a release made before ADR 0010), and only the recipe's own
    * files can say.
    */
-  variables: z.array(publishedVariableDefinitionSchema).optional(),
+  variables: z.array(variableDefinitionSchema).optional(),
   /**
    * The version's manifest `depends` and `subscribes` lists, exactly as
    * written, so a consumer walks a recipe whose files it has not fetched the
@@ -223,25 +237,40 @@ export const indexVersionSchema = forwardCompatibleObject({
    * recorded" read differently; absent on a version released by a sous that
    * predates recommendations.
    */
-  recommends: z.array(indexRecommendationSchema).optional(),
+  recommends: droppableList(indexRecommendationSchema).optional(),
   /**
    * What this version installs into a subscriber, one entry per item, ordered by kind then name;
    * see `indexContentItemSchema`. An empty list means it installs nothing; an absent field means
    * the release that recorded the version predates contents (sous 1.6.0), so an update to or from
    * it cannot say which items changed.
    */
-  contents: z.array(indexContentItemSchema).optional(),
+  contents: droppableList(indexContentItemSchema).optional(),
+  /**
+   * The format version of this version's manifest (its `formatVersion`). Absent means 1; a
+   * release writes it only when it is more than 1. A consumer that reads an older Recipe Manifest
+   * Format leaves a version with a newer one out of what it chooses from, without downloading it.
+   */
+  manifestFormatVersion: z
+    .number({ error: "must be a format version: a whole number, 1 or more" })
+    .int("must be a format version: a whole number, 1 or more")
+    .min(1, "must be a format version: a whole number, 1 or more")
+    .optional(),
+  /**
+   * The version's manifest `requires` block, unchanged: the Sous versions and the Sous plugins it
+   * needs. Absent when the manifest states none. A consumer whose Sous is outside `requires.sous`
+   * leaves the version out of what it chooses from.
+   */
+  requires: requirementsSchema.optional(),
 });
 
 /** One recipe, with every version the repo publishes of it. */
-export const indexRecipeSchema = forwardCompatibleObject({
+export const indexRecipeSchema = formatObject({
   /** The recipe folder, relative to the repo root. */
   path: relativePathSchema("a recipe path"),
   /** One-paragraph summary, copied from the recipe manifest at release time. */
   description: z.string().optional(),
   /** Every published version, keyed by the exact version string. */
-  versions: z
-    .record(semverVersionSchema, indexVersionSchema)
+  versions: droppableMap(semverVersionSchema, indexVersionSchema)
     .refine((versions) => Object.keys(versions).length > 0, {
       message: "must list at least one published version",
     }),
@@ -251,7 +280,7 @@ export const indexRecipeSchema = forwardCompatibleObject({
  * One replacement a repository suggests for a recipe it retired, as the
  * release settled it from the `retired` block of `sous.repo.yaml`.
  */
-export const indexReplacementSchema = forwardCompatibleObject({
+export const indexReplacementSchema = formatObject({
   /** The replacement's stored key, `namespace/recipe`. */
   key: recipeKeySchema,
   /**
@@ -275,7 +304,7 @@ export const indexReplacementSchema = forwardCompatibleObject({
  * own `retired` key, never under `recipes`, so nothing resolves a namespace or
  * a new subscription to it, and a sous that predates `retired` ignores it.
  */
-export const indexRetiredRecipeSchema = forwardCompatibleObject({
+export const indexRetiredRecipeSchema = formatObject({
   /** The recipe folder at its last published version, relative to the repo root. */
   path: relativePathSchema("a recipe path"),
   /** Its summary, as the last release that published it recorded it. */
@@ -288,15 +317,14 @@ export const indexRetiredRecipeSchema = forwardCompatibleObject({
    */
   replacements: z.array(indexReplacementSchema).optional(),
   /** Every version it published, keyed by the exact version string. */
-  versions: z
-    .record(semverVersionSchema, indexVersionSchema)
+  versions: droppableMap(semverVersionSchema, indexVersionSchema)
     .refine((versions) => Object.keys(versions).length > 0, {
       message: "must list at least one published version",
     }),
 });
 
 /** One namespace declaration, copied from the repo manifest at release time. */
-export const indexNamespaceSchema = forwardCompatibleObject({
+export const indexNamespaceSchema = formatObject({
   description: z.string().optional(),
 });
 
@@ -311,15 +339,15 @@ const publishedShape = {
   /** The version of sous that generated it. */
   generator: semverVersionSchema,
   /** Every namespace the repo publishes. */
-  namespaces: z.record(namespaceNameSchema, indexNamespaceSchema),
+  namespaces: droppableMap(namespaceNameSchema, indexNamespaceSchema),
   /** Every recipe the repo publishes, keyed `namespace/recipe`. */
-  recipes: z.record(recipeKeySchema, indexRecipeSchema),
+  recipes: droppableMap(recipeKeySchema, indexRecipeSchema),
   /**
    * Every recipe the repo published once and no longer does, keyed
    * `namespace/recipe`. Absent when it retired none. A key is never under both
    * `recipes` and `retired`.
    */
-  retired: z.record(recipeKeySchema, indexRetiredRecipeSchema).optional(),
+  retired: droppableMap(recipeKeySchema, indexRetiredRecipeSchema).optional(),
 };
 
 /** What `checkPublishedEntries` reads of an index or a `published:` block. */
@@ -386,7 +414,7 @@ function checkPublishedEntries(index: PublishedEntries, ctx: z.RefinementCtx): v
 }
 
 /** The repo index schema. */
-export const indexFileSchema = forwardCompatibleObject({
+export const indexFileSchema = formatObject({
   /**
    * A plain-language note about where this copy of the index came from. JSON
    * has no comment syntax and an index is machine-written, so this is the one
@@ -396,7 +424,7 @@ export const indexFileSchema = forwardCompatibleObject({
    * later run recognizes its own placeholder and is willing to replace it.
    */
   $comment: z.string().optional(),
-  formatVersion: formatVersionSchema,
+  formatVersion: formatVersionField(INDEX_FORMAT_VERSION),
   /** The repo's suggested short name, copied from its manifest. */
   name: repoNameSchema,
   ...publishedShape,
@@ -407,7 +435,7 @@ export const indexFileSchema = forwardCompatibleObject({
  * same data as `sous.index.json`, without `formatVersion` and `name`, which
  * the manifest itself holds.
  */
-export const publishedIndexSchema = forwardCompatibleObject(publishedShape).superRefine(checkPublishedEntries);
+export const publishedIndexSchema = formatObject(publishedShape).superRefine(checkPublishedEntries);
 
 /** A validated `published:` block. */
 export type PublishedIndex = z.infer<typeof publishedIndexSchema>;
@@ -445,17 +473,22 @@ export type IndexNamespace = z.infer<typeof indexNamespaceSchema>;
  *
  * @param value - The parsed contents of the index file.
  * @param sourceLabel - The index's file path or URL, named in error messages.
+ * @param onIgnored - Receives each key and entry left out because this Sous does not know it.
  */
-export function parseIndexFile(value: unknown, sourceLabel: string): IndexFile {
-  return parseFormat(indexFileSchema, value, sourceLabel, "repo index");
+export function parseIndexFile(value: unknown, sourceLabel: string, onIgnored?: (item: IgnoredItem) => void): IndexFile {
+  return parseFormat(indexFileSchema, value, sourceLabel, INDEX_FORMAT, onIgnored);
 }
 
 /**
  * Serializes a repo index for writing, with every object key sorted so a
- * regenerated index produces a minimal diff.
+ * regenerated index produces a minimal diff. Given the index's text as it was
+ * read, it keeps what that index held that this Sous does not know
+ * (`stringifyFormat`).
  *
  * @param index - The index to write.
+ * @param previous - The index file's text as it was read, when there was one.
+ * @param sourceLabel - Its path, named in errors.
  */
-export function stringifyIndexFile(index: IndexFile): string {
-  return stableJsonStringify(index);
+export function stringifyIndexFile(index: IndexFile, previous?: string, sourceLabel?: string): string {
+  return stringifyFormat(indexFileSchema, INDEX_FORMAT, index, previous, sourceLabel);
 }

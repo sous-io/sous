@@ -24,8 +24,11 @@ import type {
     RecipeRequest,
     RecommendationOutcome,
     RecipeUpdateInput,
+    HeldBackVersion,
+    LeftOutVersion,
     RecipeUpdatePlan,
     ResolvedRecipe,
+    ResolveResult,
     SubscriptionAddInput,
     SubscriptionAddResult,
     SubscriptionEntry,
@@ -62,11 +65,12 @@ import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, rec
 import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
 import { isAsked, lockDiffList, type RanFollowUp } from "../outputs.js";
-import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
+import { checkRequiredPlugins, downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
 import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
 import { publishedOrRetired } from "../../part-b/support.js";
+import { leftOutMessage, sousVersionFacts } from "../../part-b/resolver/usability.js";
 import { subscriptionListOutputs } from "./catalog-outputs.js";
 import { settingInEffect } from "../settings/version-setting-entities.js";
 import {
@@ -355,7 +359,7 @@ async function resolveWithOthers(
     ref: NamedRef,
     alone: readonly ResolvedRecipe[],
     builtInRange?: string,
-): Promise<{ all: ResolvedRecipe[]; resolved: ResolvedRecipe[] }> {
+): Promise<{ all: ResolvedRecipe[]; resolved: ResolvedRecipe[]; result: ResolveResult }> {
     const resolver = ctx.services.get("recipes.resolver");
     const lock = ctx.services.get("recipes.lock");
     const requests: Array<{ key: string; request: RecipeRequest }> = [];
@@ -374,7 +378,7 @@ async function resolveWithOthers(
 
     requests.push({ key, request: newSubscriptionRequest(input, ref, builtInRange) });
 
-    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, lock.held(lock.read())));
+    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, { ...lock.held(lock.read()), checks: ctx }));
     const refused = together.failed.find((entry) => entry.key === key);
 
     if (refused !== undefined) {
@@ -386,7 +390,7 @@ async function resolveWithOthers(
     const closure = new Set(alone.map((recipe) => recipe.key));
     const all = together.result.resolved;
 
-    return { all, resolved: all.filter((recipe) => closure.has(recipe.key)) };
+    return { all, resolved: all.filter((recipe) => closure.has(recipe.key)), result: together.result };
 }
 
 /** Resolves a ref and everything beneath it, trusting new repositories as often as resolution turns them up. */
@@ -406,6 +410,7 @@ async function resolveClosure(
         const result = await ctx.services.get("recipes.resolver").resolve([newSubscriptionRequest(input, ref, builtInRange)], {
             ...(input.prerelease === true ? { prerelease: true } : {}),
             download: true,
+            checks: ctx,
         });
         const missing: MissingRepo[] = result.missingRepos;
 
@@ -465,6 +470,8 @@ export async function addSubscription(input: SubscriptionAddInput, ctx: Context)
     const alone = await resolveClosure(input, written.ref, written.ctx, pending, builtInRange);
     const current = alone.ctx;
     const settled = await resolveWithOthers(current, input, key, written.ref, alone.resolved, builtInRange);
+
+    reportVersionChoices(ctx.reporter, settled.result);
     const closure = { ...alone, resolved: settled.resolved };
     const lockService = current.services.get("recipes.lock");
     const before = lockService.read();
@@ -787,6 +794,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
     };
 
     const listings: SubscriptionListing[] = [];
+    const usability = sousVersionFacts(ctx.engine, ctx);
 
     for (const key of sortBytewise(Object.keys(configured))) {
         const entry = configured[key]!;
@@ -800,7 +808,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
                 const inRange = Object.fromEntries(
                     Object.entries(versions).filter(([version]) => semver.satisfies(version, entry.range ?? "*", { includePrerelease: entry.prerelease === true, loose: true })),
                 );
-                const best = latestVersion(inRange);
+                const best = latestVersion(inRange, usability);
 
                 if (best !== undefined && semver.valid(pin.version, { loose: true }) !== null && semver.gt(best, pin.version, { loose: true })) {
                     newer.push({ key: pin.key, version: best });
@@ -812,7 +820,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
 
         for (const pin of pinned) {
             const index = (await indexOf(lock.recipes[pin.key]!.repo))?.index;
-            const best = latestVersion((index === undefined ? undefined : publishedOrRetired(index, pin.key)?.entry.versions) ?? {});
+            const best = latestVersion((index === undefined ? undefined : publishedOrRetired(index, pin.key)?.entry.versions) ?? {}, usability);
 
             latest.push({ key: pin.key, ...(best === undefined ? {} : { version: best }) });
         }
@@ -845,6 +853,8 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
 /** Reports the update plan before the update question. */
 export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): void {
     const scope = describeUpdateScope(plan.scope);
+
+    reportVersionChoices(reporter, plan);
 
     if (isEmptyUpdate(plan)) {
         reporter.notice(emptyUpdateHeadline(plan));
@@ -917,6 +927,20 @@ export function reportUpdatePlan(reporter: Reporter, plan: RecipeUpdatePlan): vo
     }
 }
 
+/**
+ * Says which newer versions a resolve left out because this Sous cannot use them, one warning each,
+ * and, at the debug level, each version the indexes read publish in a form this Sous cannot read.
+ */
+function reportVersionChoices(reporter: Reporter, result: { readonly heldBack?: readonly HeldBackVersion[]; readonly leftOut?: readonly LeftOutVersion[] }): void {
+    for (const entry of result.leftOut ?? []) {
+        reporter.debug(leftOutMessage(entry));
+    }
+
+    for (const held of result.heldBack ?? []) {
+        reporter.warning(held.message);
+    }
+}
+
 /** The first line of a message, trimmed. */
 function firstLine(text: string): string {
     return (text.split("\n")[0] ?? "").trim();
@@ -933,6 +957,8 @@ async function offerAfterUpdate(ctx: Context, input: SubscriptionUpdateInput, lo
 /** `update` (`sous update`): plans with `recipe.plan-update`, asks once, trusts what a newer version needs, then writes the lockfile. */
 export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: Context): Promise<SubscriptionUpdateResult> {
     checkRecommendationFlags(input);
+    // Before anything is planned or written: a plugin the active recipes or the project require is missing.
+    checkRequiredPlugins(ctx);
 
     const planInput: RecipeUpdateInput = { ...(input.ref === undefined ? {} : { ref: input.ref }), ...(input.acceptFirst === undefined ? {} : { acceptFirst: input.acceptFirst }) };
     let plan = (await ctx.run("recipe.plan-update", planInput)).toPlain();

@@ -61,7 +61,7 @@ Then it asks "Stop trusting '<name>'?" (`--yes` answers) and rebuilds (`--no-bui
 
 Every recipe version a project fetches is kept in a machine-wide store shared by every project.
 `sous repo gc` evicts the least recently used versions until the store fits its size cap (the
-config key `store.maxBytes`, 1 GiB by default), never one this project's lockfile pins, and removes
-what an interrupted download left behind. An evicted version is downloaded again by the next build
+config key `store.maxBytes`, 1 GiB by default), never one this project's lockfile pins and never
+one a newer sous wrote (it counts as kept), and removes what an interrupted download left behind. An evicted version is downloaded again by the next build
 that needs it. `--max-bytes <n>` collects down to another cap; `--dry-run` prints what would be
 evicted.

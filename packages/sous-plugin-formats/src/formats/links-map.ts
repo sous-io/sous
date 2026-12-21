@@ -17,18 +17,28 @@
 import { z } from "zod";
 import {
   absolutePathSchema,
-  formatVersionSchema,
+  droppableMap,
+  formatObject,
+  formatVersionField,
   isoTimestampSchema,
   parseFormat,
   repoNameSchema,
-  stableJsonStringify,
+  stringifyFormat,
+  type FormatInfo,
+  type IgnoredItem,
 } from "./common.js";
+
+/** The newest links map format version this Sous reads. */
+export const LINKS_MAP_FORMAT_VERSION = 1;
+
+/** The links map's name in messages, and its version. */
+export const LINKS_MAP_FORMAT: FormatInfo = { label: "links map", version: LINKS_MAP_FORMAT_VERSION };
 
 /** How the linked working copy came to exist. */
 export const LINK_ORIGINS = ["clone", "path"] as const;
 
 /** One linked repo. */
-export const repoLinkSchema = z.strictObject({
+export const repoLinkSchema = formatObject({
   /** Absolute path to the working copy sous reads instead of the store. */
   path: absolutePathSchema,
   /** When the link was created. */
@@ -43,10 +53,10 @@ export const repoLinkSchema = z.strictObject({
 });
 
 /** The links map schema. */
-export const linksMapSchema = z.strictObject({
-  formatVersion: formatVersionSchema,
+export const linksMapSchema = formatObject({
+  formatVersion: formatVersionField(LINKS_MAP_FORMAT_VERSION),
   /** Every linked repo, keyed by the repo's configured short name. */
-  links: z.record(repoNameSchema, repoLinkSchema),
+  links: droppableMap(repoNameSchema, repoLinkSchema),
 });
 
 /** A validated links map. */
@@ -64,23 +74,28 @@ export type LinkOrigin = (typeof LINK_ORIGINS)[number];
  *
  * @param value - The parsed contents of the links file.
  * @param sourceLabel - The links file's path, named in error messages.
+ * @param onIgnored - Receives each key and entry left out because this Sous does not know it.
  */
-export function parseLinksMap(value: unknown, sourceLabel: string): LinksMap {
-  return parseFormat(linksMapSchema, value, sourceLabel, "links map");
+export function parseLinksMap(value: unknown, sourceLabel: string, onIgnored?: (item: IgnoredItem) => void): LinksMap {
+  return parseFormat(linksMapSchema, value, sourceLabel, LINKS_MAP_FORMAT, onIgnored);
 }
 
 /** An empty links map, for a project or machine with nothing linked. */
 export function createEmptyLinksMap(): LinksMap {
-  return { formatVersion: 1, links: {} };
+  return { formatVersion: LINKS_MAP_FORMAT_VERSION, links: {} };
 }
 
 /**
- * Serializes a links map for writing, with keys sorted.
+ * Serializes a links map for writing, with keys sorted. Given the map's text as
+ * it was read, it keeps what that file held that this Sous does not know
+ * (`stringifyFormat`).
  *
  * @param map - The links map to write.
+ * @param previous - The file's text as it was read, when there was one.
+ * @param sourceLabel - Its path, named in errors.
  */
-export function stringifyLinksMap(map: LinksMap): string {
-  return stableJsonStringify(map);
+export function stringifyLinksMap(map: LinksMap, previous?: string, sourceLabel?: string): string {
+  return stringifyFormat(linksMapSchema, LINKS_MAP_FORMAT, map, previous, sourceLabel);
 }
 
 /**

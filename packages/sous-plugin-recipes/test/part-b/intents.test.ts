@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { messageText, type JsonObject } from "@sous-io/sous-plugin-api";
+import { messageText, NeedsNewerSousError, type JsonObject } from "@sous-io/sous-plugin-api";
 import { cleanTemp, fakeHost, fakeUrl, hashOf, indexFile, startEngine, tempDir, writeLockfile, writeRecipe, type FakeHostCalls, type FakeRepo } from "./helpers.js";
 
 const URL = fakeUrl("acme", "recipes");
@@ -355,6 +355,28 @@ describe("repo.link and repo.unlink", () => {
         expect(fs.existsSync(path.join(root, ".sous", "sous.links.json"))).toBe(false);
     });
 
+    /**
+     * A links map in a newer format version than this Sous reads stops `repo link` and
+     * `repo unlink` with `NeedsNewerSousError`, and the map is never written.
+     *
+     * $SOUS_HOME/sous.links.json: { "formatVersion": 99, ... }
+     * sous repo link acme <dir> --global  // stops; the map is unchanged
+     */
+    it("should refuse to link or unlink while the links map is in a newer format version", async () => {
+        const dir = checkout();
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": {} }), hosts: [fakeHost([repo], calls)] });
+        const file = engine.config.services.get("recipes.links").path("global");
+        const newer = `${JSON.stringify({ formatVersion: 99, links: {} })}\n`;
+
+        // Written after the config is built, so this tests the two commands alone.
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, newer, "utf8");
+
+        await expect(engine.handle.submit({ intent: "repo.link", input: { repo: "acme", path: dir, global: true } })).rejects.toThrow(NeedsNewerSousError);
+        await expect(engine.handle.submit({ intent: "repo.unlink", input: { repo: "acme", global: true, noBuild: true } })).rejects.toThrow(NeedsNewerSousError);
+        expect(fs.readFileSync(file, "utf8")).toBe(newer);
+    });
+
     it("should refuse a path that is not a sous repository", async () => {
         const { engine } = await startEngine({ root, home, data: config({}), hosts: [fakeHost([repo], calls)] });
 
@@ -435,6 +457,39 @@ describe("repo.link and repo.unlink", () => {
             ],
         });
         expect(JSON.stringify(outputs.toArray())).toContain("1.0.0 pinned for workflow/alpha alone, 1.3.0 published");
+    });
+
+    /**
+     * The newer versions unlink reports are only those this Sous can use: one whose index entry
+     * requires a newer Sous is never offered.
+     *
+     * workflow/lib 2.0.0 pinned; 2.1.0 published, requiring Sous >=1.9.0 (running 0.0.0)
+     * // -> newer []
+     */
+    it("should not report a newer version this Sous cannot use", async () => {
+        for (const version of ["2.0.0", "2.1.0"]) {
+            publish("workflow/lib", version);
+        }
+
+        repo.index!.recipes["workflow/lib"].versions["2.1.0"].requires = { sous: ">=1.9.0" };
+
+        writeLockfile(
+            { root, sousDir: path.join(root, ".sous"), configPath: undefined, confDir: "" },
+            {
+                formatVersion: 1,
+                repos: { acme: { url: URL, identity: IDENTITY } },
+                recipes: { "workflow/lib": { repo: "acme", version: "2.0.0", hash: hashes["workflow/lib@2.0.0"], requestedBy: ["project"], kind: "subscribes" } },
+            },
+        );
+
+        const dir = checkout();
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/lib": {} }), hosts: [fakeHost([repo], calls)] });
+
+        await engine.handle.submit({ intent: "repo.link", input: { repo: "acme", path: dir } });
+
+        const outputs = await engine.handle.submit({ intent: "repo.unlink", input: { repo: "acme", noBuild: true } });
+
+        expect(outputs.toPlain().published).toEqual({ checked: true, newer: [] });
     });
 
     it("should refuse --remove for a checkout sous did not clone", async () => {

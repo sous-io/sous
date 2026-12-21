@@ -118,6 +118,8 @@ export const FAILED_CHECK_RETRY_MS = 60_000;
 type Upstream =
     | {
           readonly index: IndexFile;
+          /** What the cache stores and hashes (`PublishedRead`'s `text`). */
+          readonly text: string;
           readonly etag?: string;
           readonly strategy: string;
           readonly readFrom: string;
@@ -284,7 +286,11 @@ export class IndexCacheCore {
         return raw === undefined ? undefined : this.applyOverlay(identity, raw);
     }
 
-    /** The cached index as written, with no overlay. */
+    /**
+     * The cached index as written, with no overlay. It is parsed from the text the repository served,
+     * labelled with the cache file's path, so what the index format leaves out (a version this Sous
+     * cannot read) is recorded again in every process that reads it (`formats.ignored`).
+     */
     readRaw(identity: string): IndexFile | undefined {
         const dryRun = this.options.dryRuns?.current();
 
@@ -299,11 +305,9 @@ export class IndexCacheCore {
         }
 
         const file = this.indexPath(identity);
-        let text: string;
+        const text = this.readText(identity);
 
-        try {
-            text = fs.readFileSync(file, "utf8");
-        } catch {
+        if (text === undefined) {
             return undefined;
         }
 
@@ -314,10 +318,21 @@ export class IndexCacheCore {
         }
     }
 
-    /** Writes an index as a repository served it; during a dry run, keeps it in memory instead. Returns its hash. */
-    writeIndex(identity: string, index: IndexFile): ContentHash {
-        const file = this.indexPath(identity);
-        const text = this.options.parser.stringify(index);
+    /** The cached index file's text, or `undefined` when none is cached. */
+    private readText(identity: string): string | undefined {
+        try {
+            return fs.readFileSync(this.indexPath(identity), "utf8");
+        } catch {
+            return undefined;
+        }
+    }
+
+    /**
+     * Writes an index as a repository served it: `text` exactly (`PublishedRead`'s `text`), so the
+     * cached copy keeps what this Sous does not read, and its hash is the hash of what was served.
+     * During a dry run, keeps the parsed `index` in memory instead. Returns the hash of `text`.
+     */
+    writeIndex(identity: string, index: IndexFile, text: string): ContentHash {
         const dryRun = this.options.dryRuns?.current();
 
         if (dryRun !== undefined) {
@@ -326,6 +341,8 @@ export class IndexCacheCore {
 
             return hashText(text);
         }
+
+        const file = this.indexPath(identity);
 
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, text, "utf8");
@@ -510,7 +527,7 @@ export class IndexCacheCore {
             const index = this.readCached(target.identity) as IndexFile;
             const meta: IndexMeta = {
                 fetchedAt: previous?.fetchedAt ?? timestamp,
-                hash: previous?.hash ?? hashText(this.options.parser.stringify(index)),
+                hash: previous?.hash ?? hashText(this.readText(target.identity) ?? this.options.parser.stringify(index)),
                 url: target.url,
                 identity: target.identity,
                 lastCheckedAt: timestamp,
@@ -528,7 +545,7 @@ export class IndexCacheCore {
             return { repo: target.name, index: this.applyOverlay(target.identity, outcome.index), source: "network" };
         }
 
-        const hash = this.writeIndex(target.identity, outcome.index);
+        const hash = this.writeIndex(target.identity, outcome.index, outcome.text);
         const meta: IndexMeta = {
             url: target.url,
             identity: target.identity,
@@ -614,12 +631,12 @@ export class IndexCacheCore {
         }
 
         if (published.kind === "index") {
-            return { index: published.index, strategy, readFrom: published.readFrom, ...(published.etag === undefined ? {} : { etag: published.etag }) };
+            return { index: published.index, text: published.text, strategy, readFrom: published.readFrom, ...(published.etag === undefined ? {} : { etag: published.etag }) };
         }
 
         const built = await this.buildFromTags(target, host, repository, context, hosts);
 
-        return { index: built.index, strategy, readFrom: READ_FROM_TAGS, ...(built.complete ? {} : { partial: true }) };
+        return { index: built.index, text: built.text, strategy, readFrom: READ_FROM_TAGS, ...(built.complete ? {} : { partial: true }) };
     }
 
     /** Builds a repository's index from its tags, settling dependencies through this cache. */
@@ -629,7 +646,7 @@ export class IndexCacheCore {
         repository: CanonicalRepository,
         context: RepositoryHostContext,
         hosts: readonly RepositoryHostEntity[] | undefined,
-    ): Promise<{ index: IndexFile; complete: boolean }> {
+    ): Promise<{ index: IndexFile; text: string; complete: boolean }> {
         if (this.options.tags === undefined) {
             throw new ConfigError(`'${target.name}' publishes through its tags alone, and this command cannot read tags.`);
         }

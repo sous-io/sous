@@ -16,19 +16,28 @@ import { z } from "zod";
 import {
   byteCountSchema,
   contentHashSchema,
-  formatVersionSchema,
+  formatObject,
+  formatVersionField,
   isoTimestampSchema,
   namespaceNameSchema,
   parseFormat,
   recipeNameSchema,
   repoIdentitySchema,
   semverVersionSchema,
-  stableJsonStringify,
+  stringifyFormat,
+  type FormatInfo,
+  type IgnoredItem,
 } from "./common.js";
 
+/** The newest store entry marker format version this Sous reads. */
+export const STORE_ENTRY_FORMAT_VERSION = 1;
+
+/** The store entry marker's name in messages, and its version. */
+export const STORE_ENTRY_FORMAT: FormatInfo = { label: "store entry marker", version: STORE_ENTRY_FORMAT_VERSION };
+
 /** The store entry marker schema. */
-export const storeEntrySchema = z.strictObject({
-  formatVersion: formatVersionSchema,
+export const storeEntrySchema = formatObject({
+  formatVersion: formatVersionField(STORE_ENTRY_FORMAT_VERSION),
   /**
    * The canonical identity of the repository the recipe came from, such as
    * `github.com/sous-io/the-pantry`. The store is machine-wide, so it records
@@ -66,18 +75,23 @@ export type StoreEntry = z.infer<typeof storeEntrySchema>;
  *
  * @param value - The parsed contents of the marker file.
  * @param sourceLabel - The marker's path, named in error messages.
+ * @param onIgnored - Receives each key and entry left out because this Sous does not know it.
  */
-export function parseStoreEntry(value: unknown, sourceLabel: string): StoreEntry {
-  return parseFormat(storeEntrySchema, value, sourceLabel, "store entry marker");
+export function parseStoreEntry(value: unknown, sourceLabel: string, onIgnored?: (item: IgnoredItem) => void): StoreEntry {
+  return parseFormat(storeEntrySchema, value, sourceLabel, STORE_ENTRY_FORMAT, onIgnored);
 }
 
 /**
- * Serializes a store entry marker for writing, with keys sorted.
+ * Serializes a store entry marker for writing, with keys sorted. Given the
+ * marker's text as it was read, it keeps what that file held that this Sous
+ * does not know (`stringifyFormat`).
  *
  * @param entry - The marker to write.
+ * @param previous - The marker's text as it was read, when there was one.
+ * @param sourceLabel - Its path, named in errors.
  */
-export function stringifyStoreEntry(entry: StoreEntry): string {
-  return stableJsonStringify(entry);
+export function stringifyStoreEntry(entry: StoreEntry, previous?: string, sourceLabel?: string): string {
+  return stringifyFormat(storeEntrySchema, STORE_ENTRY_FORMAT, entry, previous, sourceLabel);
 }
 
 /**

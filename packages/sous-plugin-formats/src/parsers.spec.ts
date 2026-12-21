@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
 import { isConfigError } from "../test/errors.js";
 import {
     createRecipeManifestFormat,
@@ -24,12 +25,23 @@ describe("the lockfile format", () => {
         expect(lockfileFormat.parse(JSON.parse(text), SOURCE)).toEqual(empty);
     });
 
-    /** `check` reports the problems and does not throw. */
+    /**
+     * `check` reports the problems and does not throw; a newer format version is not a problem
+     * with the file, so it still throws `NeedsNewerSousError`.
+     */
     it("should return the issues from check instead of throwing", () => {
-        const result = lockfileFormat.check({ formatVersion: 2, repos: {}, recipes: {} }, SOURCE);
+        const result = lockfileFormat.check({ formatVersion: 0, repos: {}, recipes: {} }, SOURCE);
         expect(result.value).toBeUndefined();
         expect(result.issues?.[0]).toBe(`Invalid lockfile at ${SOURCE}:`);
         expect(result.issues?.join("\n")).toContain("formatVersion");
+        expect(() => lockfileFormat.check({ formatVersion: 2, repos: {}, recipes: {} }, SOURCE)).toThrow(NeedsNewerSousError);
+    });
+
+    /** Each format says the newest version of it this Sous reads. */
+    it("should carry the newest format version it reads", () => {
+        expect(lockfileFormat.version).toBe(1);
+        expect(indexFileFormat.version).toBe(1);
+        expect(variableDefinitionFormat.version).toBeUndefined();
     });
 
     /** `parse` throws a ConfigError naming the source. */
@@ -83,8 +95,11 @@ describe("the other formats", () => {
         expect(storeEntryFormat.parse(JSON.parse(storeEntryFormat.stringify(entry)), SOURCE)).toEqual(entry);
     });
 
-    /** An index file with one recipe parses and keeps unknown keys. */
-    it("should parse an index and keep keys of a newer format", () => {
+    /**
+     * An index file with one recipe parses and drops unknown keys, and `stringify` given the
+     * index's text puts them back.
+     */
+    it("should parse an index, drop keys of a newer format, and keep them on a rewrite", () => {
         const index = {
             formatVersion: 1,
             name: "sous-recipes",
@@ -101,7 +116,10 @@ describe("the other formats", () => {
             },
             future: true,
         };
-        expect(indexFileFormat.parse(index, SOURCE)).toMatchObject({ future: true });
+        const checked = indexFileFormat.check(index, SOURCE);
+        expect(checked.value).not.toHaveProperty("future");
+        expect(checked.ignored?.map((item) => item.path)).toEqual(["recipes.workflow/task-files.versions.1.0.0.later", "future"]);
+        expect(JSON.parse(indexFileFormat.stringify(checked.value!, JSON.stringify(index), SOURCE))).toEqual(index);
     });
 
     /** A repo manifest needs its namespaces and recipes. */
@@ -128,6 +146,21 @@ describe("the other formats", () => {
         );
         expect(repoManifestFormat.embeddedIndex({ recipes: [] }, "x")).toBeUndefined();
         expect(namespaceManifestFormat.parse({ name: "tooling" }, SOURCE)).toEqual({ name: "tooling" });
+    });
+
+    /**
+     * Given the manifest's previous text, the repo manifest format keeps what that text held that
+     * this Sous does not know, reading JSON by the file's extension; text that does not parse gives
+     * nothing back.
+     */
+    it("should keep unknown keys of a previous repo manifest, and ignore one that does not parse", () => {
+        const previous = '{ "recipes": ["a"], "x-team": "docs", // a comment\n "later": 1 }';
+        expect(repoManifestFormat.stringify({ recipes: ["b"] }, previous, "/r/sous.repo.jsonc")).toBe(
+            "# Note: Comments are systematically removed from this file.\nrecipes:\n  - b\nx-team: docs\nlater: 1\n",
+        );
+        expect(repoManifestFormat.stringify({ recipes: ["b"] }, "recipes: [", "/r/sous.repo.yaml")).toBe(
+            "# Note: Comments are systematically removed from this file.\nrecipes:\n  - b\n",
+        );
     });
 
     /** A variable definition applies its defaults. */
@@ -167,24 +200,23 @@ describe("the recipe manifest format", () => {
     });
 
     /**
-     * A key the format does not know is dropped, never refused: `parse` hands each warning to
-     * the callback, and `check` returns them beside the value.
+     * A key the format does not know is dropped, never refused: `parse` hands each item left out
+     * to the callback, and `check` returns them beside the value.
      *
      * format.check({ ...manifest, recommendz: [] }, SOURCE);
-     * // -> { value: manifest without recommendz, warnings: ["The recipe manifest at ... 'recommendz' ..."] }
+     * // -> { value: manifest without recommendz, ignored: [{ path: "recommendz", kind: "key", ... }] }
      */
-    it("should drop an unknown key and report it as a warning", () => {
+    it("should drop an unknown key and report it", () => {
         const format = createRecipeManifestFormat();
         const withUnknown = { ...manifest, recommendz: [] };
 
-        const warnings: string[] = [];
-        expect(format.parse(withUnknown, SOURCE, (message) => warnings.push(message))).not.toHaveProperty("recommendz");
-        expect(warnings).toHaveLength(1);
-        expect(warnings[0]).toContain(`The recipe manifest at ${SOURCE} has the key 'recommendz' at the top level`);
+        const ignored: unknown[] = [];
+        expect(format.parse(withUnknown, SOURCE, (item) => ignored.push(item))).not.toHaveProperty("recommendz");
+        expect(ignored).toEqual([{ path: "recommendz", kind: "key", reason: "this version of Sous does not know the key 'recommendz'" }]);
 
         const checked = format.check(withUnknown, SOURCE);
         expect(checked.issues).toBeUndefined();
-        expect(checked.warnings).toEqual(warnings);
-        expect(format.check(manifest, SOURCE).warnings).toBeUndefined();
+        expect(checked.ignored).toEqual(ignored);
+        expect(format.check(manifest, SOURCE).ignored).toEqual([]);
     });
 });

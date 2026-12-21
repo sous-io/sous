@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type BuiltConfig, ConfigError, IntentOutputs, jsonSchema, SousError } from "@sous-io/sous-plugin-api";
+import { type BuiltConfig, ConfigError, IntentOutputs, jsonSchema, SousError, SousRequirementError } from "@sous-io/sous-plugin-api";
 import { keysPlugin, makeEngine, nothing, plugin, valued } from "./helpers.js";
 
 /** A plugin whose `value` key comes from a variable the test changes between builds. */
@@ -222,6 +222,34 @@ describe("intents that tolerate config errors", () => {
         // p.update changed the config, so it is rebuilt, now without the error.
         expect((await engine.submit({ intent: "p.build" })).toPlain()).toEqual({ value: "built" });
         expect(engine.configError).toBeUndefined();
+    });
+
+    /**
+     * An intent that tolerates config errors "unless-newer-sous-needed" runs despite another error,
+     * and stops on one saying the project needs a newer Sous, which `true` still tolerates.
+     */
+    it("should stop an intent that tolerates config errors unless a newer Sous is needed", async () => {
+        const failure: { error: Error } = { error: new ConfigError("The file is broken.") };
+        const { engine } = makeEngine([
+            plugin("p", (sous) => {
+                sous.config.contribute({
+                    id: "broken",
+                    contribute() {
+                        throw failure.error;
+                    },
+                });
+                sous.intents.add({ intent: "p.migrate", toleratesConfigErrors: "unless-newer-sous-needed", handle: () => valued("migrated") });
+                sous.intents.add({ intent: "p.upgrade", toleratesConfigErrors: true, handle: () => valued("upgraded") });
+            }),
+        ]);
+
+        await expect(engine.buildConfig()).rejects.toThrow("The file is broken.");
+        expect((await engine.submit({ intent: "p.migrate" })).toPlain()).toEqual({ value: "migrated" });
+
+        failure.error = new SousRequirementError("This project requires Sous >=99.0.0.", { subject: "x", range: ">=99.0.0", running: "1.0.0" });
+        await expect(engine.buildConfig()).rejects.toThrow("This project requires Sous >=99.0.0.");
+        await expect(engine.submit({ intent: "p.migrate" })).rejects.toThrow("This project requires Sous >=99.0.0.");
+        expect((await engine.submit({ intent: "p.upgrade" })).toPlain()).toEqual({ value: "upgraded" });
     });
 
     /** A rebuild between chains that fails lets a waiting tolerant chain run anyway. */

@@ -22,29 +22,41 @@
  * its own, keyed by the holder's recipe key. Every holder in `pins` is also in
  * `requestedBy`; a holder not in `pins` uses `version`. An entry without
  * per-holder pins has no `pins` key at all, so such a lockfile reads the same as
- * before. An older sous reading an entry with `pins` refuses the lockfile,
- * naming the unknown key, since this format is strict.
+ * before.
  *
  * `migratedVersion` is the version of sous whose migrations the project last
  * ran. It lives here because the lockfile is committed, so a migration runs once
- * for the project, not once per developer. An older sous refuses a lockfile that
- * has it, the same way it refuses `pins`.
+ * for the project, not once per developer.
+ *
+ * A key this Sous does not know is left out when the file is read, and an entry
+ * of `repos`, `recipes` or `pins` it cannot read is left out alone; a rewrite
+ * that passes the file it read to `stringify` puts both back.
  */
 
 import { z } from "zod";
 import {
   contentHashSchema,
-  formatVersionSchema,
+  droppableMap,
+  formatObject,
+  formatVersionField,
   parseFormat,
   recipeKeySchema,
   repoIdentitySchema,
   repoNameSchema,
   repoUrlSchema,
   semverVersionSchema,
-  stableJsonStringify,
+  stringifyFormat,
+  type FormatInfo,
+  type IgnoredItem,
   DEPENDENCY_KINDS,
   type DependencyKind,
 } from "./common.js";
+
+/** The newest lockfile format version this Sous reads. */
+export const LOCKFILE_FORMAT_VERSION = 1;
+
+/** The lockfile's name in messages, and its version. */
+export const LOCKFILE_FORMAT: FormatInfo = { label: "lockfile", version: LOCKFILE_FORMAT_VERSION };
 
 /** The literal `requestedBy` holder meaning "the project subscribed to this directly". */
 export const PROJECT_HOLDER = "project";
@@ -57,14 +69,14 @@ export const LOCK_KINDS = DEPENDENCY_KINDS;
  * parser leaves it missing, and `recipes.lock` fills it in after parsing, so
  * this module never needs a provider.
  */
-export const lockedRepoSchema = z.strictObject({
+export const lockedRepoSchema = formatObject({
   url: repoUrlSchema,
   identity: repoIdentitySchema.optional(),
   indexHash: contentHashSchema.optional(),
 });
 
 /** A version of a recipe pinned for one holder alone. */
-export const lockedPinSchema = z.strictObject({
+export const lockedPinSchema = formatObject({
   /** The exact version pinned for the holder. */
   version: semverVersionSchema,
   /** Content hash of that version, verified against the store after every fetch. */
@@ -72,7 +84,7 @@ export const lockedPinSchema = z.strictObject({
 });
 
 /** One locked recipe. */
-export const lockedRecipeSchema = z.strictObject({
+export const lockedRecipeSchema = formatObject({
   /** The short name of the repo it came from; must appear under `repos`. */
   repo: repoNameSchema,
   /** The exact version resolved. */
@@ -93,17 +105,16 @@ export const lockedRecipeSchema = z.strictObject({
    * holder whose range does not allow `version`, of a recipe it reaches only
    * through `depends`.
    */
-  pins: z.record(recipeKeySchema, lockedPinSchema).optional(),
+  pins: droppableMap(recipeKeySchema, lockedPinSchema).optional(),
 });
 
 /** The lockfile schema. */
-export const lockfileSchema = z
-  .strictObject({
-    formatVersion: formatVersionSchema,
+export const lockfileSchema = formatObject({
+    formatVersion: formatVersionField(LOCKFILE_FORMAT_VERSION),
     /** Every repo the locked recipes came from, keyed by short name. */
-    repos: z.record(repoNameSchema, lockedRepoSchema),
+    repos: droppableMap(repoNameSchema, lockedRepoSchema),
     /** Every locked recipe, keyed `namespace/recipe`. */
-    recipes: z.record(recipeKeySchema, lockedRecipeSchema),
+    recipes: droppableMap(recipeKeySchema, lockedRecipeSchema),
     /**
      * The version of sous whose migrations this project last ran (`sous doctor`, `sous upgrade`).
      * Every migration of a later version is pending. Missing from a lockfile written before
@@ -164,22 +175,27 @@ export type LockKind = DependencyKind;
  *
  * @param value - The parsed contents of the lockfile.
  * @param sourceLabel - The lockfile's path, named in error messages.
+ * @param onIgnored - Receives each key and entry left out because this Sous does not know it.
  */
-export function parseLockfile(value: unknown, sourceLabel: string): Lockfile {
-  return parseFormat(lockfileSchema, value, sourceLabel, "lockfile");
+export function parseLockfile(value: unknown, sourceLabel: string, onIgnored?: (item: IgnoredItem) => void): Lockfile {
+  return parseFormat(lockfileSchema, value, sourceLabel, LOCKFILE_FORMAT, onIgnored);
 }
 
 /** An empty lockfile, for a project that has locked nothing yet. */
 export function createEmptyLockfile(): Lockfile {
-  return { formatVersion: 1, repos: {}, recipes: {} };
+  return { formatVersion: LOCKFILE_FORMAT_VERSION, repos: {}, recipes: {} };
 }
 
 /**
  * Serializes a lockfile for writing, with every object key sorted so the
- * committed file changes only when its content genuinely does.
+ * committed file changes only when its content genuinely does. Given the
+ * lockfile's text as it was read, it keeps what that file held that this Sous
+ * does not know (`stringifyFormat`).
  *
  * @param lockfile - The lockfile to write.
+ * @param previous - The lockfile's text as it was read, when there was one.
+ * @param sourceLabel - Its path, named in errors.
  */
-export function stringifyLockfile(lockfile: Lockfile): string {
-  return stableJsonStringify(lockfile);
+export function stringifyLockfile(lockfile: Lockfile, previous?: string, sourceLabel?: string): string {
+  return stringifyFormat(lockfileSchema, LOCKFILE_FORMAT, lockfile, previous, sourceLabel);
 }

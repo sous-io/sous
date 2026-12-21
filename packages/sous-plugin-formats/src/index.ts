@@ -22,6 +22,8 @@ import {
   variableDefinitionFormat,
 } from "./parsers.js";
 import { recipeHash } from "./recipe-hash.js";
+import { createIgnoredRecord, recording } from "./ignored.js";
+import { reportIgnoredAfterCommand } from "./report-ignored.js";
 import "@sous-io/sous-plugin-refs/types";
 import "./types.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -64,9 +66,13 @@ export const formatsPlugin: PluginDefinition = definePlugin({
     register(sous) {
         const once = { lifetime: "singleton" } as const;
 
-        sous.services.add("formats.lockfile", () => lockfileFormat, once);
-        sous.services.add("formats.repo-manifest", () => repoManifestFormat, once);
-        sous.services.add("formats.namespace-manifest", () => namespaceManifestFormat, once);
+        // Every parser the container hands out records what it leaves out in `formats.ignored`.
+        sous.services.add("formats.ignored", () => createIgnoredRecord(), once);
+        const ignoredOf = (ctx: ServiceContext) => () => ctx.services.get("formats.ignored");
+
+        sous.services.add("formats.lockfile", (_config, ctx) => recording(lockfileFormat, ignoredOf(ctx)), once);
+        sous.services.add("formats.repo-manifest", (_config, ctx) => recording(repoManifestFormat, ignoredOf(ctx)), once);
+        sous.services.add("formats.namespace-manifest", (_config, ctx) => recording(namespaceManifestFormat, ignoredOf(ctx)), once);
         sous.services.add(
             "formats.repo-location",
             () => ({
@@ -78,19 +84,42 @@ export const formatsPlugin: PluginDefinition = definePlugin({
             once,
         );
         sous.services.add("formats.tags", () => recipeTags, once);
-        sous.services.add("formats.index-file", () => indexFileFormat, once);
-        sous.services.add("formats.links-map", () => linksMapFormat, once);
-        sous.services.add("formats.store-entry", () => storeEntryFormat, once);
-        sous.services.add("formats.variable-definition", () => variableDefinitionFormat, once);
+        sous.services.add("formats.index-file", (_config, ctx) => recording(indexFileFormat, ignoredOf(ctx)), once);
+        sous.services.add("formats.links-map", (_config, ctx) => recording(linksMapFormat, ignoredOf(ctx)), once);
+        sous.services.add("formats.store-entry", (_config, ctx) => recording(storeEntryFormat, ignoredOf(ctx)), once);
+        sous.services.add("formats.variable-definition", (_config, ctx) => recording(variableDefinitionFormat, ignoredOf(ctx)), once);
         sous.services.add("formats.recipe-hash", () => recipeHash, once);
-        sous.services.add("formats.recipe-manifest", (_config, ctx) => createRecipeManifestFormat(manifestRefChecker(ctx)), once);
-        sous.services.add("formats.manifests", (_config, ctx) => createManifests({ checkRef: manifestRefChecker(ctx) }), once);
+        sous.services.add(
+            "formats.recipe-manifest",
+            (_config, ctx) => recording(createRecipeManifestFormat(manifestRefChecker(ctx)), ignoredOf(ctx)),
+            once,
+        );
+        sous.services.add("formats.manifests", (_config, ctx) => createManifests({ checkRef: manifestRefChecker(ctx), ignored: ignoredOf(ctx) }), once);
+
+        // Once a command finishes, what was left out is reported, by who can fix each file. Last,
+        // so what the command's own listeners read is included.
+        const report = reportIgnoredAfterCommand();
+
+        sous.on("*.after", report, { priority: Number.MIN_SAFE_INTEGER });
+        sous.on("*.error", report, { priority: Number.MIN_SAFE_INTEGER });
     },
 });
 
 export default formatsPlugin;
 
 export { createManifests, parseManifestText, readManifestFile } from "./manifests.js";
+export { createIgnoredRecord, describeIgnored, describeIgnoredInFile, describeIgnoredPlace, inFile, recording } from "./ignored.js";
+export { ignoredFixedBy, reportIgnored, reportIgnoredAfterCommand } from "./report-ignored.js";
+export type { IgnoredFixedBy, ReportIgnoredOptions } from "./report-ignored.js";
+export {
+    exceedsRequirement,
+    readRequirementRange,
+    requirementRangeSchema,
+    requirementsSchema,
+    satisfiesRequirement,
+    unmetRequirements,
+} from "./formats/requirements.js";
+export type { RunningSoftware } from "./formats/requirements.js";
 export type { ManifestsDeps } from "./manifests.js";
 export {
     createRecipeManifestFormat,
@@ -114,9 +143,16 @@ export {
     tagMessageWithHash,
     tagOfKey,
 } from "./tags.js";
+export { INDEX_FORMAT_VERSION } from "./formats/index-file.js";
+export { LINKS_MAP_FORMAT_VERSION } from "./formats/links-map.js";
+export { LOCKFILE_FORMAT_VERSION } from "./formats/lockfile.js";
+export { NAMESPACE_MANIFEST_FORMAT_VERSION } from "./formats/namespace-manifest.js";
+export { RECIPE_MANIFEST_FORMAT_VERSION } from "./formats/recipe-manifest.js";
+export { STORE_ENTRY_FORMAT_VERSION } from "./formats/store-entry.js";
 export {
     embeddedIndexOf,
     INDEX_EMBEDDED,
+    REPO_MANIFEST_FORMAT_VERSION,
     INDEX_TAGS,
     REPO_MANIFEST_FIELD_ORDER,
     REPO_MANIFEST_GENERATED_MARKER,
@@ -145,7 +181,15 @@ export {
     REPO_IDENTITY_PATTERN,
     VARIABLE_NAME_PATTERN,
     ENV_VAR_NAME_PATTERN,
+    stableJsonStringify,
+    checkFormat,
+    droppableList,
+    droppableMap,
+    formatObject,
+    parseFormat,
+    readFormat,
 } from "./formats/common.js";
+export type { FormatInfo, FormatRead } from "./formats/common.js";
 export type { DependencyRefChecker, PossibleContentGroup } from "./formats/recipe-manifest.js";
 export {
     branchValues,

@@ -1,4 +1,4 @@
-import { indexFileFormat } from "@sous-io/sous-plugin-formats";
+import { indexFileFormat, stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { describe, expect, it } from "vitest";
 import { readFormats } from "../../../test/part-b/helpers.js";
@@ -155,6 +155,46 @@ describe("readPublishedData()", () => {
         };
 
         await expect(readPublishedData(read, formats, options)).rejects.toThrow("could not connect");
+    });
+});
+
+describe("the text an index read gives the cache", () => {
+    /** A published block with an unknown key and a version entry this Sous cannot read. */
+    function withUnknowns(): Record<string, unknown> {
+        const block = published(index()) as { recipes: Record<string, { versions: Record<string, unknown> }> };
+
+        block.recipes["workflow/alpha"]!.versions["1.5.0"] = { hash: 42, tag: "workflow/alpha@1.5.0" };
+
+        return { ...block, futureKey: { anything: true } };
+    }
+
+    /**
+     * An index file's text is handed on exactly as served, whatever it holds that this Sous does not
+     * read, while the index itself has it left out.
+     *
+     * sous.index.json served as `{\n    "formatVersion": 1, ... "futureKey": ... }` // -> text is that string
+     */
+    it("should give an index file's text exactly as served", async () => {
+        const text = `${JSON.stringify({ formatVersion: 1, name: "acme", ...withUnknowns() }, null, 4)}\n`;
+        const read = await readPublishedData(repository({ "sous.index.json": text }).read, formats, options);
+
+        expect(read).toMatchObject({ kind: "index", text });
+        expect(read.kind === "index" ? Object.keys(read.index.recipes["workflow/alpha"]!.versions) : []).toEqual(["1.0.0"]);
+    });
+
+    /**
+     * An embedded `published:` block, which no file holds on its own, gives the stable JSON of the
+     * block as published, before either format left anything out.
+     *
+     * sous.repo.yaml: { published: { ..., futureKey } } // -> text holds futureKey and version 1.5.0
+     */
+    it("should give the stable JSON of an embedded index as published", async () => {
+        const block = withUnknowns();
+        const repo = repository({ "sous.repo.yaml": JSON.stringify({ name: "acme", recipes: ["recipes/workflow/alpha"], published: block }) });
+        const read = await readPublishedData(repo.read, formats, options);
+
+        expect(read.kind === "index" && read.text).toBe(stableJsonStringify({ formatVersion: 1, name: "acme", ...block }));
+        expect(read.kind === "index" ? Object.keys(read.index.recipes["workflow/alpha"]!.versions) : []).toEqual(["1.0.0"]);
     });
 });
 

@@ -37,6 +37,8 @@ export interface BuilderServices {
     /** The harness the build is for: `{ id: "" }` in the build with no harness. */
     readonly harness: BuildHarness;
     log(level: LogLevel, message: string, details?: ReportDetails, style?: ReportEntryStyle): void;
+    /** Who set a path in this contributor's view (`ConfigBuilder.setBy`). */
+    setBy(path: readonly PathSegment[]): string | undefined;
 }
 
 /** A reporter that names the contributor in front of each message and hands it to the engine's reporter. */
@@ -168,6 +170,14 @@ export class ConfigBuilderImpl extends Reporting(Object) implements ConfigBuilde
         const former = own === undefined ? formerPluginName(this.contributor.plugin) : undefined;
 
         return former === undefined ? own : (this.backend.read(["plugins", "options", former]) as T | undefined);
+    }
+
+    setBy(path: PathInput): string | undefined {
+        const segments = parsePath(path);
+
+        this.recordKey(segments);
+
+        return this.services.setBy(segments);
     }
 
     protected get reporter(): Reporter {

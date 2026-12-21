@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { definePlugin, type JsonObject, type PluginDefinition } from "@sous-io/sous-plugin-api";
+import { definePlugin, NeedsNewerSousError, type JsonObject, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type { Lockfile } from "@sous-io/sous-plugin-formats/types";
 import { cleanTemp, fakeHost, fakeUrl, hashOf, indexFile, startEngine, tempDir, writeRecipe, type FakeHostCalls, type FakeRepo } from "../../../test/part-b/helpers.js";
 import type { RecipesLockedPayload, ResolvedRecipe } from "../../types.js";
@@ -521,3 +521,105 @@ describe("the override lockfile", () => {
         expect(fs.existsSync(path.join(home, "overrides"))).toBe(false);
     });
 });
+
+describe("LockService and a lockfile it cannot fully read", () => {
+    /** The project lockfile, in a lockfile format version newer than this Sous reads. */
+    const NEWER = `${JSON.stringify({ formatVersion: 99, repos: {}, recipes: {}, later: true }, null, 2)}\n`;
+
+    /**
+     * A lockfile in a newer format version stops every read and every write with
+     * `NeedsNewerSousError`, and the file stays byte for byte as it was.
+     *
+     * .sous/sous.lock.json: { "formatVersion": 99, ... }
+     * lock.read()  // throws NeedsNewerSousError naming the file
+     * lock.write(pinned())  // throws the same; the file is unchanged
+     */
+    it("should stop every read and write of a lockfile in a newer format version, leaving it unchanged", async () => {
+        const { lock } = await lockService();
+
+        // Written after the engine starts, so this tests the lock service alone.
+        writeLock({});
+        fs.writeFileSync(lock.path(), NEWER, "utf8");
+
+        expect(() => lock.read()).toThrow(NeedsNewerSousError);
+        expect(() => lock.read()).toThrow(/Lockfile Format Version 99/);
+        expect(() => lock.migratedVersion()).toThrow(NeedsNewerSousError);
+        expect(() => lock.inPlace()).toThrow(NeedsNewerSousError);
+        await expect(lock.write(pinned())).rejects.toThrow(NeedsNewerSousError);
+        await expect(lock.write(pinned(), { dryRun: true })).rejects.toThrow(NeedsNewerSousError);
+        await expect(lock.setMigratedVersion("9.0.0")).rejects.toThrow(NeedsNewerSousError);
+        await expect(lock.restore()).rejects.toThrow(NeedsNewerSousError);
+        expect(fs.readFileSync(lock.path(), "utf8")).toBe(NEWER);
+        expect(fs.existsSync(lock.overridePath())).toBe(false);
+        expect(locked).toEqual([]);
+    });
+
+    /**
+     * An override lockfile in a newer format version stops a write as well, and neither file
+     * changes.
+     */
+    it("should write neither lockfile while the override lockfile is in a newer format version", async () => {
+        const { lock } = await lockService();
+
+        writeLock(pinned());
+        const committed = fs.readFileSync(lock.path(), "utf8");
+
+        fs.mkdirSync(path.dirname(lock.overridePath()), { recursive: true });
+        fs.writeFileSync(lock.overridePath(), NEWER, "utf8");
+
+        await expect(lock.write(pinned({ migratedVersion: "9.0.0" }))).rejects.toThrow(NeedsNewerSousError);
+        expect(fs.readFileSync(lock.path(), "utf8")).toBe(committed);
+        expect(fs.readFileSync(lock.overridePath(), "utf8")).toBe(NEWER);
+    });
+
+    /**
+     * What this Sous left out when it read the lockfile (a key it does not know, at the top or in
+     * an entry, and an `x-` key) is written back when it rewrites the file.
+     *
+     * { ..., "later": 1, recipes: { "workflow/alpha": { ..., "later": "kept" } } }
+     * lock.setMigratedVersion("1.2.0")
+     * // the file still holds both `later` keys and the x- key, with the new migratedVersion
+     */
+    it("should keep what it did not recognize in the lockfile when it rewrites it", async () => {
+        const { lock } = await lockService();
+        const lockfile = pinned();
+
+        writeLock({
+            ...lockfile,
+            later: 1,
+            "x-note": "kept",
+            recipes: { "workflow/alpha": { ...lockfile.recipes["workflow/alpha"], later: "kept" } },
+        });
+
+        expect(lock.read()).not.toHaveProperty("later");
+
+        await lock.setMigratedVersion("1.2.0");
+
+        const written = JSON.parse(fs.readFileSync(lock.path(), "utf8")) as Record<string, unknown> & Lockfile;
+
+        expect(written.migratedVersion).toBe("1.2.0");
+        expect(written.later).toBe(1);
+        expect(written["x-note"]).toBe("kept");
+        expect((written.recipes["workflow/alpha"] as unknown as Record<string, unknown>).later).toBe("kept");
+    });
+
+    /** The override lockfile keeps what this Sous did not recognize across a rewrite too. */
+    it("should keep what it did not recognize in the override lockfile when it rewrites it", async () => {
+        const { lock } = await lockService();
+        const lockfile = pinned({ project: root });
+
+        writeLock(emptyLock());
+        fs.mkdirSync(path.dirname(lock.overridePath()), { recursive: true });
+        fs.writeFileSync(lock.overridePath(), JSON.stringify({ ...lockfile, later: 1 }), "utf8");
+
+        // workflow/alpha is pinned only in the override lockfile, so it is not a project subscription's.
+        await lock.write(lock.read(), { heldByOverrides: { subscriptions: ["workflow/alpha"] } });
+
+        expect(JSON.parse(fs.readFileSync(lock.overridePath(), "utf8"))).toMatchObject({ later: 1, recipes: { "workflow/alpha": { version: "1.0.0" } } });
+    });
+});
+
+/** A lockfile pinning nothing. */
+function emptyLock(): Lockfile {
+    return { formatVersion: 1, repos: {}, recipes: {} };
+}

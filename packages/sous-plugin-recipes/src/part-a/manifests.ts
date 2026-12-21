@@ -4,7 +4,9 @@
  * to, never a root key:
  *
  * - each `contents` group of a recipe held through `subscribes`, as one entry of `recipes.contents`;
- * - each `edits` entry, appended to `editor.edits` with the recipe that declared it.
+ * - each `edits` entry, appended to `editor.edits` with the recipe that declared it;
+ * - what each recipe `requires` (Sous versions and npm plugins), as one entry of
+ *   `recipes.requirements`, which `sous build` and `sous update` check before writing anything.
  *
  * Expressions in them (`$if`, `$elseif`, `$else`, `$expr`, `$file`) are evaluated by
  * `expressions.evaluator`, the machinery that evaluates them in config files, so they can read
@@ -17,6 +19,7 @@
  */
 
 import { type ConfigBuilder, ConfigError, type ContributorDefinition, type JsonValue, type ServiceReader, type Sous, jsonSchema } from "@sous-io/sous-plugin-api";
+import type { Requirements } from "@sous-io/sous-plugin-formats/types";
 import { parseRecipeContentGroup } from "@sous-io/sous-plugin-formats";
 import type { ActiveRecipeEntity, ContentKindEntity, RecipeContentsEntry } from "../types.js";
 import { RECIPES_CONTENTS_KEY } from "./contents.js";
@@ -30,6 +33,26 @@ export const EDITOR_EDITS_KEY = "editor.edits";
 
 /** The entity kind for content kinds. */
 export const CONTENT_KIND = "content-kind";
+
+/** The config key listing what each active recipe requires. */
+export const RECIPES_REQUIREMENTS_KEY = "recipes.requirements";
+
+/**
+ * One `recipes.requirements` entry: what one active recipe's manifest `requires`, with the recipe
+ * that states it.
+ *
+ * ```json
+ * { "recipe": "tooling/lint", "version": "1.4.0", "file": "tooling/lint/sous.recipe.yaml", "plugins": { "@acme/sous-plugin-lint": "^2.0.0" } }
+ * ```
+ */
+export interface RecipeRequirementsEntry extends Requirements {
+    /** The recipe: `namespace/recipe`. */
+    readonly recipe: string;
+    /** Its version; absent for one of the project's own recipes whose manifest names none. */
+    readonly version?: string;
+    /** Its manifest, as messages name it (`manifestLabel`). */
+    readonly file: string;
+}
 
 /** The kinds sous registers itself. */
 export const BUILT_IN_CONTENT_KINDS: readonly ContentKindEntity[] = [
@@ -80,6 +103,11 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
 
             for (const recipe of recipes) {
                 const declared = evaluateManifest(recipe, config, evaluator);
+                const requirements = requirementsEntry(recipe);
+
+                if (requirements !== undefined) {
+                    config.atPath(RECIPES_REQUIREMENTS_KEY).append(requirements);
+                }
 
                 if (recipe.kind === "subscribes") {
                     declared.contents.forEach((group, index) => {
@@ -114,6 +142,27 @@ export function evaluateManifest(recipe: ActiveRecipeEntity, config: ConfigBuild
         | undefined;
 
     return { contents: value?.contents ?? [], edits: value?.edits ?? [] };
+}
+
+/**
+ * The `recipes.requirements` entry of one active recipe, or `undefined` when its manifest requires
+ * nothing (no `requires`, or one with no Sous range and no plugin).
+ */
+export function requirementsEntry(recipe: Pick<ActiveRecipeEntity, "id" | "version" | "manifest">): RecipeRequirementsEntry | undefined {
+    const { sous, plugins } = recipe.manifest.requires ?? {};
+    const hasPlugins = plugins !== undefined && Object.keys(plugins).length > 0;
+
+    if (sous === undefined && !hasPlugins) {
+        return undefined;
+    }
+
+    return {
+        recipe: recipe.id,
+        ...(recipe.version === undefined ? {} : { version: recipe.version }),
+        file: manifestLabel(recipe),
+        ...(sous === undefined ? {} : { sous }),
+        ...(hasPlugins ? { plugins: { ...plugins } } : {}),
+    };
 }
 
 /** One `recipes.contents` entry, checked after its expressions were evaluated. */
@@ -173,6 +222,27 @@ export function unknownKindsError(entries: unknown, kinds: readonly ContentKindE
         ],
     });
 }
+
+/** The `recipes.requirements` config key. */
+export const recipesRequirementsConfigKey = {
+    id: RECIPES_REQUIREMENTS_KEY,
+    description: "What each active recipe's manifest requires (requires.sous and requires.plugins), one entry per recipe that states any, added by sous-plugin-recipes (read-only in practice).",
+    schema: jsonSchema({
+        type: "array",
+        default: [],
+        items: {
+            type: "object",
+            required: ["recipe", "file"],
+            properties: {
+                recipe: { type: "string" },
+                version: { type: "string" },
+                file: { type: "string" },
+                sous: { type: "string" },
+                plugins: { type: "object", additionalProperties: { type: "string" } },
+            },
+        },
+    }),
+};
 
 /** The `recipes.contents` config key. */
 export const recipesContentsConfigKey = {

@@ -118,6 +118,26 @@ sous update --dry-run
 sous update workflow --yes --decline-recommendations
 ```
 
+## Versions That Need a Newer Sous
+
+A recipe version may need a newer sous: its `requires.sous` leaves the running sous out, or its
+manifest is in a newer format. The index says so before anything is downloaded.
+
+- `sous subscription add`, `sous update`, and `sous build` when it pins a version, take the
+  newest version in range that this sous can use, and warn: `tooling/lint 1.4.0 requires Sous
+  >=1.9.0; using tooling/lint 1.3.2, instead. Run "sous upgrade" to use tooling/lint 1.4.0.` With
+  no usable version in range, the command stops for that recipe.
+- `sous update` and `sous build --update` move a pin up when they can, and never move one down.
+- A version already pinned in the lockfile that this sous cannot use stops `sous build`, and
+  stops `sous update` when nothing newer is usable, before anything is written. The message
+  (`tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. ...`) lists the
+  choices: `sous upgrade`
+  (recommended), `--skip-sous-version-checks` (not offered when the manifest's format is too new
+  to read), or removing the recipe (`sous subscription remove`, which keeps working).
+
+The agent SHOULD run `sous upgrade` and retry, rather than skipping the check: a skipped check
+can produce wrong output.
+
 ## Switching Off, On and Removing
 
 - `sous subscription disable <ref>` switches a subscription off for everyone: it writes

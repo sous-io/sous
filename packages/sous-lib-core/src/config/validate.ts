@@ -1,18 +1,52 @@
 import { formatPath, getAtPath, isPathPrefix, parsePath } from "@sous-io/sous-lib-documents";
-import { type ConfigKeyEntity, type JsonObject, type JsonValue, type PathSegment, validateWith } from "@sous-io/sous-plugin-api";
+import { type ConfigKeyEntity, type IgnoredConfigKey, type JsonObject, type JsonValue, type PathSegment, validateWith } from "@sous-io/sous-plugin-api";
 import type { StoredEntity } from "../entities/entity-registry.js";
 
 /** The result of checking a config. */
 export interface ValidationResult {
-    /** The config with every key's defaults filled in. */
+    /** The config with every key's defaults filled in, and without its unknown top-level keys. */
     readonly config: JsonObject;
     /** One line per problem: `diagrams.sourceGlob: Expected string, got number 3.` */
     readonly issues: string[];
+    /** The unknown top-level keys, left out of `config`, in the order the config held them. */
+    readonly ignored: IgnoredConfigKey[];
 }
 
 /**
- * Checks the finished config against every `config-key` entity, and fills in their defaults. Unknown top-level keys are rejected. A key's schema never sees the keys inside
- * it that have `config-key` entities of their own; those are checked on their own.
+ * The top-level keys of a config that no `config-key` id starts with. A nested id
+ * (`tools.claude`) makes its first segment (`tools`) known.
+ *
+ * ```ts
+ * unknownTopLevelKeys({ compilation: {}, mystery: true }, ["compilation", "tools.claude"]);
+ * // -> ["mystery"]
+ * ```
+ */
+export function unknownTopLevelKeys(config: Readonly<JsonObject>, keyIds: Iterable<string>): string[] {
+    const known = new Set([...keyIds].map((id) => String(parsePath(id)[0])));
+
+    return Object.keys(config).filter((key) => !known.has(key));
+}
+
+/**
+ * The warning for a top-level key the build ignored: it names the key, who set it when that is
+ * known, and the running Sous version, and gives the likely causes.
+ */
+export function ignoredKeyWarning(ignored: IgnoredConfigKey, sousVersion: string): string {
+    const setBy = ignored.setBy === undefined ? "" : `, set by ${ignored.setBy},`;
+
+    return (
+        `Sous ignored the config key "${ignored.key}"${setBy} because Sous ${sousVersion} does not know it. ` +
+        "It may be a typo, it may belong to a plugin that is not installed or is switched off in this project, " +
+        "or it may be a key that a newer version of Sous reads."
+    );
+}
+
+/**
+ * Checks the finished config against every `config-key` entity, and fills in their defaults. An
+ * unknown top-level key (see {@link unknownTopLevelKeys}) is not a problem: it is left out of the
+ * result and listed in `ignored`, so a config written for a newer Sous still loads. A key's schema
+ * never sees the keys inside it that have `config-key` entities of their own; those are checked on
+ * their own, and what a schema says about the keys inside it still holds.
  *
  * A missing key is checked as `undefined`, then as `{}` (so an object schema's defaults apply); when
  * neither passes, the key stays missing.
@@ -27,12 +61,10 @@ export async function validateConfig(
     const result = structuredClone(config) as JsonObject;
     const issues: string[] = [];
     const entries = keys.map((entity) => ({ path: parsePath((entity.entry as ConfigKeyEntity).id), entity }));
-    const topLevel = new Set(entries.map((entry) => String(entry.path[0])));
+    const ignored = unknownTopLevelKeys(result, entries.map((entry) => (entry.entity.entry as ConfigKeyEntity).id)).map((key) => ({ key, setBy: who([key]) }));
 
-    for (const key of Object.keys(result)) {
-        if (!topLevel.has(key)) {
-            issues.push(`${formatPath([key])}: Not a known config key; likely a typo.${by(who([key]))}`);
-        }
+    for (const { key } of ignored) {
+        delete result[key];
     }
 
     const deepestFirst = [...entries].sort((a, b) => b.path.length - a.path.length);
@@ -65,7 +97,7 @@ export async function validateConfig(
         setAt(result, path, restored);
     }
 
-    return { config: result, issues };
+    return { config: result, issues, ignored };
 }
 
 function by(author: string | undefined): string {

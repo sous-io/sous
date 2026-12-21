@@ -79,32 +79,16 @@ describe("the sous bin, end to end", () => {
 
     /** A plugin that cannot be found stops the build, before any intent runs, with exit code 1. */
     it("should stop with an error when a listed plugin cannot be found", () => {
-        const run = sous(["--help"], { SOUS_PLUGINS: "./no-such-plugin.mjs" });
+        const run = sous(["config", "show"], { SOUS_PLUGINS: "./no-such-plugin.mjs" });
 
         expect(run.status).toBe(1);
         expect(run.stderr).toContain('Error: Could not find the plugin "./no-such-plugin.mjs" listed in plugins.load.');
-    });
 
-    /**
-     * `sous --help` takes under 150ms. The test allows more, since test machines vary;
-     * the measured time is printed for the record.
-     */
-    it("should answer --help quickly", () => {
-        sous(["--help"]);
+        // --help still runs, and says why the config is missing.
+        const help = sous(["--help"], { SOUS_PLUGINS: "./no-such-plugin.mjs" });
 
-        const times: number[] = [];
-
-        for (let i = 0; i < 5; i++) {
-            const start = performance.now();
-
-            sous(["--help"]);
-            times.push(performance.now() - start);
-        }
-
-        const best = Math.min(...times);
-
-        console.log(`sous --help: best ${best.toFixed(0)}ms of 5 (${times.map((t) => t.toFixed(0)).join(", ")})`);
-        expect(best).toBeLessThan(600);
+        expect(help.status).toBe(0);
+        expect(help.stderr.replace(/\s+/g, " ")).toContain('Could not find the plugin "./no-such-plugin.mjs" listed in plugins.load.');
     });
 });
 

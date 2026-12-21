@@ -12,7 +12,7 @@
  * Other plugins import this file type-only.
  */
 
-import type { Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
+import type { CheckSwitchSource, NeedsNewerSousError, Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
 import type {
     ContentHash,
     ContentKind,
@@ -688,8 +688,6 @@ export interface FoundRecipe extends CoveredRecipeFolder {
     readonly manifest: RecipeManifest;
     /** The manifest exactly as it was parsed, `x-` keys included. */
     readonly raw: unknown;
-    /** One plain sentence for each key this sous does not know, dropped from the manifest. */
-    readonly warnings?: readonly string[];
     readonly namespaceFrom: NamespaceSource;
     /** The file that gave its namespace, for `namespace-file` and `package-json`. */
     readonly namespaceFile?: string;
@@ -910,6 +908,14 @@ export interface ResolveOptions {
      * `unreadable` could not be, and `downloadFailures` says why.
      */
     download?: boolean;
+    /**
+     * Where this run's requirement switches are read (`skipsSousVersionChecks`): the calling chain's
+     * `ctx`, or a `ConfigBuilder` while the config is built. While `--skip-sous-version-checks` or
+     * `SOUS_SKIP_SOUS_VERSION_CHECKS` is on, a version's `requires.sous` never holds it back. Every
+     * caller that has a `ctx` passes it; when absent, only the environment is read, so the flag
+     * goes unseen.
+     */
+    checks?: CheckSwitchSource;
 }
 
 /** What a resolve found. */
@@ -928,6 +934,91 @@ export interface ResolveResult {
     readonly downloaded?: string[];
     /** With `download`: why each recipe still in `unreadable` could not be downloaded. */
     readonly downloadFailures?: ReadonlyArray<{ readonly key: string; readonly reason: string }>;
+    /**
+     * The recipes for which a newer version in range was left out because this Sous cannot use it,
+     * each with the version taken instead, by key. Absent or empty when none was. The command
+     * layer prints each one's `message`.
+     */
+    readonly heldBack?: readonly HeldBackVersion[];
+    /**
+     * Every version the indexes this resolve read publish in a form this Sous cannot read, so the
+     * index left it out, by repository, key and version. Absent or empty when there is none.
+     */
+    readonly leftOut?: readonly LeftOutVersion[];
+}
+
+/**
+ * Why this Sous cannot use one published version of a recipe:
+ *
+ * - `requires-sous`: its manifest's `requires.sous` (`range`) excludes the running Sous;
+ * - `manifest-format`: its manifest is in a newer Recipe Manifest Format Version (`found`) than
+ *   this Sous reads;
+ * - `unreadable-entry`: its index entry, or its manifest, cannot be read at all, so no reason is known.
+ */
+export type UnusableReason =
+    | { readonly kind: "requires-sous"; readonly range: string }
+    | { readonly kind: "manifest-format"; readonly found: number }
+    | { readonly kind: "unreadable-entry" };
+
+/** A newer version in range that a resolve left out, and the version it took instead. */
+export interface HeldBackVersion {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    /** The repository's short name. */
+    readonly repo: string;
+    /** The newest version in range that this Sous cannot use. */
+    readonly version: string;
+    readonly reason: UnusableReason;
+    /** The version taken instead. */
+    readonly using: string;
+    /** The Recipe Manifest Format Version of the version taken instead. */
+    readonly usingFormat: number;
+    /** The running Sous's version. */
+    readonly sousVersion: string;
+    /**
+     * The sentence a command prints for it, in the maintainer's wording:
+     * `tooling/lint 1.4.0 requires Sous >=1.9.0; using tooling/lint 1.3.2, instead. Run "sous upgrade" to use tooling/lint 1.4.0.`
+     */
+    readonly message: string;
+}
+
+/** What stops a command because the lockfile pins a version this Sous cannot use. */
+export interface PinnedUnusableFacts {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    /** The pinned version. */
+    readonly version: string;
+    readonly reason: UnusableReason;
+    /** The running Sous's version. */
+    readonly sousVersion: string;
+    /** Where the format version was read, when it was read from a file: the manifest's path. */
+    readonly file?: string;
+}
+
+/** Which command a pinned version this Sous cannot use stops: a build, or `sous update`. */
+export type PinnedUnusablePurpose = "build" | "update";
+
+/**
+ * What the error carries that stops a command because the lockfile pins a version this Sous cannot
+ * use. `recipes.resolver` (`resolve`, `resolveSubscriptions`), `recipes.lock` (`restore`) and the
+ * config build throw it; its message and details are the full message of the maintainer's wording.
+ * A caller that turns their other errors into a printed problem lets this one through, recognized by
+ * `pinned`, since it must stop the command. Two of its classes are also a `SousRequirementError`
+ * (an unmet `requires.sous`) or a `NeedsNewerSousError` (a newer Recipe Manifest Format); the third,
+ * an index entry or store entry this Sous cannot read at all, is a `ConfigError`.
+ */
+export interface PinnedUnusableStop {
+    readonly pinned: PinnedUnusableFacts;
+    readonly purpose: PinnedUnusablePurpose;
+}
+
+/** One version an index publishes in a form this Sous cannot read, so reading the index left it out. */
+export interface LeftOutVersion {
+    /** The repository's short name. */
+    readonly repo: string;
+    /** `namespace/recipe`. */
+    readonly key: string;
+    readonly version: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1226,6 +1317,13 @@ export interface StoreKey {
 export interface StoreHit {
     readonly dir: string;
     readonly entry: StoreEntry;
+    /**
+     * Set when the entry's marker is in a newer format version than this Sous reads: why it cannot be
+     * read, naming the marker file and both format versions. Its files may then be used, read-only,
+     * only when `entry.hash` (the hash of the files as they are now) matches the hash the lockfile
+     * pins; the rest of `entry` is worked out from the key and the files, never from the marker.
+     */
+    readonly newerMarker?: NeedsNewerSousError;
 }
 
 /** How to collect garbage. */
@@ -1271,6 +1369,7 @@ export interface IndexMeta {
     readonly fetchedAt: string;
     readonly lastCheckedAt: string;
     readonly etag?: string;
+    /** The sha256 of the cached file's text: the index file exactly as the repository served it, or the stable JSON of an index it embeds or that its tags make. */
     readonly hash: ContentHash;
     /** The read strategy that worked. */
     readonly strategy?: string;
@@ -1630,8 +1729,11 @@ export interface DeclaredDependencies {
     readonly namespaces: Set<string>;
 }
 
-/** What a published version records beyond its hash, tag and date. */
-export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables" | "contents">;
+/**
+ * What a published version records beyond its hash, tag and date. `manifestFormatVersion` is
+ * present only above 1, and `requires` only when the manifest states one.
+ */
+export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables" | "contents" | "manifestFormatVersion" | "requires">;
 
 /** One recommendation as a release records it, and whether its range is the default for a sibling. */
 export interface SettledRecommendation {
@@ -2299,6 +2401,10 @@ export interface RecipeUpdatePlan {
     /** Variables the new versions declare that have no answer yet. */
     readonly newVariables: readonly PlannedQuestion[];
     readonly unreadable: string[];
+    /** Newer versions in range left out because this Sous cannot use them, each with the version taken instead. */
+    readonly heldBack?: readonly HeldBackVersion[];
+    /** Every version the indexes read publish in a form this Sous cannot read. */
+    readonly leftOut?: readonly LeftOutVersion[];
     /** Repositories whose index could not be read upstream, each with why, as a full sentence. */
     readonly unreachable: ReadonlyArray<{ readonly repo: string; readonly reason: string }>;
     /** Repositories whose index was read upstream. Absent: not recorded. */

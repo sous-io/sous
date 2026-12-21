@@ -26,7 +26,8 @@
  *   command line that is not a flag, so `sous build upgrade` still hands off, and so does
  *   `sous update`, which updates the project's recipes.
  * - The notice goes to stderr, so piped stdout stays clean. It prints when the two versions differ,
- *   and on every hand-off under `SOUS_DEBUG` or with `--verbose` anywhere on the command line.
+ *   and on every hand-off under `SOUS_DEBUG` or with `--debug` or `--verbose` (two names for one
+ *   flag) anywhere on the command line.
  */
 
 import fs from "node:fs";
@@ -42,6 +43,9 @@ export const NO_DELEGATE_ENV = "SOUS_NO_DELEGATE";
 
 /** The environment variable that makes every hand-off announce itself. */
 export const DEBUG_ENV = "SOUS_DEBUG";
+
+/** The two names of the global flag that makes every hand-off announce itself, as `SOUS_DEBUG` does. */
+export const DEBUG_FLAGS: readonly string[] = ["--debug", "--verbose"];
 
 /** The command that always runs in the copy that was invoked. */
 export const SELF_UPDATE_COMMAND = "upgrade";
@@ -219,7 +223,7 @@ export function planHandoff(options: { cwd: string; ownRoot: string; env: Readon
 
     const ownPkg = readPackageJson(ownRoot);
     const ownVersion = typeof ownPkg?.version === "string" ? ownPkg.version : "unknown";
-    const verbose = isEnvFlagOn(env[DEBUG_ENV]) || argv.includes("--verbose");
+    const verbose = isEnvFlagOn(env[DEBUG_ENV]) || argv.some((word) => DEBUG_FLAGS.includes(word));
     const announce = ownVersion !== install.version || verbose;
     const notice = announce ? formatHandoffNotice({ install, ownVersion, ownRoot: realpathOr(ownRoot), verbose }) : [];
 
