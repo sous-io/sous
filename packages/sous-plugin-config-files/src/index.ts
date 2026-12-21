@@ -11,6 +11,7 @@ import { EnvFilesService } from "./env/service.js";
 import { ConfigFilesLoaderImpl, mainCandidates } from "./loader.js";
 import { MAIN_CONFIG_BASE_NAME } from "./names.js";
 import { overrideScopeFlags } from "@sous-io/sous-lib-override-flags";
+import { CONFIG_FORMAT_VERSION, requirementsContributor, requiresConfigKey } from "./requirements.js";
 import { CONFIG_SET, configSet } from "./set.js";
 import type { ConfigSetInput } from "./types.js";
 import "./types.js";
@@ -65,6 +66,8 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
         sous.services.add("config-files.env", (_config, ctx) => new EnvFilesService(ctx.project, ctx.env), { lifetime: "singleton" });
 
         sous.config.contribute(mainContributor(loader, sous.project));
+        // What the project requires of this Sous is checked as soon as the config files have set it.
+        sous.config.contribute(requirementsContributor(() => sous.engine.app.version));
 
         // The patch files beside sous.config.*, in name order. They share its apply order, and their
         // ids (`config-files/…`) sort after `config-files.main` and in file-name order.
@@ -118,9 +121,10 @@ export const configFilesPlugin: PluginDefinition = definePlugin({
         });
         sous.entities.add("config-key", {
             id: "version",
-            description: "The config format version. This sous understands version 1.",
-            schema: jsonSchema({ const: 1 }),
+            description: `The config format version. This sous understands version ${CONFIG_FORMAT_VERSION}.`,
+            schema: jsonSchema({ const: CONFIG_FORMAT_VERSION }),
         });
+        sous.entities.add("config-key", requiresConfigKey);
         sous.entities.add("config-key", {
             id: "name",
             description: "A display name for the project.",
@@ -245,5 +249,6 @@ export default configFilesPlugin;
 export { parseEnv } from "./env/env-file.js";
 export { projectEnvironment } from "./env/load.js";
 export { MAIN_CONFIG_FILE_NAMES, formatOf } from "./names.js";
+export { CONFIG_FORMAT_VERSION, REQUIRES_KEY } from "./requirements.js";
 
 export type * from "./types.js";

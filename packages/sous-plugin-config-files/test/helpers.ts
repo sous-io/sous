@@ -211,13 +211,14 @@ export const TEST_KEYS = ["compilation", "_aliases", "tools", "subscriptions", "
 export function makeEngine(
     project: ProjectInfo | undefined,
     plugins: readonly PluginDefinition[],
-    options: { env?: Environment; extra?: readonly PluginDefinition[] } = {},
+    options: { env?: Environment; extra?: readonly PluginDefinition[]; sousVersion?: string } = {},
 ): { engine: Engine; reporter: BufferedReporter } {
     const reporter = new BufferedReporter();
     const engine = createEngine({
         project,
         env: options.env ?? {},
         reporter,
+        ...(options.sousVersion === undefined ? {} : { app: { name: "sous", version: options.sousVersion } }),
         builtIns: [standInHost, standInVariables, standInExpressions, keysPlugin(...TEST_KEYS), ...plugins, ...(options.extra ?? [])],
     });
 

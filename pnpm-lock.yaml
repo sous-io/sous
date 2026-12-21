@@ -507,6 +507,9 @@ importers:
       '@sous-io/sous-plugin-expressions':
         specifier: workspace:*
         version: link:../sous-plugin-expressions
+      '@sous-io/sous-plugin-formats':
+        specifier: workspace:*
+        version: link:../sous-plugin-formats
       '@sous-io/sous-plugin-host':
         specifier: workspace:*
         version: link:../sous-plugin-host
