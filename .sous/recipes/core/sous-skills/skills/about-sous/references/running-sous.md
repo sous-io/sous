@@ -20,17 +20,26 @@ These work on every command:
 - `--json` prints the result as JSON on standard output, on the commands that print a listing or a
   report. Progress and messages stay on standard error, so the JSON stays clean to parse.
 - `--log-level <level>` shows messages at that level and above: `debug`, `info`, `notice`,
-  `warning`, `error`, `critical`, `alert` or `emergency`. `--debug` is `--log-level debug`, which
-  also shows every unchanged file of a build and each step that went over its time budget.
+  `warning`, `error`, `critical`, `alert` or `emergency`. `--debug` (also `--verbose`) is
+  `--log-level debug`, which also shows every unchanged file of a build, each step that went over
+  its time budget, and the keys sous ignored in files it wrote or someone else published.
 - `--timings` prints how long each step of the run took, when the command finishes.
 - `-y, --yes` (also `--force`) runs the migrations waiting in the project without asking, taking each
   question's default. A command with a `--yes` of its own reads it as its own flag too: on `build`,
   `--yes` needs `--update`.
 - `--skip-failed-migrations` runs the command even when a waiting migration fails or cannot be
   answered; that migration is tried again next time.
+- `--skip-sous-version-checks` (or `SOUS_SKIP_SOUS_VERSION_CHECKS=1`) runs past every check that
+  this sous meets a `requires.sous` (the project's or a recipe's); `--skip-plugin-checks` (or
+  `SOUS_SKIP_PLUGIN_CHECKS=1`) runs past every `requires.plugins` check. Each prints a warning that
+  output may be wrong. Pass one only when the user asks; the fix is `sous upgrade` or
+  `sous plugin install`. Neither gets past a file in a newer format version.
 - `-c, --config <path>` (also `--sous-config`), `--sous-dir <path>` and `--sous-confd <path>` point
   sous at a config file, a `.sous/` directory or a `conf.d/` directory instead of the ones it finds by
   walking up from the working directory. YOU MUST load `about-sous-configuration` before using them.
+
+`sous --help` and `sous --version` run even when the config cannot be built, printing the problem
+first.
 
 A command exits `0` on success, `2` when sous could not parse the command line, and `1` on any other
 failure. `SOUS_DEBUG=1` prints the stack trace under a failure.

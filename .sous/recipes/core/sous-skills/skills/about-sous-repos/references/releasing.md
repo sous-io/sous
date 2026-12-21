@@ -13,7 +13,10 @@ migration rewrote, for example) do not stop it, and its commit leaves them out. 
 is not inside a git repository is refused: run `git init` and commit first. In one run it:
 
 1. validates every manifest, warning about each recipe that uses `recommends` (subscribers need
-   sous 1.2.0 or later to read it);
+   sous 1.2.0 or later to read it), about each key the running sous does not know (`the key
+   "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a
+   newer Sous reads.`), and about an exact `requires.sous` (`"1.9.0"` shuts out every later sous;
+   write `">=1.9.0"`);
 2. finds the recipes whose files changed since the tag that last published them (a recipe never
    tagged is released at the version its manifest declares, or at `1.0.0`, written into the
    manifest, when it declares none);
@@ -59,7 +62,8 @@ Two presets matter most:
 
 - `--check` only reads. It validates every manifest, reports how a merge would rewrite the
   published data (as information, never as a failure), lists the versions that publish on merge,
-  and fails a change to a recipe whose `submissions` block refuses proposals. It cannot be combined
+  and fails on a key the running sous does not know and on a change to a recipe whose
+  `submissions` block refuses proposals. It cannot be combined
   with `--ci`, `--bump`, `--tag` or `--push`.
 - `--ci` is for automation after a merge. It raises no versions (it implies `--no-bump`), accepts
   the plan without asking, and fails on any changed recipe whose version still equals its last tag.

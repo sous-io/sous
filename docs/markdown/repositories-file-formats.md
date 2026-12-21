@@ -843,6 +843,8 @@ projectRecipes:            # the project's own recipes; both values are the defa
 | `varMappings` | environment variable name | Binds one name to one recipe variable, written `namespace/recipe/variableName` with an optional `repo:` qualifier |
 | `projectRecipes` | fixed fields | `paths` and `exclude`: where the project's own recipes are, and which of them it leaves out; see [Your project's own recipes](project-recipes.md) |
 | `recipes.repository`, `recipes.namespaces` | fixed fields; a list | Written by sous while the config is built: the project's own `sous.repo.yaml` as `{ file, manifest }`, and each `sous.namespace.yaml` found above its own recipes as `{ file, dir, name?, description? }` |
+| `recipes.requirements` | a list | Written by sous while the config is built: one `{ recipe, version?, file, sous?, plugins? }` entry for each active recipe whose manifest states `requires`. `sous build` and `sous update` check the plugins in it before writing anything |
+| `recipes.leftOutContents` | a list | Written by sous while the config is built: one `{ recipe, kind, group }` entry for each `contents` group left out because no plugin registers its kind; `group` is the group's place in the manifest's `contents`. The build warns about each |
 
 A repository's `url` may be a URL or an absolute path to one on this machine, read by the `local` provider
 with identical trust. A hand-written entry is laid over sous's default field by field, so an entry holding

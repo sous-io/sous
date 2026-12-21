@@ -147,7 +147,8 @@ source. YOU MUST load `about-sous-recipes` before creating or changing one.
 A recipe's Sous plugin runs inside sous while sous builds the project's config, with the user's
 own permissions, so it is code from that recipe's repository like any other. A recipe may also
 require plugins from npm; `sous subscription add` refuses it while one is missing or outside
-its version range, and offers to install it. Run `sous plugin show` to list every loaded plugin
+its version range, and offers to install it; `sous build` and `sous update` stop on one, naming
+the `sous plugin install` command. Run `sous plugin show` to list every loaded plugin
 and what it added.
 
 ## Migrations After an Upgrade
@@ -160,6 +161,14 @@ migrations, please run 'sous migrate' or 'sous doctor', first", listing each que
 `sous migrate --answer <name>=<value>` with their answers. `sous migrate --yes` takes every default
 without asking the user; use it only when the user agrees to the defaults. `sous doctor` runs them
 too, along with its other checks.
+
+## When the Project Needs a Newer Sous
+
+A command that stops saying the project, a pinned recipe or a file needs a newer Sous (usually
+because a teammate runs one) lists its choices. Run `sous upgrade`, which still runs in that state,
+then the command again; pass `--skip-sous-version-checks` or `--skip-plugin-checks` only when the
+user asks. A warning that a key "is a typo, or a key a newer Sous reads" names a key sous ignored in
+a file of this project: fix the spelling, or leave it for a newer sous.
 
 ## Commands
 
@@ -176,7 +185,8 @@ reference before running a command it covers:
   `doctor`, `migrate`, `upgrade`, `plugin show`, `plugin install`, `lock show` and `lock rebuild`.
 - [references/running-sous.md](references/running-sous.md): the flags every command takes
   (`--non-interactive`, `--json`, `--log-level`, `--debug`, `--timings`, `--yes`,
-  `--skip-failed-migrations`, the config-location flags), exit codes, `help`, `version`,
+  `--skip-failed-migrations`, `--skip-sous-version-checks`, `--skip-plugin-checks`, the
+  config-location flags), exit codes, `help`, `version`,
   `completion`, `mcp` and `timings show`.
 
 ## Sous's Own Documentation

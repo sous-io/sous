@@ -57,7 +57,8 @@ contents:
       - skills/**/*
 ```
 
-- `formatVersion` is always `1`.
+- `formatVersion` is the manifest format's version; write `1`. A sous that reads only older
+  versions leaves a recipe version in a newer one out.
 - `namespace` and `name` are lowercase kebab-case, and `name` is unique inside the namespace.
   `namespace` is optional; one left out is worked out as for a project's own recipe (below), and
   the first release may write a `sous.namespace.yaml` to keep it fixed (`about-sous-repos`).
@@ -70,7 +71,10 @@ contents:
   kinds plugins add, such as `claude-code-agent`), `include` globs and optional `exclude` globs,
   relative to the recipe folder. The subscribing project decides where skills land. A recipe that
   only bundles others may leave `contents` out.
-- `variables`, `depends`, `subscribes`, `recommends`, `plugin`, `requires` and `handlers` are
+- `requires.sous` names the Sous versions the recipe works with, as a range with plain npm
+  meaning (`">=1.9.0"`, never a bare `"1.9.0"`, which means exactly that version). Set it when the
+  recipe would do the wrong thing on an older sous; the manifest reference says when.
+- `variables`, `depends`, `subscribes`, `recommends`, `plugin`, `requires.plugins` and `handlers` are
   described below; `edits` (changes to files the recipe does not own, such as
   `.claude/settings.json`) is in the manifest reference; `submissions` is in `about-sous-repos`.
 

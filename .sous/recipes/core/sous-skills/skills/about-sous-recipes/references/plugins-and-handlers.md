@@ -40,8 +40,10 @@ requires:
 
 `sous subscription add` refuses such a recipe while a required plugin is missing or outside its
 version range. Run in a terminal, it offers to install the plugin; `--install-plugins` installs it
-without asking. If a required plugin later goes missing, the build fails and names the plugin and
-the command that installs it.
+without asking. If a required plugin later goes missing or out of range, `sous build` and
+`sous update` stop before writing anything, naming the plugin and the `sous plugin install`
+command that installs it; `--skip-plugin-checks` runs one command past the check, with a warning.
+A project's own config can require plugins the same way (`requires.plugins` at its top level).
 
 ## Handlers
 

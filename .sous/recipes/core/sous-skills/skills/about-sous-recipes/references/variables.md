@@ -52,6 +52,11 @@ of the `about-sous-recipes` skill; how to handle a missing value is in
   a definition MAY only loosen; tightening is a major version raise, because an answer a project
   already stored may stop fitting, and `sous vars ask` then asks it again.
 
+A key in a definition that sous does not know is ignored, like anywhere in the manifest. A value it
+does not know (a new `type`, say) makes the whole manifest unreadable to that sous, so a recipe
+using one MUST set `requires.sous` (see "Requiring a Sous Version" in
+[manifest.md](manifest.md)).
+
 ## One Name, Several Definitions
 
 A template may read a variable another recipe defines: list that recipe under `depends`, so the

@@ -90,6 +90,9 @@ project's files in line with that version. Nearly every command runs the waiting
   answered: the ones before it are recorded as run, and it and the ones after it run again next
   time.
 
+It stops when the project requires a newer sous (`requires.sous`): a migration from an older sous
+could undo what a newer one's migration changed. Run `sous upgrade` instead.
+
 ## `sous upgrade`
 
 Moves sous itself to a newer version, through the package manager that installed each copy: the
@@ -106,6 +109,10 @@ builds.
 - `--answer <name>=<value>` answers a question of the new version's migrations.
 - `--no-build` skips the build after the project's install moves.
 - `-y, --yes` (also `--force`) answers yes to every question.
+
+It runs even when the project requires a newer sous (`requires.sous`), as `sous doctor` does: it is
+the way out of that state. When the running sous is newer than the range allows, the stop message
+names `sous upgrade --version "<range>"`.
 
 ## Plugins
 
