@@ -951,13 +951,13 @@ describe("the recipe plugin and requires blocks", () => {
   });
 
   /**
-   * `requires.sous` states the Sous versions the recipe can be used with; a
-   * bare version reads as that version or newer, stored as the range.
+   * `requires.sous` states the Sous versions the recipe can be used with, as
+   * an npm range kept as written: a bare version means exactly that version.
    *
-   * requires: { sous: "1.8.0" }  // -> manifest.requires.sous === ">=1.8.0"
+   * requires: { sous: "1.8.0" }  // -> manifest.requires.sous === "1.8.0"
    */
-  it("should read requires.sous, storing a bare version as a range", () => {
-    expect(parseRecipeManifest({ ...validManifest(), requires: { sous: "1.8.0" } }, SOURCE).requires).toEqual({ sous: ">=1.8.0" });
+  it("should read requires.sous, keeping the range as written", () => {
+    expect(parseRecipeManifest({ ...validManifest(), requires: { sous: "1.8.0" } }, SOURCE).requires).toEqual({ sous: "1.8.0" });
     expect(parseRecipeManifest({ ...validManifest(), requires: { sous: "^2.0.0" } }, SOURCE).requires).toEqual({ sous: "^2.0.0" });
     expect(expectRejectMessage({ ...validManifest(), requires: { sous: "soon" } })).toContain("requires.sous:");
   });

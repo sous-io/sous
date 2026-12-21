@@ -6,7 +6,7 @@
  *
  * ```yaml
  * requires:
- *   sous: 1.8.0                      # read as ">=1.8.0"
+ *   sous: ">=1.8.0"
  *   plugins:
  *     sous-plugin-claude-code: ^1.0.0
  * ```
@@ -19,11 +19,12 @@ import type { Requirements, UnmetRequirement } from "../types.js";
 
 /**
  * Reads a version range as a requirement states it, or `undefined` when it is not one. A range is
- * an npm semantic version range; a bare version means "this version or newer", so `1.2.0` reads as
- * `>=1.2.0`, which is how it is stored and shown. Surrounding spaces are ignored.
+ * an npm semantic version range with its plain npm meaning, the same as a recipe ref's range in
+ * `depends` and `subscribes`: a bare version means exactly that version, and `1.9` means
+ * `>=1.9.0 <1.10.0`. Surrounding spaces are ignored.
  *
  * ```ts
- * readRequirementRange("1.2.0");    // -> ">=1.2.0"
+ * readRequirementRange("1.2.0");    // -> "1.2.0" (exactly 1.2.0)
  * readRequirementRange("^1.2.0");   // -> "^1.2.0"
  * readRequirementRange("soon");     // -> undefined
  * ```
@@ -31,7 +32,6 @@ import type { Requirements, UnmetRequirement } from "../types.js";
 export function readRequirementRange(text: string): string | undefined {
   const trimmed = text.trim();
   if (trimmed.length === 0) return undefined;
-  if (semver.valid(trimmed) !== null) return `>=${trimmed}`;
   return semver.validRange(trimmed) === null ? undefined : trimmed;
 }
 
@@ -43,13 +43,13 @@ export function satisfiesRequirement(version: string, range: string): boolean {
   return semver.satisfies(version, range, { includePrerelease: true });
 }
 
-/** A version range a requirement states, stored in its read form (`readRequirementRange`). */
+/** A version range a requirement states, stored as written, without surrounding spaces (`readRequirementRange`). */
 export const requirementRangeSchema = z.string().transform((text, ctx) => {
   const range = readRequirementRange(text);
   if (range !== undefined) return range;
   ctx.addIssue({
     code: "custom",
-    message: "must be a version, such as '1.8.0' (read as that version or newer), or a semantic version range, such as '^1.8.0'",
+    message: "must be a semantic version range, such as '>=1.8.0' or '^1.8.0' (a bare version, such as '1.8.0', means exactly that version)",
   });
   return z.NEVER;
 });

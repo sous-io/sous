@@ -3,18 +3,31 @@ import { readRequirementRange, requirementsSchema, satisfiesRequirement, unmetRe
 
 describe("readRequirementRange()", () => {
     /**
-     * A bare version means that version or newer, and is stored as the range; any npm range is
-     * kept as written; anything else is not a range.
+     * A range keeps its plain npm meaning and is kept as written, without surrounding spaces: a bare
+     * version means exactly that version, and anything else that is not a range is refused.
      *
-     * readRequirementRange("1.2.0");  // -> ">=1.2.0"
+     * readRequirementRange("1.2.0");  // -> "1.2.0"
      */
-    it("should read a bare version as that version or newer", () => {
-        expect(readRequirementRange("1.2.0")).toBe(">=1.2.0");
-        expect(readRequirementRange(" 1.2.0-beta.1 ")).toBe(">=1.2.0-beta.1");
+    it("should keep every npm range as written, a bare version included", () => {
+        expect(readRequirementRange("1.2.0")).toBe("1.2.0");
+        expect(readRequirementRange(" 1.2.0-beta.1 ")).toBe("1.2.0-beta.1");
+        expect(readRequirementRange("1.9")).toBe("1.9");
         expect(readRequirementRange("^1.2.0")).toBe("^1.2.0");
         expect(readRequirementRange(">=1.0.0 <2.0.0")).toBe(">=1.0.0 <2.0.0");
         expect(readRequirementRange("soon")).toBeUndefined();
         expect(readRequirementRange("  ")).toBeUndefined();
+    });
+
+    /**
+     * A bare version means exactly that version, as npm reads it, and `1.9` means `>=1.9.0 <1.10.0`.
+     *
+     * satisfiesRequirement("1.9.1", readRequirementRange("1.9.0")!);  // -> false
+     */
+    it("should give a bare version and a partial version their npm meaning", () => {
+        expect(satisfiesRequirement("1.9.0", readRequirementRange("1.9.0")!)).toBe(true);
+        expect(satisfiesRequirement("1.9.1", readRequirementRange("1.9.0")!)).toBe(false);
+        expect(satisfiesRequirement("1.9.4", readRequirementRange("1.9")!)).toBe(true);
+        expect(satisfiesRequirement("1.10.0", readRequirementRange("1.9")!)).toBe(false);
     });
 });
 
@@ -32,15 +45,21 @@ describe("satisfiesRequirement()", () => {
 
 describe("requirementsSchema", () => {
     /**
-     * The `requires` block stores every range in its read form, and refuses one that is not a
-     * range.
+     * The `requires` block keeps every range as written, and refuses one that is not a range with a
+     * message that says what a bare version means.
      */
-    it("should store ranges in their read form and refuse a bad one", () => {
+    it("should keep ranges as written and refuse a bad one", () => {
         expect(requirementsSchema.parse({ sous: "1.8.0", plugins: { x: "2.0.0", y: "^1.0.0" } })).toEqual({
-            sous: ">=1.8.0",
-            plugins: { x: ">=2.0.0", y: "^1.0.0" },
+            sous: "1.8.0",
+            plugins: { x: "2.0.0", y: "^1.0.0" },
         });
-        expect(requirementsSchema.safeParse({ sous: "later" }).success).toBe(false);
+
+        const refused = requirementsSchema.safeParse({ sous: "later" });
+
+        expect(refused.success).toBe(false);
+        expect(refused.error?.issues[0]?.message).toBe(
+            "must be a semantic version range, such as '>=1.8.0' or '^1.8.0' (a bare version, such as '1.8.0', means exactly that version)",
+        );
     });
 });
 
