@@ -43,4 +43,17 @@ describe("describeVersion()", () => {
         expect(described({ requires }).requires).toEqual(requires);
         expect("requires" in described({})).toBe(false);
     });
+
+    /**
+     * describeVersion should leave out a `requires` block that states nothing (`{}`, or an empty
+     * `plugins` alone), so an emptied block publishes the same entry as a manifest without one.
+     *
+     * described({ requires: {} }).requires;              // -> undefined
+     * described({ requires: { plugins: {} } }).requires; // -> undefined
+     */
+    it("should leave out a requires block that states nothing", () => {
+        expect(described({ requires: {} })).toEqual(described({}));
+        expect(described({ requires: { plugins: {} } })).toEqual(described({}));
+        expect("requires" in described({ requires: {} })).toBe(false);
+    });
 });

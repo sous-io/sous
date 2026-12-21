@@ -62,9 +62,8 @@ function writeManifest(repo: string, value: unknown): void {
 /**
  * What releasing and installing a manifest gives a subscriber: the version installed, and the
  * index entry written, without its hash and release date (which differ with any change to the
- * manifest's bytes) and with an empty `requires` left out. The release copies the manifest's
- * `requires` unchanged, so `requires: {}` reaches the index as `{}`; no reader of the index treats
- * it differently from no `requires` at all.
+ * manifest's bytes). The release leaves out a `requires` that states nothing, so the entry is
+ * compared whole.
  */
 type Outcome = { installed: string; entry: Record<string, unknown> };
 
@@ -92,8 +91,7 @@ function releaseAndInstall(value: unknown): Outcome {
   const index = JSON.parse(fs.readFileSync(path.join(repo, "sous.index.json"), "utf8")) as {
     recipes: Record<string, { versions: Record<string, Record<string, unknown>> }>;
   };
-  const { hash: _hash, releasedAt: _releasedAt, requires, ...rest } = index.recipes["tooling/example"]!.versions["1.1.0"]!;
-  const entry = requires === undefined || Object.keys(requires as object).length === 0 ? rest : { ...rest, requires };
+  const { hash: _hash, releasedAt: _releasedAt, ...entry } = index.recipes["tooling/example"]!.versions["1.1.0"]!;
 
   return { installed: lock.recipes["tooling/example"]!.version, entry };
 }

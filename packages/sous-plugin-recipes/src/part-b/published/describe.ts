@@ -8,7 +8,7 @@
  */
 
 import { recommendationsOf } from "@sous-io/sous-plugin-formats";
-import type { DependencyKind, IndexDependency, IndexRecommendation, IndexReplacement } from "@sous-io/sous-plugin-formats/types";
+import type { DependencyKind, IndexDependency, IndexRecommendation, IndexReplacement, Requirements } from "@sous-io/sous-plugin-formats/types";
 import type {
     DeclaredDependencies,
     DeclaredDependency,
@@ -176,7 +176,8 @@ function siblingRange(version: string | undefined): string {
 /**
  * What a version records beyond its hash, tag and date. The lists are recorded even when empty;
  * the manifest's format version only when it is above 1, and its `requires` block, unchanged, only
- * when it states one, so a consumer can tell without a download whether its Sous can use the version.
+ * when it states a requirement, so a consumer can tell without a download whether its Sous can use
+ * the version. An emptied `requires` (`{}`, or `plugins: {}` alone) is left out, as if never written.
  */
 export function describeVersion(
     recipe: PublishedRecipe,
@@ -193,8 +194,20 @@ export function describeVersion(
         recommends: recommendations.map((recommendation) => recommendation.entry),
         variables: recipe.manifest.variables ?? [],
         ...(formatVersion > 1 ? { manifestFormatVersion: formatVersion } : {}),
-        ...(requires === undefined ? {} : { requires }),
+        ...(statesRequirement(requires) ? { requires } : {}),
     };
+}
+
+/**
+ * Whether a `requires` block states anything: a `sous` range, or at least one plugin.
+ *
+ * ```ts
+ * statesRequirement({ plugins: {} });       // -> false
+ * statesRequirement({ sous: ">=1.9.0" });   // -> true
+ * ```
+ */
+function statesRequirement(requires: Requirements | undefined): requires is Requirements {
+    return requires !== undefined && (requires.sous !== undefined || Object.keys(requires.plugins ?? {}).length > 0);
 }
 
 /**
