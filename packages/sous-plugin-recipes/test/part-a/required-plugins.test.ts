@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { definePlugin, IntentOutputs, jsonSchema, scriptedPrompter, type Context, type SousError } from "@sous-io/sous-plugin-api";
 import type { PluginsInstallInput } from "@sous-io/sous-plugin-update/types";
 import { cleanTemp, fakeHost, fakeUrl, hashOf, indexFile, startEngine, tempDir, writeRecipe, type FakeRepo } from "../part-b/helpers.js";
-import { ensureRequiredPlugins, unmetPluginRequirements, type RequirementFlags } from "../../src/part-a/required-plugins.js";
+import { checkRequiredPlugins, ensureRequiredPlugins, unmetPluginRequirements, type RequirementFlags } from "../../src/part-a/required-plugins.js";
 import type { ResolvedRecipe } from "../../src/types.js";
 
 const URL = fakeUrl("acme", "recipes");
@@ -95,8 +95,17 @@ describe("ensureRequiredPlugins()", () => {
         const { engine } = await engineWith();
 
         await expect(engine.handle.submit({ intent: "test.requirements" as never, input: {} as never })).rejects.toThrow(
-            /'workflow\/alpha' requires the plugin sous-plugin-extra \^1\.2\.0, which is not installed/,
+            "workflow/alpha 1.0.0 requires the Sous plugin sous-plugin-extra ^1.2.0, which is not installed in this project.",
         );
+        expect(installs).toEqual([]);
+    });
+
+    /** `--skip-plugin-checks` gets past the check: nothing is refused and nothing installed. */
+    it("should check nothing under --skip-plugin-checks", async () => {
+        const { engine } = await engineWith();
+        const outputs = await engine.handle.submit({ intent: "test.requirements" as never, input: {} as never }, { globals: { "skip-plugin-checks": true } });
+
+        expect(outputs.toPlain()).toEqual({});
         expect(installs).toEqual([]);
     });
 
@@ -147,5 +156,73 @@ describe("unmetPluginRequirements()", () => {
         expect(unmetPluginRequirements([{ recipe: "a/b", plugins: { x: "^2.0.0" } }], [{ name: "x", version: "1.0.0" }], "1.7.0")).toEqual([
             { recipe: "a/b", plugin: "x", range: "^2.0.0", installed: "1.0.0" },
         ]);
+    });
+});
+
+describe("checkRequiredPlugins()", () => {
+    /** A stand-in for what the check reads from `ctx`: the finished config, the loaded plugins and the switches. */
+    function ctxWith(values: Record<string, unknown>, plugins: Array<{ name: string; version: string | undefined }> = [], globals: Record<string, unknown> = {}) {
+        return {
+            config: {
+                get: (key: string) => key.split(".").reduce<unknown>((value, part) => (value as Record<string, unknown> | undefined)?.[part], values),
+                setBy: (key: string) => (key === "requires.plugins" ? ".sous/sous.config.yaml" : undefined),
+            },
+            engine: { plugins: () => plugins, app: { name: "sous", version: "1.8.3" } },
+            env: {},
+            globals,
+        } as never;
+    }
+
+    const lint = { recipes: { requirements: [{ recipe: "tooling/lint", version: "1.4.0", file: "tooling/lint/sous.recipe.yaml", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } }] } };
+
+    /** The error a call throws, or `undefined`. */
+    function thrown(call: () => void): SousError | undefined {
+        try {
+            call();
+
+            return undefined;
+        } catch (error) {
+            return error as SousError;
+        }
+    }
+
+    /**
+     * A recipe's missing plugin stops the command with the maintainer's message and its choices.
+     *
+     * tooling/lint 1.4.0 requires the Sous plugin @acme/sous-plugin-lint ^2.0.0, which is not installed in this project.
+     */
+    it("should stop on a missing plugin a recipe requires", () => {
+        const error = thrown(() => checkRequiredPlugins(ctxWith(lint)));
+
+        expect(error?.message).toBe("tooling/lint 1.4.0 requires the Sous plugin @acme/sous-plugin-lint ^2.0.0, which is not installed in this project.");
+        expect(error?.details).toEqual([
+            "Before Sous can build configs for this project, you must do one of the following:",
+            "",
+            "  1. Install it with `sous plugin install @acme/sous-plugin-lint@^2.0.0` (recommended)",
+            "  2. Disable plugin requirement checks by adding `--skip-plugin-checks`",
+            "  3. Remove the recipe from the project or via an override config.",
+        ]);
+    });
+
+    /** A plugin outside its range ends the sentence with the version installed. */
+    it("should name the installed version of a plugin outside its range", () => {
+        const error = thrown(() => checkRequiredPlugins(ctxWith(lint, [{ name: "@acme/sous-plugin-lint", version: "1.3.0" }])));
+
+        expect(error?.message).toBe("tooling/lint 1.4.0 requires the Sous plugin @acme/sous-plugin-lint ^2.0.0, and version 1.3.0 is installed.");
+    });
+
+    /** The project config's own requires.plugins is checked too, naming the file that set it. */
+    it("should check the project's own requires.plugins", () => {
+        const error = thrown(() => checkRequiredPlugins(ctxWith({ requires: { plugins: { "@acme/sous-plugin-x": "^1.0.0" } } })));
+
+        expect(error?.message).toBe("This project requires the Sous plugin @acme/sous-plugin-x ^1.0.0, via .sous/sous.config.yaml, which is not installed in this project.");
+        expect(error?.details.at(-1)).toBe("  3. Change or remove `requires.plugins` in .sous/sous.config.yaml");
+    });
+
+    /** Met requirements, and `--skip-plugin-checks`, let the command go on. */
+    it("should let the command go on when every requirement is met, or under --skip-plugin-checks", () => {
+        expect(thrown(() => checkRequiredPlugins(ctxWith(lint, [{ name: "@acme/sous-plugin-lint", version: "2.1.0" }])))).toBeUndefined();
+        expect(thrown(() => checkRequiredPlugins(ctxWith(lint, [], { "skip-plugin-checks": true })))).toBeUndefined();
+        expect(thrown(() => checkRequiredPlugins(ctxWith({})))).toBeUndefined();
     });
 });

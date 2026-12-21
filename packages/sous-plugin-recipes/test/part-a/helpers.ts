@@ -93,6 +93,7 @@ export function builtConfig(
         },
         contributions: () => [],
         ignoredKeys: [],
+        setBy: (path) => (options.layers?.[Array.isArray(path) ? path.join(".") : String(path)] ?? []).at(-1),
         harness: "",
         harnesses: [],
         forHarness: (id) => (id === "" ? config : undefined),

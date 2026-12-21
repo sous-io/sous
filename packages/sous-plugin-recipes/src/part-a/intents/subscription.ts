@@ -65,7 +65,7 @@ import { checkRecommendationFlags, NO_RECOMMENDATIONS, offerRecommendations, rec
 import { outstandingRecommendations } from "../recommendations.js";
 import { planQuestions } from "../questions.js";
 import { isAsked, lockDiffList, type RanFollowUp } from "../outputs.js";
-import { downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
+import { checkRequiredPlugins, downloadRecipes, ensureRequiredPlugins } from "../required-plugins.js";
 import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
@@ -956,6 +956,8 @@ async function offerAfterUpdate(ctx: Context, input: SubscriptionUpdateInput, lo
 /** `update` (`sous update`): plans with `recipe.plan-update`, asks once, trusts what a newer version needs, then writes the lockfile. */
 export async function updateSubscriptions(input: SubscriptionUpdateInput, ctx: Context): Promise<SubscriptionUpdateResult> {
     checkRecommendationFlags(input);
+    // Before anything is planned or written: a plugin the active recipes or the project require is missing.
+    checkRequiredPlugins(ctx);
 
     const planInput: RecipeUpdateInput = { ...(input.ref === undefined ? {} : { ref: input.ref }), ...(input.acceptFirst === undefined ? {} : { acceptFirst: input.acceptFirst }) };
     let plan = (await ctx.run("recipe.plan-update", planInput)).toPlain();

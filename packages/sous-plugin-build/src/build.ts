@@ -4,6 +4,7 @@ import path from "node:path";
 import { commandVariables, ConfigError, type Context, IntentOutput, IntentOutputs, ItemList, LogLevel, NotFoundError, ReportEntryStyle, SousError, VariableSet } from "@sous-io/sous-plugin-api";
 import type { CompileResult, CompilerPruneResult, WrittenFile } from "@sous-io/sous-plugin-compiler/types";
 import type { RetiredRecipe, SkippedRecipe, SubscriptionUpdateResult } from "@sous-io/sous-plugin-recipes/types";
+import { checkRequiredPlugins } from "@sous-io/sous-plugin-recipes";
 import type { EditorApplyResult } from "@sous-io/sous-plugin-editor/types";
 import { checksFailedError, runHandlerPurpose } from "@sous-io/sous-plugin-handlers";
 import type { HandlerRunResult } from "@sous-io/sous-plugin-handlers/types";
@@ -174,6 +175,9 @@ async function runBuild(input: BuildInput, ctx: Context, options: { afterUpdate?
         ensureNoWatcher(ctx);
     }
 
+    // Before anything is written: a plugin the active recipes or the project require is missing.
+    checkRequiredPlugins(ctx);
+
     const heading = options.afterUpdate === true ? "Building the project" : nestedBuildHeading(ctx);
 
     if (heading !== undefined && !partial) {
@@ -202,6 +206,8 @@ async function runBuild(input: BuildInput, ctx: Context, options: { afterUpdate?
         if ((swapped || !prepared.locked.unchanged) && !dryRun) {
             if (ctx.chain && !ctx.chain.parallel) {
                 await ctx.refreshConfig();
+                // The recipes now pinned may require plugins the ones before did not.
+                checkRequiredPlugins(ctx);
                 // What is skipped was worked out before the new pins were fetched: work it out again.
                 prepared = { ...prepared, skipped: ctx.services.get("recipes.active").skipped() };
             } else {
