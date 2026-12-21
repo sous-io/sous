@@ -28,14 +28,27 @@ export {
     isSousError,
     isSousErrorOfKind,
     LoopError,
+    needsNewerSous,
     NeedsNewerSousError,
     NonInteractiveError,
     NotFoundError,
     PluginError,
     SousError,
     SousRequirementError,
+    sousRequirementChoices,
+    toleratesConfigError,
 } from "./errors.js";
-export type { InputIssue, NeedsNewerSousFacts, SousErrorKind, SousErrorOptions, SousRequirementFacts } from "./errors.js";
+export type { InputIssue, NeedsNewerSousFacts, SousErrorKind, SousErrorOptions, SousRequirementChoiceFacts, SousRequirementFacts } from "./errors.js";
+
+export {
+    SKIP_PLUGIN_CHECKS_ENV,
+    SKIP_PLUGIN_CHECKS_FLAG,
+    SKIP_SOUS_VERSION_CHECKS_ENV,
+    SKIP_SOUS_VERSION_CHECKS_FLAG,
+    skipsPluginChecks,
+    skipsSousVersionChecks,
+} from "./checks.js";
+export type { CheckSwitchSource } from "./checks.js";
 
 export { nonInteractivePrompter, scriptedPrompter } from "./prompter.js";
 export type * from "./prompter.js";

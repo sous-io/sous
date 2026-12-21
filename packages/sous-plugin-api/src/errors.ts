@@ -5,6 +5,8 @@
  * `sousErrorKind` as well as by class, so two copies of this package never confuse a front end.
  */
 
+import type { IntentDefinition } from "./intents.js";
+
 /** The kind of a sous error, one per class. */
 export type SousErrorKind =
     | "sous"
@@ -104,7 +106,7 @@ export class NeedsNewerSousError extends ConfigError {
 
 /** What `SousRequirementError` records about the requirement this Sous does not meet. */
 export interface SousRequirementFacts {
-    /** What states the requirement, as the message opens with it: a file path, or a recipe key (`acme/widget`). */
+    /** What states the requirement: a config file (`.sous/sous.config.yaml`), or a recipe key (`acme/widget`). */
     readonly subject: string;
     /** The range of Sous versions it requires, as stored: `>=1.8.0`. */
     readonly range: string;
@@ -113,13 +115,16 @@ export interface SousRequirementFacts {
 }
 
 /**
- * A file or a recipe states that it requires a range of Sous versions the running Sous is outside.
- * The message names what states it, the range and the running version, and ends by naming
- * `sous upgrade`.
+ * The project, or a recipe it uses, states that it requires a range of Sous versions the running
+ * Sous is outside, so the command stops. The message is the caller's, since what states the
+ * requirement says it in its own words; `sousRequirementChoices` gives the lines under it.
  *
- * ```text
- * acme/widget requires Sous >=1.8.0, and this is Sous 1.7.0. Run "sous upgrade" to install a
- * newer Sous.
+ * ```ts
+ * new SousRequirementError(
+ *     "This project requires Sous >=1.9.0, via .sous/sous.config.yaml. Your current version of Sous (1.8.3) does not meet the requirement.",
+ *     { subject: ".sous/sous.config.yaml", range: ">=1.9.0", running: "1.8.3" },
+ *     { details: sousRequirementChoices({ ... }) },
+ * );
  * ```
  */
 export class SousRequirementError extends ConfigError {
@@ -130,12 +135,89 @@ export class SousRequirementError extends ConfigError {
     /** The running Sous's version. */
     readonly running: string;
 
-    constructor(facts: SousRequirementFacts, options: SousErrorOptions = {}) {
-        super(`${facts.subject} requires Sous ${facts.range}, and this is Sous ${facts.running}. Run "sous upgrade" to install a newer Sous.`, options);
+    constructor(message: string, facts: SousRequirementFacts, options: SousErrorOptions = {}) {
+        super(message, options);
         this.subject = facts.subject;
         this.range = facts.range;
         this.running = facts.running;
     }
+}
+
+/** What `sousRequirementChoices` needs to list the ways past an unmet Sous requirement. */
+export interface SousRequirementChoiceFacts {
+    /** The range of Sous versions required: `>=1.9.0`. */
+    readonly range: string;
+    /**
+     * `boolean = false`. True when the running Sous is newer than every version in the range, so the
+     * first choice installs a version in it instead of updating.
+     */
+    readonly runningIsNewer?: boolean;
+    /** What Sous cannot do until a choice is taken, completing "Before Sous can ...": `run commands for this project`. */
+    readonly blocked: string;
+    /** The last choice, in full: ``Change or remove `requires.sous` in .sous/sous.config.yaml``. */
+    readonly otherwise: string;
+    /**
+     * `boolean = true`. False when no flag gets past the requirement (a manifest this Sous cannot
+     * read), so `--skip-sous-version-checks` is not offered.
+     */
+    readonly skippable?: boolean;
+}
+
+/**
+ * The lines under an unmet Sous requirement's message: what Sous cannot do, then the numbered
+ * choices, the recommended one first. Every message about an unmet Sous requirement ends with
+ * these, so the choices read the same everywhere.
+ *
+ * ```ts
+ * sousRequirementChoices({ range: ">=1.9.0", blocked: "run commands for this project", otherwise: "Change or remove `requires.sous` in .sous/sous.config.yaml" });
+ * // -> [
+ * //   "Before Sous can run commands for this project, you must do one of the following:",
+ * //   "",
+ * //   "  1. Update Sous to >=1.9.0 using the `sous upgrade` command (recommended)",
+ * //   "  2. Disable Sous version dependency checks by adding `--skip-sous-version-checks`",
+ * //   "  3. Change or remove `requires.sous` in .sous/sous.config.yaml",
+ * // ]
+ * ```
+ */
+export function sousRequirementChoices(facts: SousRequirementChoiceFacts): string[] {
+    const choices = [
+        facts.runningIsNewer === true
+            ? `Install Sous ${facts.range} using the \`sous upgrade --version "${facts.range}"\` command (recommended)`
+            : `Update Sous to ${facts.range} using the \`sous upgrade\` command (recommended)`,
+        ...(facts.skippable === false ? [] : ["Disable Sous version dependency checks by adding `--skip-sous-version-checks`"]),
+        facts.otherwise,
+    ];
+
+    return [`Before Sous can ${facts.blocked}, you must do one of the following:`, "", ...choices.map((choice, index) => `  ${index + 1}. ${choice}`)];
+}
+
+/**
+ * Whether an error says the project needs a newer Sous than the one running: a file in a newer
+ * format (`NeedsNewerSousError`) or an unmet Sous requirement (`SousRequirementError`). Recognized by
+ * class, or by name for an error from another copy of this package.
+ */
+export function needsNewerSous(error: unknown): boolean {
+    return (
+        error instanceof NeedsNewerSousError ||
+        error instanceof SousRequirementError ||
+        (isSousError(error) && (error.name === "NeedsNewerSousError" || error.name === "SousRequirementError"))
+    );
+}
+
+/**
+ * Whether an intent runs despite the error of a config build that failed, as its
+ * `toleratesConfigErrors` declares: `true` for any error, `"unless-newer-sous-needed"` for any error
+ * but one `needsNewerSous` recognizes, nothing for none.
+ *
+ * ```ts
+ * toleratesConfigError({ intent: "migrate", toleratesConfigErrors: "unless-newer-sous-needed", ... }, requirementError);  // -> false
+ * toleratesConfigError({ intent: "upgrade", toleratesConfigErrors: true, ... }, requirementError);                       // -> true
+ * ```
+ */
+export function toleratesConfigError(definition: Pick<IntentDefinition, "toleratesConfigErrors">, error: unknown): boolean {
+    const tolerates = definition.toleratesConfigErrors;
+
+    return tolerates === true || (tolerates === "unless-newer-sous-needed" && !needsNewerSous(error));
 }
 
 /** One problem with an intent's input, or a config value: where, and what. */

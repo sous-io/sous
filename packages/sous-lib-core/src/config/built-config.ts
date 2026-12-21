@@ -41,6 +41,8 @@ export interface BuiltConfigData {
     readonly mergedLists?: readonly (readonly ListSegment[])[];
     /** The unknown top-level keys validation left out of `config`. Default `[]`. */
     readonly ignoredKeys?: readonly IgnoredConfigKey[];
+    /** How `setBy` shows a contributor's file. Default: the path as it is. */
+    readonly displayPath?: (file: string) => string;
 }
 
 /** Every config build of one run: the one with no harness and one per harness. */
@@ -190,6 +192,10 @@ export class BuiltConfigImpl implements BuiltConfig {
         );
     }
 
+    setBy(path: PathInput): string | undefined {
+        return lastSetter(this.data.records, parsePath(path), this.data.displayPath ?? ((file) => file));
+    }
+
     contributions(): Contribution[] {
         return this.data.records.map((record) => ({
             contributor: record.entry.id,
@@ -202,6 +208,36 @@ export class BuiltConfigImpl implements BuiltConfig {
             build: this.harness,
         }));
     }
+}
+
+/**
+ * Who changed a path last, among contributor records in the order their patches apply: the file the
+ * contributor applies (its `source`), as `displayPath` shows it, else its id; `undefined` when no
+ * record changed the path. One answer for `BuiltConfig.setBy`, `ConfigBuilder.setBy` and the
+ * messages validation gives.
+ *
+ * ```ts
+ * lastSetter(records, ["requires", "sous"], (file) => path.relative(root, file));   // -> ".sous/sous.config.yaml"
+ * ```
+ */
+export function lastSetter(records: readonly ContributorRecord[], target: readonly PathSegment[], displayPath: (file: string) => string): string | undefined {
+    let last: ContributorRecord | undefined;
+
+    for (const record of records) {
+        walk(record.patchSet, [], (patch) => {
+            if (pathsOverlap(primitiveTarget(patch), target)) {
+                last = record;
+            }
+        });
+    }
+
+    if (last === undefined) {
+        return undefined;
+    }
+
+    const source = last.entry.definition.source;
+
+    return source === undefined ? last.entry.id : displayPath(source);
 }
 
 function walk(set: PatchSet, helpers: string[], visit: (patch: Patch, helpers: string[]) => void): void {

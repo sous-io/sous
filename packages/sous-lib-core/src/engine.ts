@@ -47,6 +47,7 @@ import {
     type SousExtensionFactory,
     IntentOutputs,
     SousError,
+    toleratesConfigError,
     type SousSchema,
     type SubmitOptions,
     type TimingCategory,
@@ -54,7 +55,7 @@ import {
     validateWith,
 } from "@sous-io/sous-plugin-api";
 import { type ActivePlugin, type BuildOutcome, ConfigBuild, WHAT_IF_PLUGIN } from "./config/build.js";
-import { BuiltConfigImpl } from "./config/built-config.js";
+import { BuiltConfigImpl, lastSetter } from "./config/built-config.js";
 import { ContributorRegistry } from "./config/contributor-registry.js";
 import { CORE_CONFIG_KEYS } from "./config/core-keys.js";
 import { CORE_HARNESS_LISTS, HARNESS_LIST_KIND, type HarnessListEntity, mergeHarnessBuilds, parseListPath } from "./config/harness-merge.js";
@@ -495,7 +496,7 @@ export class Engine {
     }
 
     private makeBuilt(data: ConstructorParameters<typeof BuiltConfigImpl>[0]): BuiltConfigImpl {
-        const built = new BuiltConfigImpl(data, this.baseLimits);
+        const built = new BuiltConfigImpl({ ...data, displayPath: (file) => this.displayPath(file) }, this.baseLimits);
 
         built.services = new ServiceContainer(this.serviceHost, { config: built, entities: built.entities });
 
@@ -740,6 +741,7 @@ export class Engine {
                     this.contributorStack.splice(index, 1);
                 }
             },
+            displayPath: (file: string) => this.displayPath(file),
             limitsFrom: (config: JsonValue) => resolveLimits(this.baseLimits, (config as JsonObject | null)?.limits as JsonObject | undefined),
         };
     }
@@ -751,17 +753,7 @@ export class Engine {
     private async validate(outcome: BuildOutcome, entities: EntitySnapshot): Promise<{ config: Readonly<JsonObject>; ignored: IgnoredConfigKey[] }> {
         const keys = entities.records("config-key") as StoredEntity[];
         const result = await this.timer.measure("config.validate", "config", undefined, () =>
-            validateConfig(outcome.config, keys, (path) => {
-                const layers = new BuiltConfigImpl(
-                    { buildNumber: 0, whatIf: true, config: outcome.config, entities, records: outcome.records, active: outcome.active, passes: 0, hash: "" },
-                    this.baseLimits,
-                ).layers(path);
-
-                const contributor = layers.at(-1)?.contributor;
-                const source = outcome.records.find((record) => record.entry.id === contributor)?.entry.definition.source;
-
-                return source === undefined ? contributor : this.displayPath(source);
-            }),
+            validateConfig(outcome.config, keys, (path) => lastSetter(outcome.records, path, (file) => this.displayPath(file))),
         );
 
         if (result.issues.length > 0) {
@@ -1247,7 +1239,9 @@ export class Engine {
         }
 
         const parallel = options.parallel ?? definition.parallel ?? false;
-        const tolerant = definition.toleratesConfigErrors === true;
+        // Queued behind a rebuild that may fail; whether its error is one this intent tolerates is
+        // decided once it is known (`checkBuildFailure`).
+        const tolerant = definition.toleratesConfigErrors !== undefined && definition.toleratesConfigErrors !== false;
 
         return this.scheduler.enqueue(
             parallel,
@@ -1278,7 +1272,7 @@ export class Engine {
             return;
         }
 
-        if (definition.toleratesConfigErrors !== true) {
+        if (!toleratesConfigError(definition, this.failure.error)) {
             throw this.failure.error;
         }
 
