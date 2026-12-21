@@ -37,7 +37,7 @@ async function engineReading() {
         name: "test-reader",
         register(sous) {
             sous.intents.add({
-                intent: "test.inner" as never,
+                intent: "test.inner",
                 handle: (_input, ctx) => {
                     ctx.services.get("formats.lockfile").parse({ formatVersion: 1, repos: {}, recipes: {}, later: 1 }, lockfile);
 
@@ -45,10 +45,10 @@ async function engineReading() {
                 },
             });
             sous.intents.add({
-                intent: "test.outer" as never,
+                intent: "test.outer",
                 handle: async (_input, ctx) => {
                     ctx.services.get("formats.recipe-manifest").parse({ formatVersion: 1, name: "lint", exlude: true, "x-mine": 1 }, manifest);
-                    await ctx.run("test.inner" as never, {} as never);
+                    await ctx.run("test.inner", {});
 
                     return IntentOutputs.of({});
                 },
@@ -64,7 +64,7 @@ async function engineReading() {
 
     await engine.buildConfig();
 
-    return { reporter, submit: () => engine.handle.submit({ intent: "test.outer" as never, input: {} }, { reporter }) };
+    return { reporter, submit: () => engine.handle.submit({ intent: "test.outer", input: {} }, { reporter }) };
 }
 
 describe("reporting what was left out after a command", () => {
