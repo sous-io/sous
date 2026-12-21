@@ -87,6 +87,7 @@ describe("the CLI and the engine", () => {
 
             expect(help.stdout).toContain("USAGE");
             expect(help.stderr).not.toContain("Error:");
+            expect(help.stderr).toContain("The config could not be built, so this shows what was built before the error.");
             expect(help.exitCode ?? 0).toBe(0);
             expect(version.stdout).toBe("v9.8.7\n");
             expect(version.exitCode ?? 0).toBe(0);

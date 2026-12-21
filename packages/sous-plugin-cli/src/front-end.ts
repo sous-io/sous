@@ -81,6 +81,12 @@ export async function runCommandLine(engine: EngineHandle, argv: readonly string
             throw engine.configError;
         }
 
+        // Help and the version run despite it, so it is reported beside them (an intent that
+        // tolerates it is told by the engine).
+        if (engine.configError !== undefined && (line.kind === "help" || line.kind === "version")) {
+            reporter.problem("The config could not be built, so this shows what was built before the error.", { cause: describeError(engine.configError).summary });
+        }
+
         // Help shown next to an error goes to standard error, so it is painted for that stream.
         const help = (node: Parameters<typeof renderHelp>[0]) => renderHelp(node, { appName: engine.app.name, globals: specs, tree, style: reporter.styleFor() });
 
