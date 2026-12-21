@@ -23,6 +23,7 @@ import {
 } from "./parsers.js";
 import { recipeHash } from "./recipe-hash.js";
 import { createIgnoredRecord, recording } from "./ignored.js";
+import { reportIgnoredAfterCommand } from "./report-ignored.js";
 import "@sous-io/sous-plugin-refs/types";
 import "./types.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -94,13 +95,22 @@ export const formatsPlugin: PluginDefinition = definePlugin({
             once,
         );
         sous.services.add("formats.manifests", (_config, ctx) => createManifests({ checkRef: manifestRefChecker(ctx), ignored: ignoredOf(ctx) }), once);
+
+        // Once a command finishes, what was left out is reported, by who can fix each file. Last,
+        // so what the command's own listeners read is included.
+        const report = reportIgnoredAfterCommand();
+
+        sous.on("*.after", report, { priority: Number.MIN_SAFE_INTEGER });
+        sous.on("*.error", report, { priority: Number.MIN_SAFE_INTEGER });
     },
 });
 
 export default formatsPlugin;
 
 export { createManifests, parseManifestText, readManifestFile } from "./manifests.js";
-export { createIgnoredRecord, describeIgnored, inFile } from "./ignored.js";
+export { createIgnoredRecord, describeIgnored, describeIgnoredInFile, describeIgnoredPlace, inFile, recording } from "./ignored.js";
+export { ignoredFixedBy, reportIgnored, reportIgnoredAfterCommand } from "./report-ignored.js";
+export type { IgnoredFixedBy, ReportIgnoredOptions } from "./report-ignored.js";
 export {
     readRequirementRange,
     requirementRangeSchema,

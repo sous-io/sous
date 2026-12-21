@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createIgnoredRecord, describeIgnored, inFile, recording } from "./ignored.js";
+import { createIgnoredRecord, describeIgnored, describeIgnoredInFile, describeIgnoredPlace, inFile, recording } from "./ignored.js";
 import { lockfileFormat } from "./parsers.js";
 import type { IgnoredItem } from "./types.js";
 
@@ -33,17 +33,54 @@ describe("createIgnoredRecord()", () => {
 describe("describeIgnored()", () => {
     /**
      * A key and an entry are each described in one sentence naming the format, the file, the
-     * place and what to do.
+     * place, the running version and the two things it can be.
+     *
+     * describeIgnored({ path: "contents[0].exlude", kind: "key", ... }, "1.8.3");
+     * // -> 'The recipe manifest at ... has the key "exlude" in contents[0], which this version of Sous (1.8.3) ...'
      */
     it("should describe a key and an entry in plain sentences", () => {
-        expect(describeIgnored(inFile(KEY, FILE, "lockfile"))).toBe(
-            `The lockfile at ${FILE} has the key 'later', which this version of Sous does not know, so Sous ignored it. ` +
-                "Check its spelling, or upgrade Sous if the key is newer than this version.",
+        expect(describeIgnored(inFile({ ...KEY, path: "contents[0].exlude" }, ".sous/recipes/local/lint/sous.recipe.yaml", "recipe manifest"), "1.8.3")).toBe(
+            'The recipe manifest at .sous/recipes/local/lint/sous.recipe.yaml has the key "exlude" in contents[0], which this version of Sous (1.8.3) does not know, so it was ignored. ' +
+                "It is a typo, or a key a newer Sous reads.",
         );
-        expect(describeIgnored(inFile({ path: "recipes.a/b", kind: "entry", reason: "kind: Invalid option." }, FILE, "lockfile"))).toBe(
-            `The lockfile at ${FILE} has an entry at 'recipes.a/b' that this version of Sous cannot read, so Sous left it out: ` +
-                "kind: Invalid option. Upgrade Sous if the entry is newer than this version.",
+        expect(describeIgnored(inFile(KEY, FILE, "lockfile"), "1.8.3")).toBe(
+            `The lockfile at ${FILE} has the key "later", which this version of Sous (1.8.3) does not know, so it was ignored. It is a typo, or a key a newer Sous reads.`,
         );
+        expect(describeIgnored(inFile({ path: "recipes.a/b", kind: "entry", reason: "kind: Invalid option." }, FILE, "lockfile"), "1.8.3")).toBe(
+            `The lockfile at ${FILE} has the entry recipes.a/b, which this version of Sous (1.8.3) cannot read, so it was left out: kind: Invalid option. ` +
+                "It is a mistake, or an entry a newer Sous reads.",
+        );
+    });
+});
+
+describe("describeIgnoredInFile()", () => {
+    /**
+     * The sentence for a list that already names the file or recipe starts at the place.
+     *
+     * describeIgnoredInFile({ path: "contents[0].exlude", kind: "key", ... }, "1.8.3");
+     * // -> 'the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). ...'
+     */
+    it("should start at the place and name the running version", () => {
+        expect(describeIgnoredInFile({ ...KEY, path: "contents[0].exlude" }, "1.8.3")).toBe(
+            'the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a newer Sous reads.',
+        );
+        expect(describeIgnoredInFile({ path: "contents[2]", kind: "entry", reason: "kind: Invalid option." }, "1.8.3")).toBe(
+            "the entry contents[2] cannot be read by this version of Sous (1.8.3): kind: Invalid option. It is a mistake, or an entry a newer Sous reads.",
+        );
+    });
+});
+
+describe("describeIgnoredPlace()", () => {
+    /**
+     * A key's place splits its path at the last dot outside a list index; a key at the top has no
+     * "in" part.
+     *
+     * describeIgnoredPlace({ path: "recipes.acme/widget.later", kind: "key" }); // -> 'the key "later" in recipes.acme/widget'
+     */
+    it("should name the key and the place holding it", () => {
+        expect(describeIgnoredPlace(KEY)).toBe('the key "later"');
+        expect(describeIgnoredPlace({ ...KEY, path: "recipes.acme/widget.later" })).toBe('the key "later" in recipes.acme/widget');
+        expect(describeIgnoredPlace({ ...KEY, path: "contents[0].exlude" })).toBe('the key "exlude" in contents[0]');
     });
 });
 

@@ -38,26 +38,68 @@ export function inFile(item: IgnoredItem, file: string, format: string): Ignored
 }
 
 /**
- * One plain-language sentence about an item left out, naming the file, the place and why.
+ * Where an item was, in words: `the key "exlude" in contents[0]`, `the key "later"` for a key at
+ * the top of the file, or `the entry recipes.acme/widget`. A key is the last segment of the path.
+ */
+export function describeIgnoredPlace(item: IgnoredItem): string {
+    if (item.kind === "entry") {
+        return `the entry ${item.path}`;
+    }
+
+    // The key is what follows the last dot that is not inside a list index (`contents[0].exlude`).
+    const dot = item.path.lastIndexOf(".");
+
+    if (dot <= item.path.lastIndexOf("]") || dot === -1) {
+        return `the key "${item.path}"`;
+    }
+
+    return `the key "${item.path.slice(dot + 1)}" in ${item.path.slice(0, dot)}`;
+}
+
+/** An item's reason as the end of a sentence: without its final period. */
+function reasonOf(item: IgnoredItem): string {
+    return item.reason.replace(/\.$/, "");
+}
+
+/**
+ * One plain-language sentence about an item left out, naming the file, the place, the running
+ * version of Sous and the two things it can be.
  *
  * ```ts
- * describeIgnored({ file: "a/sous.recipe.yaml", format: "recipe manifest", path: "later", kind: "key", reason: "..." });
- * // -> "The recipe manifest at a/sous.recipe.yaml has the key 'later', which this version of Sous does not
- * //     know, so Sous ignored it. Check its spelling, or upgrade Sous if the key is newer than this version."
+ * describeIgnored({ file: ".sous/recipes/local/lint/sous.recipe.yaml", format: "recipe manifest", path: "contents[0].exlude", kind: "key", reason: "..." }, "1.8.3");
+ * // -> 'The recipe manifest at .sous/recipes/local/lint/sous.recipe.yaml has the key "exlude" in contents[0], which this
+ * //     version of Sous (1.8.3) does not know, so it was ignored. It is a typo, or a key a newer Sous reads.'
  * ```
  */
-export function describeIgnored(item: IgnoredInFile): string {
+export function describeIgnored(item: IgnoredInFile, sousVersion: string): string {
     if (item.kind === "key") {
         return (
-            `The ${item.format} at ${item.file} has the key '${item.path}', which this version of Sous does not know, ` +
-            `so Sous ignored it. Check its spelling, or upgrade Sous if the key is newer than this version.`
+            `The ${item.format} at ${item.file} has ${describeIgnoredPlace(item)}, which this version of Sous (${sousVersion}) does not know, ` +
+            `so it was ignored. It is a typo, or a key a newer Sous reads.`
         );
     }
 
     return (
-        `The ${item.format} at ${item.file} has an entry at '${item.path}' that this version of Sous cannot read, ` +
-        `so Sous left it out: ${item.reason.replace(/\.$/, "")}. Upgrade Sous if the entry is newer than this version.`
+        `The ${item.format} at ${item.file} has ${describeIgnoredPlace(item)}, which this version of Sous (${sousVersion}) cannot read, ` +
+        `so it was left out: ${reasonOf(item)}. It is a mistake, or an entry a newer Sous reads.`
     );
+}
+
+/**
+ * The same, for a list that already names the file or the recipe it is about (a release's
+ * problems): the sentence starts at the place.
+ *
+ * ```ts
+ * describeIgnoredInFile({ path: "contents[0].exlude", kind: "key", reason: "..." }, "1.8.3");
+ * // -> 'the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a newer Sous reads.'
+ * ```
+ */
+export function describeIgnoredInFile(item: IgnoredItem, sousVersion: string): string {
+    if (item.kind === "key") {
+        return `${describeIgnoredPlace(item)} is not known to this version of Sous (${sousVersion}). It is a typo, or a key a newer Sous reads.`;
+    }
+
+    return `${describeIgnoredPlace(item)} cannot be read by this version of Sous (${sousVersion}): ${reasonOf(item)}. It is a mistake, or an entry a newer Sous reads.`;
 }
 
 /**
