@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { IgnoredInFile } from "@sous-io/sous-plugin-formats/types";
-import { createVersionUsability, leftOutMessage, leftOutVersionsOf, pinnedUnusableMessage, sousVersionChecksSkipped, whyUnusable, type IndexSource } from "./usability.js";
+import { createVersionUsability, leftOutMessage, leftOutVersionsOf, pinnedUnusableMessage, sousVersionFacts, whyUnusable, type IndexSource } from "./usability.js";
 
 const ON_1_8_3 = { sousVersion: "1.8.3", skipSousVersionChecks: false };
 
@@ -102,9 +102,26 @@ describe("pinnedUnusableMessage()", () => {
     });
 });
 
-describe("sousVersionChecksSkipped()", () => {
-    /** sousVersionChecksSkipped should return false until the requirements layer supplies the flag. */
-    it("should return false for now", () => {
-        expect(sousVersionChecksSkipped({} as never)).toBe(false);
+describe("sousVersionFacts()", () => {
+    const engine = { app: { version: "1.8.3" } };
+
+    /**
+     * sousVersionFacts should read the running Sous's version from the engine, and whether Sous
+     * version checks are skipped from the flag (a chain's globals or the config build's plan) or
+     * the environment variable.
+     *
+     * sousVersionFacts({ app: { version: "1.8.3" } }, { env: {}, globals: { "skip-sous-version-checks": true } });
+     * // -> { sousVersion: "1.8.3", skipSousVersionChecks: true }
+     */
+    it("should read the skip switch from the flag or the environment", () => {
+        expect(sousVersionFacts(engine, { env: {} })).toEqual({ sousVersion: "1.8.3", skipSousVersionChecks: false });
+        expect(sousVersionFacts(engine, { env: {}, globals: { "skip-sous-version-checks": true } }).skipSousVersionChecks).toBe(true);
+        expect(sousVersionFacts(engine, { env: {}, plan: { intent: undefined, globals: { "skip-sous-version-checks": true } } }).skipSousVersionChecks).toBe(true);
+        expect(sousVersionFacts(engine, { env: { SOUS_SKIP_SOUS_VERSION_CHECKS: "1" } }).skipSousVersionChecks).toBe(true);
+    });
+
+    /** sousVersionFacts should name 0.0.0 for an engine that names no version. */
+    it("should name 0.0.0 when the engine names no version", () => {
+        expect(sousVersionFacts(undefined, { env: {} }).sousVersion).toBe("0.0.0");
     });
 });

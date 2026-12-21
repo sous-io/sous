@@ -86,7 +86,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         try {
             // A recipe whose index does not record what it depends on is downloaded to read it
             // (by a dry run too, into its temporary directory).
-            const resolved = await resolver.resolveSubscriptions({ ...lock.held(current), download: true });
+            const resolved = await resolver.resolveSubscriptions({ ...lock.held(current), download: true, checks: ctx });
 
             warnAboutProblems(resolved, ctx);
 
@@ -138,7 +138,7 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
             const movedKeys = new Set(upstream.moved.map((change) => change.key));
             try {
-                const resolved = await resolver.resolveSubscriptions({ ...lock.held(current, movedKeys), download: true });
+                const resolved = await resolver.resolveSubscriptions({ ...lock.held(current, movedKeys), download: true, checks: ctx });
 
                 if (resolved.unreadable.length > 0) {
                     throw new Error(unreadableNotWritten(resolved.unreadable));
@@ -305,7 +305,7 @@ async function checkUpstream(ctx: Context, current: Lockfile, versions: RecipesV
     let latest: ResolveResult;
 
     try {
-        latest = await ctx.services.get("recipes.resolver").resolveSubscriptions({ quiet: true });
+        latest = await ctx.services.get("recipes.resolver").resolveSubscriptions({ quiet: true, checks: ctx });
     } catch (error) {
         ctx.reporter.problem(`Sous could not work out the newest recipe versions, so this build uses the versions it already had.`, { cause: describe(error) });
 

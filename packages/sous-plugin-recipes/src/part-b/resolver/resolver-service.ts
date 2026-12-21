@@ -3,7 +3,7 @@
  * trusts, and which locked recipes the subscriptions switched on here reach.
  */
 
-import type { ServiceContext } from "@sous-io/sous-plugin-api";
+import type { CheckSwitchSource, ServiceContext } from "@sous-io/sous-plugin-api";
 import type { IndexFile, Lockfile } from "@sous-io/sous-plugin-formats/types";
 import type { NamedRef, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type { ProjectActiveRecipe, RecipeRequest, RecipesResolver, ResolvedRecipe, ResolveOptions, ResolveResult, SubscriptionEntry } from "../../types.js";
@@ -165,7 +165,7 @@ export class ResolverService implements RecipesResolver {
 
         const outsideHolders = new Set(this.projectRecipes().map((recipe) => recipe.id));
         const projectSettings = this.projectSettings();
-        const usability = this.usability(repos);
+        const usability = this.usability(repos, options.checks ?? { env: this.ctx.env });
         const pinned = this.pinnedVersions();
         const run = (indexes: ReadonlyMap<string, IndexFile>, checkedNow?: ReadonlySet<string>): Promise<ResolveResult> =>
             resolveWanted(wanted, {
@@ -208,10 +208,10 @@ export class ResolverService implements RecipesResolver {
 
     /**
      * Which versions this Sous can use: the running Sous's version, whether Sous version checks are
-     * skipped, and the versions each repository's index left out as unreadable in this process
+     * skipped (read from `checks`), and the versions each repository's index left out as unreadable in this process
      * (`formats.ignored`), matched to the repository by where its index was read from.
      */
-    private usability(repos: Readonly<Record<string, ResolverRepo>>): VersionUsability {
+    private usability(repos: Readonly<Record<string, ResolverRepo>>, checks: CheckSwitchSource): VersionUsability {
         const sources: Record<string, IndexSource> = {};
 
         for (const [name, repo] of Object.entries(repos)) {
@@ -221,7 +221,7 @@ export class ResolverService implements RecipesResolver {
         const ignored = this.ctx.services.has("formats.ignored") ? this.ctx.services.get("formats.ignored") : undefined;
 
         return createVersionUsability({
-            ...sousVersionFacts(this.runtime.host.engine, this.ctx.config),
+            ...sousVersionFacts(this.runtime.host.engine, checks),
             sources,
             ignored: () => ignored?.all() ?? [],
         });

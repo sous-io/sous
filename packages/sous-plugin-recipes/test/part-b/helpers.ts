@@ -84,6 +84,8 @@ export interface PublishedVersion {
     depends?: string[];
     subscribes?: string[];
     dependencies?: IndexFile["recipes"][string]["versions"][string]["dependencies"];
+    requires?: IndexFile["recipes"][string]["versions"][string]["requires"];
+    manifestFormatVersion?: number;
 }
 
 /** An index publishing recipes: `{ "workflow/alpha": { path, versions: { "1.0.0": {...} } } }`. */
@@ -244,12 +246,14 @@ export async function startEngine(options: {
     plugins?: PluginDefinition[];
     /** What the front end says it will run (`BuildOptions.plan`). */
     plan?: RunPlan;
+    /** More environment variables, beside `SOUS_HOME` and `HOME`. */
+    env?: Readonly<Record<string, string>>;
 }): Promise<{ engine: Engine; reporter: BufferedReporter; project: ProjectInfo }> {
     const project = makeProject(options.root);
     const reporter = new BufferedReporter();
     const engine = createEngine({
         project,
-        env: { SOUS_HOME: options.home, HOME: options.home },
+        env: { ...options.env, SOUS_HOME: options.home, HOME: options.home },
         cwd: options.root,
         reporter,
         builtIns: [...STUB_DEPENDENCIES, hostPlugin, gitPlugin, formatsPlugin, refsPlugin, recipesPlugin, configPlugin(options.data ?? (() => ({})), options.hosts ?? []), ...withPackage(options.plugins ?? [])],

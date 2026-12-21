@@ -378,7 +378,7 @@ async function resolveWithOthers(
 
     requests.push({ key, request: newSubscriptionRequest(input, ref, builtInRange) });
 
-    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, lock.held(lock.read())));
+    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, { ...lock.held(lock.read()), checks: ctx }));
     const refused = together.failed.find((entry) => entry.key === key);
 
     if (refused !== undefined) {
@@ -410,6 +410,7 @@ async function resolveClosure(
         const result = await ctx.services.get("recipes.resolver").resolve([newSubscriptionRequest(input, ref, builtInRange)], {
             ...(input.prerelease === true ? { prerelease: true } : {}),
             download: true,
+            checks: ctx,
         });
         const missing: MissingRepo[] = result.missingRepos;
 
@@ -793,7 +794,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
     };
 
     const listings: SubscriptionListing[] = [];
-    const usability = sousVersionFacts(ctx.engine, ctx.config);
+    const usability = sousVersionFacts(ctx.engine, ctx);
 
     for (const key of sortBytewise(Object.keys(configured))) {
         const entry = configured[key]!;

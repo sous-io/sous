@@ -11,7 +11,7 @@
  */
 
 import semver from "semver";
-import { ConfigError, NeedsNewerSousError, SousRequirementError, sousRequirementChoices, type ConfigBuilder, type ConfigReader } from "@sous-io/sous-plugin-api";
+import { ConfigError, NeedsNewerSousError, SousRequirementError, skipsSousVersionChecks, sousRequirementChoices, type CheckSwitchSource } from "@sous-io/sous-plugin-api";
 import { RECIPE_MANIFEST_FORMAT_VERSION, satisfiesRequirement } from "@sous-io/sous-plugin-formats";
 import type { IgnoredInFile, IndexVersion } from "@sous-io/sous-plugin-formats/types";
 import type { HeldBackVersion, LeftOutVersion, UnusableReason } from "../../types.js";
@@ -19,32 +19,28 @@ import type { HeldBackVersion, LeftOutVersion, UnusableReason } from "../../type
 /** The name of the recipe manifest's format in messages. */
 const MANIFEST_FORMAT = "Recipe Manifest Format";
 
-/**
- * Whether Sous version checks are skipped for this run (`--skip-sous-version-checks`). While it is
- * true, a recipe version's `requires.sous` never makes it unusable; an unreadable manifest format or
- * index entry still does.
- *
- * It returns `false` for now: the requirements layer, which owns the flag, supplies the real value
- * here, and every version check reads it through this one function.
- */
-export function sousVersionChecksSkipped(_config: ConfigReader | ConfigBuilder): boolean {
-    return false;
-}
-
 /** What deciding whether a published version entry is usable reads about this run. */
 export interface SousVersionFacts {
     /** The running Sous's version. */
     readonly sousVersion: string;
-    /** `sousVersionChecksSkipped` for this run. */
+    /** Whether this run skips Sous version checks (`skipsSousVersionChecks`). */
     readonly skipSousVersionChecks: boolean;
 }
 
 /**
  * The running Sous's version (the engine's `app.version`; `0.0.0` for an engine that names none)
- * and whether Sous version checks are skipped in this run.
+ * and whether this run skips Sous version checks (`--skip-sous-version-checks` or
+ * `SOUS_SKIP_SOUS_VERSION_CHECKS`), read from `from`: a chain's `ctx`, or a `ConfigBuilder` while
+ * the config is built. While the checks are skipped, a version's `requires.sous` never makes it
+ * unusable; an unreadable manifest format or index entry still does.
+ *
+ * ```ts
+ * sousVersionFacts(ctx.engine, ctx);                // inside an intent
+ * sousVersionFacts(runtime.host.engine, config);    // inside a contributor
+ * ```
  */
-export function sousVersionFacts(engine: { readonly app?: { readonly version: string } } | undefined, config: ConfigReader | ConfigBuilder): SousVersionFacts {
-    return { sousVersion: engine?.app?.version ?? "0.0.0", skipSousVersionChecks: sousVersionChecksSkipped(config) };
+export function sousVersionFacts(engine: { readonly app?: { readonly version: string } } | undefined, from: CheckSwitchSource): SousVersionFacts {
+    return { sousVersion: engine?.app?.version ?? "0.0.0", skipSousVersionChecks: skipsSousVersionChecks(from) };
 }
 
 /** What deciding whether a version is usable reads, the versions each index left out included. */

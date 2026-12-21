@@ -208,7 +208,7 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
             return { name, index, ...(url === undefined ? {} : { url }), ...(identity === undefined ? {} : { identity }) };
         }),
         lock: lockService.read(),
-        usability: sousVersionFacts(ctx.engine, ctx.config),
+        usability: sousVersionFacts(ctx.engine, ctx),
         subscriptions: [],
     };
     const scope = await resolveUpdateScope(ctx, input, catalog);
@@ -269,7 +269,7 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
         }
     }
 
-    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, { ...held, indexes, ...(options.download === true ? { download: true } : {}) })).catch((error: unknown) => {
+    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, { ...held, indexes, checks: ctx, ...(options.download === true ? { download: true } : {}) })).catch((error: unknown) => {
         const pinned = pinnedUnusableFactsOf(error);
 
         // A pinned version this Sous cannot use, with nothing newer to move to, stops the update.

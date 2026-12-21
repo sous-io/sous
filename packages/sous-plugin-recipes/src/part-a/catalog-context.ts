@@ -38,7 +38,7 @@ export interface CatalogContext {
     readonly sources: ReadonlyMap<string, CachedIndex>;
 }
 
-type Reader = Pick<Context, "config" | "services"> & Partial<Pick<Context, "entities" | "project" | "engine">>;
+type Reader = Pick<Context, "config" | "services" | "env"> & Partial<Pick<Context, "entities" | "project" | "engine" | "globals">>;
 
 /** The trusted repositories in the order a one-word ref searches them: built-in first, then config order. */
 export function repoSearchOrder(ctx: Pick<Context, "config">): string[] {
@@ -154,7 +154,7 @@ export async function loadCatalog(ctx: Reader, flags: BrowsingFlags = {}): Promi
     const inputs: CatalogInputs = {
         repos,
         lock,
-        usability: sousVersionFacts(ctx.engine, ctx.config),
+        usability: sousVersionFacts(ctx.engine, ctx),
         subscriptions: Object.keys(enabledSubscriptions(ctx.config)).sort(),
         linked,
         ...(ctx.entities === undefined ? {} : { destinationsFor: (kind: string) => destinationsFor({ entities: ctx.entities!, config: ctx.config, project: ctx.project, services: ctx.services }, kind) }),

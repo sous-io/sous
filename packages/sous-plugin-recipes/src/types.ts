@@ -12,7 +12,7 @@
  * Other plugins import this file type-only.
  */
 
-import type { NeedsNewerSousError, Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
+import type { CheckSwitchSource, NeedsNewerSousError, Prompter, Reporter, ServiceContext, VariableEntry } from "@sous-io/sous-plugin-api";
 import type {
     ContentHash,
     ContentKind,
@@ -908,6 +908,14 @@ export interface ResolveOptions {
      * `unreadable` could not be, and `downloadFailures` says why.
      */
     download?: boolean;
+    /**
+     * Where this run's requirement switches are read (`skipsSousVersionChecks`): the calling chain's
+     * `ctx`, or a `ConfigBuilder` while the config is built. While `--skip-sous-version-checks` or
+     * `SOUS_SKIP_SOUS_VERSION_CHECKS` is on, a version's `requires.sous` never holds it back. Every
+     * caller that has a `ctx` passes it; when absent, only the environment is read, so the flag
+     * goes unseen.
+     */
+    checks?: CheckSwitchSource;
 }
 
 /** What a resolve found. */
