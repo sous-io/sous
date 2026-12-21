@@ -399,7 +399,8 @@ recipe while the plugin is missing or outside the range, and `sous build` and `s
 writing anything when a subscribed recipe's requirement breaks later, for example after the plugin was
 removed from `package.json`. Each message names the plugin and the command that installs it. Run that
 command, or rerun the subscribe with `--install-plugins`, which installs it through the project's package
-manager without asking. `--skip-plugin-checks` runs one command without the check, with a warning.
+manager without asking. `--skip-plugin-checks` (or `SOUS_SKIP_PLUGIN_CHECKS=1` in the environment) runs a command
+without the check, and prints a warning that starts `Warning: --skip-plugin-checks is on.`
 
 ## A recipe or a file that needs a newer sous
 
@@ -408,7 +409,8 @@ Sous stops, and names `sous upgrade`, when:
 - the project config's `requires.sous` leaves out the running sous (every command but `sous upgrade`,
   `sous doctor`, `sous --help` and `sous --version`);
 - the lockfile pins a recipe version whose `requires.sous` leaves it out, or whose manifest is in a newer
-  format (`sous build`, `sous update`);
+  format (`sous build`; `sous update` and `sous build --update` only when no newer version this sous can
+  use is published, since they move the pin up to one first);
 - a file sous reads (the lockfile, the links map, the project config's `version`) is in a newer format
   version than it reads.
 

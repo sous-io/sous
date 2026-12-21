@@ -84,8 +84,9 @@ once a git tag shaped `namespace/recipe@version` exists for it (for example
   is a co-subscription or a build dependency;
 - its `recommends` list, settled the same way, each `reason` included;
 - the variable definitions it publishes;
-- its manifest's `requires` (`sous`, `plugins`) and, when above 1, its `manifestFormatVersion`, so a
-  subscriber's sous skips a version it cannot use without downloading it;
+- its manifest's `requires` (`sous`, `plugins`; left out when the manifest requires nothing) and,
+  when above 1, its `manifestFormatVersion`, so a subscriber's sous skips a version it cannot use
+  without downloading it;
 - from sous 1.6.0, its `contents`: each skill, memory, prompt or config file it installs, with a
   hash per item. This is how a project lists what a recipe installs and asks, and says what an
   update adds, changes and removes, before fetching it. A version published before 1.6.0 has no

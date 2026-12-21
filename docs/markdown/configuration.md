@@ -87,7 +87,7 @@ Before Sous can run commands for this project, you must do one of the following:
 
 When the running sous is newer than every version in the range, the first choice installs a version in it
 instead (`sous upgrade --version "<range>"`). An unmet `requires.plugins` stops `sous build` and `sous update`
-the same way, offering `sous plugin install`, `--skip-plugin-checks`, or a change to `requires.plugins`. The
+the same way, offering `sous plugin install <plugin>@<range>`, `--skip-plugin-checks`, or a change to `requires.plugins`. The
 two skip flags are described in [Commands](commands.md#flags-that-skip-requirement-checks).
 
 A `version` higher than this sous reads stops every command the same way, with a message naming

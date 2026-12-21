@@ -17,8 +17,9 @@ typo never reaches subscribers. Keys starting with `x-` are ignored with no warn
 them the place for notes of the publisher's own (`x-maintainer: platform`).
 
 A `contents` group or a `recommends` entry that sous cannot read (a value it does not know, a
-missing field) is left out alone, and the rest of the manifest is read. Anywhere else, a value sous
-does not know makes the whole manifest unreadable.
+missing field) is left out alone, and the rest of the manifest is read. A group whose kind no
+loaded plugin registers is not left out: it fails the subscriber's build (see "Contents").
+Anywhere else, a value sous does not know makes the whole manifest unreadable.
 
 ## Requiring a Sous Version
 
@@ -31,7 +32,8 @@ A range has its plain npm meaning, as in `depends`: `"1.9"` is any 1.9.x, and a 
 exactly 1.9.0, which shuts out every later sous (`sous repo release` warns about one). The index
 publishes each version's `requires`, so a subscriber's sous outside the range takes the newest
 version it can use instead, and says so; a project whose lockfile already pins that version stops
-at `sous build` and `sous update` until its sous is upgraded.
+at `sous build`, and at `sous update` unless a newer version it can use is published, until its sous
+is upgraded.
 
 When a recipe uses a key a newer sous added:
 

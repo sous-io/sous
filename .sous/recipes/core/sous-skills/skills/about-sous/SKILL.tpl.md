@@ -148,7 +148,7 @@ A recipe's Sous plugin runs inside sous while sous builds the project's config, 
 own permissions, so it is code from that recipe's repository like any other. A recipe may also
 require plugins from npm; `sous subscription add` refuses it while one is missing or outside
 its version range, and offers to install it; `sous build` and `sous update` stop on one, naming
-the `sous plugin install` command. Run `sous plugin show` to list every loaded plugin
+the command that installs it (`sous plugin install <plugin>@<range>`). Run `sous plugin show` to list every loaded plugin
 and what it added.
 
 ## Migrations After an Upgrade

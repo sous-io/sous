@@ -395,7 +395,10 @@ anything under the project's own recipe paths, and reloads the config when a fil
 
 Before it compiles, a build prepares the project's recipes: it pins any new subscription, restores whatever this
 machine's recipe store is missing, and lists each recipe that has a newer version within its range (it moves no
-pin; see [Moving to newer versions](repositories-consuming.md#moving-to-newer-versions)). It warns about each
+pin; see [Moving to newer versions](repositories-consuming.md#moving-to-newer-versions)). When it pins a version,
+it takes the newest one in range that this sous can use, and warns about each newer one it held back; a pinned
+version this sous cannot use stops the build before it writes anything (see
+[When a recipe needs a newer sous](repositories-consuming.md#when-a-recipe-needs-a-newer-sous)). It warns about each
 recipe it builds that its repository retired, naming the replacements; in a terminal it offers to subscribe to
 each replacement of a recipe the project subscribes to by name, then to remove the old subscription (see
 [Retired recipes](repositories-consuming.md#retired-recipes)). The other commands
@@ -484,7 +487,8 @@ Two flags decide how current the recipes are before the build:
 - `--latest` reads every trusted repository's index from upstream first, however recently it was read, and
   caches it, so the newer versions the build lists and the pins always-pull moves are current. Without it, a
   build reads upstream only once the cached index is older than `store.freshnessSeconds` (five minutes).
-- `--update` runs `sous update` first, then builds: the same update, with the same questions, so it takes
+- `--update` runs `sous update` first, then builds: the same update (which moves a pinned version this sous
+  cannot use up to a newer one it can, when one is published), with the same questions, so it takes
   `--yes`, `--answer`, `--answers-file`, `--accept-recommendations`, `--decline-recommendations` and
   `--accept-first`. It implies `--latest`. Those flags without `--update` are an error.
 
@@ -588,8 +592,9 @@ sous search task
 
 ### `sous update [REF]`
 
-Moves the lockfile's pins to the newest versions their ranges allow, then rebuilds: every subscription, or only
-the repository, namespace or recipe `REF` names. It reads every trusted repository's index from upstream first,
+Moves the lockfile's pins to the newest versions their ranges allow that this sous can use, then rebuilds: every
+subscription, or only the repository, namespace or recipe `REF` names. It never moves a pin down: a pinned
+version this sous cannot use, with no newer one it can, stops the update and leaves the lockfile as it was. It reads every trusted repository's index from upstream first,
 however recently it was read. It builds every time, also when no pin moved, unless `--no-build` is given, so
 `sous update` and `sous build --update` do the same thing. Under each pin it moves, the plan says what the update changes:
 the skills, memories and other files it adds, updates and removes, and its question and dependency changes, read
@@ -905,7 +910,7 @@ checkout. `--global` links it for every project on this machine, and `--branch`,
 `--generate-branch` choose the branch to work on.
 
 `repo unlink` goes back to the versions the lockfile pins and rebuilds. `--update` also moves the pins to the
-newest versions their ranges allow, and `--remove` deletes a checkout sous cloned.
+newest versions their ranges allow that this sous can use, and `--remove` deletes a checkout sous cloned.
 
 ```bash
 sous repo link the-pantry ~/Projects/the-pantry

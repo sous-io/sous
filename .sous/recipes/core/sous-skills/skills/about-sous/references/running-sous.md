@@ -31,8 +31,10 @@ These work on every command:
   answered; that migration is tried again next time.
 - `--skip-sous-version-checks` (or `SOUS_SKIP_SOUS_VERSION_CHECKS=1`) runs past every check that
   this sous meets a `requires.sous` (the project's or a recipe's); `--skip-plugin-checks` (or
-  `SOUS_SKIP_PLUGIN_CHECKS=1`) runs past every `requires.plugins` check. Each prints a warning that
-  output may be wrong. Pass one only when the user asks; the fix is `sous upgrade` or
+  `SOUS_SKIP_PLUGIN_CHECKS=1`) runs past every `requires.plugins` check. Each prints one warning per
+  run, such as `Warning: --skip-sous-version-checks is on. Sous is not checking whether this version
+  of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage
+  the project's Sous files.` Pass one only when the user asks; the fix is `sous upgrade` or
   `sous plugin install`. Neither gets past a file in a newer format version.
 - `-c, --config <path>` (also `--sous-config`), `--sous-dir <path>` and `--sous-confd <path>` point
   sous at a config file, a `.sous/` directory or a `conf.d/` directory instead of the ones it finds by

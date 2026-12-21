@@ -479,7 +479,8 @@ reads), is a warning listed before the "Publish these versions?" question; the r
 yes or `--yes`. `--check` lists the same keys as errors and fails, so a typo cannot be merged:
 
 ```text
-tooling/lint: the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a newer Sous reads.
+Warning: the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a newer Sous reads.
+  In tooling/lint
 ```
 
 `--bump` and `--no-bump` contradict each other, and so do `--check` and `--ci`; sous refuses the combination and
@@ -663,7 +664,7 @@ Run 'sous repo unlink my-recipes' to go back to published versions.
 
 Linking never touches the lockfile, so `sous repo unlink my-recipes` goes back to exactly the versions pinned
 before the link, and rebuilds the project so its outputs match them. It also fetches the repository's index,
-with a short timeout, and says whether a newer version the ranges allow has been published since; it moves
+with a short timeout, and says whether a newer version the ranges allow, and that this sous can use, has been published since; it moves
 nothing, and when the index cannot be fetched in time it says it could not check. Unlinking a name linked in
 the other scope says which scope holds it.
 

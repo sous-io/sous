@@ -79,9 +79,11 @@ on an older sous, or had to be designed around that. The maintainer proposed one
    >
    >   -- **Luke Chavers** in an agent session (2026-12-21)
 
-   Ignored content in a file the user wrote in the project is a warning on every command that
-   reads it. In a published file, or one sous writes, it is a debug line. There are no summary
-   lines. An unknown top-level project config key is a warning; `sous config validate` and
+   Ignored content in a file the user wrote (in the project, in a linked folder, or
+   `$SOUS_HOME/global.config.jsonc`) is a warning on every command that reads it. In a published
+   file, or one sous writes, it is a debug line. There are no summary lines. An unknown top-level
+   project config key is a warning (a key inside a known key is checked by that key's own schema,
+   which may refuse it); `sous config validate` and
    `sous repo release --check` fail on unknown keys, so a typo is still caught by the check.
 
 ## Rejected Alternatives
