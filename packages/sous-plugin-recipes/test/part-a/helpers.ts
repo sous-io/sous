@@ -298,6 +298,8 @@ export function context(config: BuiltConfig, options: { prompter?: Prompter; int
         engine: {
             intents: { list: () => [], get: (name: string) => (intents.has(name) ? ({ definition: { intent: name }, plugin: "x" } as never) : undefined) },
             buildConfig: async () => options.next ?? config,
+            plugins: () => [],
+            app: { name: "sous", version: "0.0.0" },
         } as unknown as Context["engine"],
         options: () => undefined,
         run: vi.fn(async (intent: string) => IntentOutputs.of({ ran: intent })),
