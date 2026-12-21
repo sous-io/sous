@@ -148,4 +148,34 @@ describe("sous-plugin-authoring with the real plugins", () => {
         expect(written.recipes["core/base"].versions["1.9.0"]).toEqual(versions["1.9.0"]);
         expect(Object.keys(written.recipes["core/base"].versions).sort()).toEqual(["1.9.0", "2.0.0", "2.1.0"]);
     });
+
+    /**
+     * A key this Sous does not know in a recipe the release publishes is listed once, as a release
+     * problem: reporting what was left out after the command does not say it again.
+     *
+     * // warning: core/base: the key "laterKey" is not known to this version of Sous (1.0.0-test). ...
+     */
+    it("should list an unknown recipe manifest key once", async () => {
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/base\n");
+        writeFile(repo, "recipes/core/base/sous.recipe.yaml", "formatVersion: 1\nnamespace: core\nname: base\nversion: 2.0.0\nlaterKey: true\n");
+        writeFile(repo, "recipes/core/base/skills/base.md", "base\n");
+        commitAll(repo, "one recipe");
+
+        const reporter = new BufferedReporter();
+        const engine = createEngine({
+            builtIns: [hostPlugin, gitPlugin, refsPlugin, formatsPlugin, variablesPlugin, recipesStandIn, configFilesStandIn, initStandIn, authoringPlugin],
+            reporter,
+            env: { HOME: tmp.path, SOUS_HOME: path.join(tmp.path, ".sous-home"), PATH: process.env.PATH },
+            app: { name: "sous", version: "1.0.0-test" },
+        });
+
+        await engine.buildConfig();
+
+        const result = (await engine.handle.submit({ intent: "repo.release", input: { directory: repo, yes: true } }, { reporter })).toPlain();
+
+        expect(result.tagged).toEqual(["core/base@2.0.0"]);
+        expect(reporter.messages.map((entry) => String(entry.message)).filter((line) => line.includes("laterKey"))).toEqual([
+            'the key "laterKey" is not known to this version of Sous (1.0.0-test). It is a typo, or a key a newer Sous reads.',
+        ]);
+    });
 });

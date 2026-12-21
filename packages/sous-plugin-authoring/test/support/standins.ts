@@ -35,7 +35,7 @@ import type {
     RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
-import { namespaceManifestFormat, publishedDataOf, recipeTags, repoManifestFormat } from "@sous-io/sous-plugin-formats";
+import { createIgnoredRecord, namespaceManifestFormat, publishedDataOf, recipeTags, recording, repoManifestFormat } from "@sous-io/sous-plugin-formats";
 import { hostGlobs } from "@sous-io/sous-plugin-host";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
 import { PublishedData, RecipeFinder } from "@sous-io/sous-plugin-recipes";
@@ -668,6 +668,8 @@ export interface TestToolsOptions {
     cloneDirectories?: string[];
     /** The recipe manifest format, for authoring and `recipes.published` both; the stand-in drops no key. */
     recipeManifest?: FormatParser<RecipeManifest>;
+    /** The repository manifest format; the stand-in drops no key. */
+    repoManifest?: RepoManifestFormat;
     /** The project the command runs in. */
     projectRoot?: string;
     /** The sous config's `name`. */
@@ -692,11 +694,14 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const hostContext = (() => ({ reporter })) as AuthoringTools["hostContext"];
     const refs = refsResolver(options.known);
     const git = options.git ?? realGit();
-    const recipeManifest = options.recipeManifest ?? recipeManifestParser;
+    // The parsers record what they leave out, as the ones the service container hands out do.
+    const ignored = createIgnoredRecord();
+    const recipeManifest = recording(options.recipeManifest ?? recipeManifestParser, () => ignored);
+    const repoManifest = recording(options.repoManifest ?? repoManifestParser, () => ignored);
     const finder = new RecipeFinder({
         manifests,
         recipeManifest,
-        namespaceManifest: namespaceManifestFormat,
+        namespaceManifest: recording(namespaceManifestFormat, () => ignored),
         globs: hostGlobs,
         remoteUrl: (cwd, remote) => git.remoteUrl(cwd, remote),
     });
@@ -705,7 +710,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         git,
         manifests,
         recipeManifest,
-        repoManifest: repoManifestParser,
+        repoManifest,
         repoLocation,
         indexFile: indexFileParser,
         hash: recipeHash,
@@ -721,7 +726,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             indexFile: indexFileParser,
             manifests,
             repoLocation,
-            repoManifest: repoManifestParser,
+            repoManifest,
             recipeManifest,
             hash: recipeHash,
             tags: recipeTags,
@@ -731,6 +736,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             entities,
             hostContext,
         }),
+        ignored,
         entities,
         env: {},
         reporter,

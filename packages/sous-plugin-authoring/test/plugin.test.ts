@@ -11,6 +11,7 @@ import { createEngine } from "@sous-io/sous-lib-core";
 import { cliPlugin, type CommandTree } from "@sous-io/sous-plugin-cli";
 import { BufferedReporter, definePlugin, IntentOutputs, jsonSchema, toJsonSchema, type PluginDefinition } from "@sous-io/sous-plugin-api";
 import type { RepositoryHostEntity } from "@sous-io/sous-plugin-recipes/types";
+import { createIgnoredRecord } from "@sous-io/sous-plugin-formats";
 import { authoringPlugin } from "../src/index.js";
 import type { AuthoringReleasedPayload } from "../src/types.js";
 import { commitAll, initRepo, makeTmpDir, type TmpDir } from "./support/git-repo.js";
@@ -97,6 +98,7 @@ function engineWith(extra: PluginDefinition[] = [], reporter = new BufferedRepor
             "formats.index-file": indexFileParser,
             "formats.recipe-hash": recipeHash,
             "formats.repo-location": repoLocation,
+            "formats.ignored": createIgnoredRecord(),
         }),
         standIn("@sous-io/sous-plugin-refs", {
             "refs.resolver": refsResolver(),
