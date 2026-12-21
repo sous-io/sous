@@ -43,6 +43,19 @@ export function satisfiesRequirement(version: string, range: string): boolean {
   return semver.satisfies(version, range, { includePrerelease: true });
 }
 
+/**
+ * Whether a version is newer than every version in a range, so meeting the range takes an older
+ * version, not a newer one. Prerelease versions count, as in `satisfiesRequirement`.
+ *
+ * ```ts
+ * exceedsRequirement("1.8.3", "1.7.x");    // -> true
+ * exceedsRequirement("1.8.3", ">=1.9.0");  // -> false
+ * ```
+ */
+export function exceedsRequirement(version: string, range: string): boolean {
+  return semver.gtr(version, range, { includePrerelease: true });
+}
+
 /** A version range a requirement states, stored as written, without surrounding spaces (`readRequirementRange`). */
 export const requirementRangeSchema = z.string().transform((text, ctx) => {
   const range = readRequirementRange(text);

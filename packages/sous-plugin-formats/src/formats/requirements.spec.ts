@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readRequirementRange, requirementsSchema, satisfiesRequirement, unmetRequirements } from "./requirements.js";
+import { exceedsRequirement, readRequirementRange, requirementsSchema, satisfiesRequirement, unmetRequirements } from "./requirements.js";
 
 describe("readRequirementRange()", () => {
     /**
@@ -40,6 +40,20 @@ describe("satisfiesRequirement()", () => {
     it("should include prereleases", () => {
         expect(satisfiesRequirement("1.8.0-beta.1", ">=1.7.0")).toBe(true);
         expect(satisfiesRequirement("1.6.0", ">=1.7.0")).toBe(false);
+    });
+});
+
+describe("exceedsRequirement()", () => {
+    /**
+     * A version is past a range only when it is newer than every version in it.
+     *
+     * exceedsRequirement("1.8.3", "1.7.x");  // -> true
+     */
+    it("should be true only for a version newer than the whole range", () => {
+        expect(exceedsRequirement("1.8.3", "1.7.x")).toBe(true);
+        expect(exceedsRequirement("1.8.3", "1.8.2")).toBe(true);
+        expect(exceedsRequirement("1.8.3", ">=1.9.0")).toBe(false);
+        expect(exceedsRequirement("1.8.3", "^1.8.0")).toBe(false);
     });
 });
 

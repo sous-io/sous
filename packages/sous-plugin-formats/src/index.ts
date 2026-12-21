@@ -112,6 +112,7 @@ export { createIgnoredRecord, describeIgnored, describeIgnoredInFile, describeIg
 export { ignoredFixedBy, reportIgnored, reportIgnoredAfterCommand } from "./report-ignored.js";
 export type { IgnoredFixedBy, ReportIgnoredOptions } from "./report-ignored.js";
 export {
+    exceedsRequirement,
     readRequirementRange,
     requirementRangeSchema,
     requirementsSchema,
