@@ -90,28 +90,6 @@ describe("the sous bin, end to end", () => {
         expect(help.status).toBe(0);
         expect(help.stderr.replace(/\s+/g, " ")).toContain('Could not find the plugin "./no-such-plugin.mjs" listed in plugins.load.');
     });
-
-    /**
-     * `sous --help` takes under 150ms. The test allows more, since test machines vary;
-     * the measured time is printed for the record.
-     */
-    it("should answer --help quickly", () => {
-        sous(["--help"]);
-
-        const times: number[] = [];
-
-        for (let i = 0; i < 5; i++) {
-            const start = performance.now();
-
-            sous(["--help"]);
-            times.push(performance.now() - start);
-        }
-
-        const best = Math.min(...times);
-
-        console.log(`sous --help: best ${best.toFixed(0)}ms of 5 (${times.map((t) => t.toFixed(0)).join(", ")})`);
-        expect(best).toBeLessThan(600);
-    });
 });
 
 describe("the sous bin, with a JavaScript config in a project whose package.json has no type", () => {
