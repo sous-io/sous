@@ -43,6 +43,7 @@ import {
   type FormatInfo,
   type IgnoredItem,
 } from "./common.js";
+import { requirementsSchema } from "./requirements.js";
 import { variableDefinitionSchema } from "./variable-definition.js";
 
 /** The newest repo index format version this Sous reads. */
@@ -244,6 +245,22 @@ export const indexVersionSchema = formatObject({
    * it cannot say which items changed.
    */
   contents: droppableList(indexContentItemSchema).optional(),
+  /**
+   * The format version of this version's manifest (its `formatVersion`). Absent means 1; a
+   * release writes it only when it is more than 1. A consumer that reads an older Recipe Manifest
+   * Format leaves a version with a newer one out of what it chooses from, without downloading it.
+   */
+  manifestFormatVersion: z
+    .number({ error: "must be a format version: a whole number, 1 or more" })
+    .int("must be a format version: a whole number, 1 or more")
+    .min(1, "must be a format version: a whole number, 1 or more")
+    .optional(),
+  /**
+   * The version's manifest `requires` block, unchanged: the Sous versions and the Sous plugins it
+   * needs. Absent when the manifest states none. A consumer whose Sous is outside `requires.sous`
+   * leaves the version out of what it chooses from.
+   */
+  requires: requirementsSchema.optional(),
 });
 
 /** One recipe, with every version the repo publishes of it. */

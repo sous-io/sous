@@ -550,6 +550,10 @@ export interface IndexVersion {
      * released by a sous that predates it (1.6.0); an empty list means it installs nothing.
      */
     contents?: IndexContentItem[];
+    /** The format version of the version's manifest; absent means 1, and a release writes it only above 1. */
+    manifestFormatVersion?: number;
+    /** The version's manifest `requires` block, unchanged; absent when the manifest states none. */
+    requires?: Requirements;
 }
 
 /** One recipe an index lists. */

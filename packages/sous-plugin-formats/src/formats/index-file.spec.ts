@@ -653,3 +653,52 @@ describe("indexFileSchema", () => {
     expect(indexFileSchema.safeParse({}).success).toBe(false);
   });
 });
+
+describe("a version's manifestFormatVersion and requires", () => {
+  /**
+   * A version entry may record its manifest's format version and its `requires` block, so a
+   * consumer can tell without a download whether its Sous can use the version.
+   *
+   * parseIndexFile({ ...versions: { "1.0.0": { ..., manifestFormatVersion: 2, requires: { sous: ">=1.9.0" } } } });
+   * // -> the entry keeps both fields as written
+   */
+  it("should read both fields of a version entry", () => {
+    const index = validIndex();
+    Object.assign(index.recipes["workflow/task-files"].versions["1.0.0"], {
+      manifestFormatVersion: 2,
+      requires: { sous: ">=1.9.0", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } },
+    });
+
+    const { value, ignored } = readIndex(index);
+    const entry = value.recipes["workflow/task-files"]!.versions["1.0.0"]!;
+
+    expect(ignored).toEqual([]);
+    expect(entry.manifestFormatVersion).toBe(2);
+    expect(entry.requires).toEqual({ sous: ">=1.9.0", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } });
+  });
+
+  /**
+   * Both fields are optional: an entry without them reads as before, so an index written before
+   * they existed still parses.
+   */
+  it("should leave both fields out when an entry does not record them", () => {
+    const entry = readIndex(validIndex()).value.recipes["workflow/task-files"]!.versions["1.0.0"]!;
+
+    expect(entry.manifestFormatVersion).toBeUndefined();
+    expect(entry.requires).toBeUndefined();
+  });
+
+  /**
+   * A version entry whose manifestFormatVersion is not a whole number of 1 or more is left out
+   * alone, as any unreadable version entry is, and the rest of the index still reads.
+   */
+  it("should leave out a version whose manifestFormatVersion is not a format version", () => {
+    const index = validIndex();
+    Object.assign(index.recipes["workflow/task-files"].versions["1.0.0"], { manifestFormatVersion: 0 });
+
+    const { value, ignored } = readIndex(index);
+
+    expect(ignored.map((item) => `${item.kind} ${item.path}`)).toEqual([`entry ${VERSION_PATH}`]);
+    expect(Object.keys(value.recipes["workflow/task-files"]!.versions)).toEqual(["1.1.0-beta.1"]);
+  });
+});
