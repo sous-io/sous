@@ -5,13 +5,17 @@
  * (`override-lock.ts`); this service reads the two as one and splits each write between them.
  * Parsing never works out a repository identity; this service
  * fills in a missing one after parsing.
+ *
+ * A lockfile in a newer format version than this Sous reads stops every read, and so every write,
+ * with `NeedsNewerSousError`; the file is never changed. A rewrite keeps what this Sous left out
+ * when it read the file.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ConfigError, NotFoundError, type ProjectInfo, type ServiceContext } from "@sous-io/sous-plugin-api";
-import type { LockedRecipe, Lockfile } from "@sous-io/sous-plugin-formats/types";
+import type { FormatParser, LockedRecipe, Lockfile } from "@sous-io/sous-plugin-formats/types";
 import type { LockDiff, LockWriteOptions, RecipesLock, RepoEntry, ResolvedRecipe, RestoreReport, RetiredRecipe, RetiredReplacement, SubscriptionEntry } from "../../types.js";
 import { LOCKFILE_NAME } from "../constants.js";
 import { ensureInStore } from "../fetch/restore.js";
@@ -30,6 +34,53 @@ export function trustedRepos(ctx: Pick<ServiceContext, "services" | "config">): 
     }
 
     return trustedWhileBuilding(ctx.config.get<Record<string, RepoEntry>>("repos"));
+}
+
+/** One lockfile file as it was read. */
+export interface LockfileRead {
+    /** The lockfile; an empty one when there is no file. */
+    readonly lockfile: Lockfile;
+    /** The file's text, which a rewrite hands back so what this Sous left out survives; absent when there is no file. */
+    readonly text?: string;
+}
+
+/**
+ * Reads one lockfile file (the project's, or an override lockfile) with no repository identity
+ * filled in. A missing file is an empty lockfile. A file in a newer lockfile format version throws
+ * `NeedsNewerSousError` naming the file, so no command goes on with pins it cannot read; a file
+ * that cannot be read, is not JSON, or does not check throws a `ConfigError` naming it.
+ *
+ * ```ts
+ * readLockfileFile("/work/.sous/sous.lock.json", ctx.services.get("formats.lockfile"), "Restore it from version control.");
+ * // { lockfile: { formatVersion: 1, repos: { ... }, recipes: { ... } }, text: "{\n  \"formatVersion\": 1, ..." }
+ * ```
+ *
+ * @param fix - What to do when the file is not JSON.
+ */
+export function readLockfileFile(file: string, format: Pick<FormatParser<Lockfile>, "parse">, fix: string): LockfileRead {
+    let text: string;
+
+    try {
+        text = fs.readFileSync(file, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return { lockfile: emptyLockfile() };
+        }
+
+        throw new ConfigError(`Sous could not read the lockfile at ${file}.`, { details: [messageOf(error)] });
+    }
+
+    let parsed: unknown;
+
+    try {
+        parsed = JSON.parse(text);
+    } catch (error) {
+        throw new ConfigError(`Sous could not read the lockfile at ${file} as JSON.`, {
+            details: [messageOf(error), fix],
+        });
+    }
+
+    return { lockfile: format.parse(parsed, file), text };
 }
 
 /** `recipes.lock`. */
@@ -68,45 +119,28 @@ export class LockService implements RecipesLock {
 
     /** The project lockfile and the override lockfile, each as written. */
     private readParts(): SplitLockfile {
+        const { project, override } = this.readFiles();
+
+        return { project: project.lockfile, override: override.lockfile };
+    }
+
+    /** The project lockfile and the override lockfile, each as written, with the text each was read from. */
+    private readFiles(): { project: LockfileRead; override: LockfileRead } {
+        const read = (file: string, fix: string): LockfileRead => {
+            const found = readLockfileFile(file, this.ctx.services.get("formats.lockfile"), fix);
+
+            return { ...found, lockfile: this.withIdentities(found.lockfile) };
+        };
+
         return {
-            project: this.readFile(this.path(), "The lockfile is written by sous and committed with the project; restoring it from version control is usually the quickest fix."),
-            override: this.readFile(this.overridePath(), "The override lockfile is written by sous and kept outside the project; deleting it and running 'sous build' writes it again."),
+            project: read(this.path(), "The lockfile is written by sous and committed with the project; restoring it from version control is usually the quickest fix."),
+            override: read(this.overridePath(), "The override lockfile is written by sous and kept outside the project; deleting it and running 'sous build' writes it again."),
         };
     }
 
-    /**
-     * One lockfile file, or an empty lockfile when it does not exist.
-     *
-     * @param fix - What to do when the file is not JSON.
-     */
-    private readFile(file: string, fix: string): Lockfile {
-        let text: string;
-
-        try {
-            text = fs.readFileSync(file, "utf8");
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-                return emptyLockfile();
-            }
-
-            throw new ConfigError(`Sous could not read the lockfile at ${file}.`, { details: [messageOf(error)] });
-        }
-
-        let parsed: unknown;
-
-        try {
-            parsed = JSON.parse(text);
-        } catch (error) {
-            throw new ConfigError(`Sous could not read the lockfile at ${file} as JSON.`, {
-                details: [messageOf(error), fix],
-            });
-        }
-
-        return this.withIdentities(this.ctx.services.get("formats.lockfile").parse(parsed, file));
-    }
-
     async write(lockfile: Lockfile, options: LockWriteOptions = {}): Promise<LockDiff> {
-        const previous = this.readParts();
+        const files = this.readFiles();
+        const previous: SplitLockfile = { project: files.project.lockfile, override: files.override.lockfile };
         const before = mergeLockfiles(previous.project, previous.override);
         // A lockfile made from resolved recipes says nothing about migrations, so the version the
         // project last migrated to is carried over from the file.
@@ -123,10 +157,10 @@ export class LockService implements RecipesLock {
         const split = splitLockfile(after, this.sides(after, options.heldByOverrides), previous);
         const overrideFile = this.overridePath();
 
-        this.writeFile(file, split.project);
+        this.writeFile(file, split.project, files.project.text);
 
         if (Object.keys(split.override.recipes).length > 0) {
-            this.writeFile(overrideFile, { ...split.override, project: this.project().root });
+            this.writeFile(overrideFile, { ...split.override, project: this.project().root }, files.override.text);
         } else {
             this.removeFile(overrideFile);
         }
@@ -136,13 +170,16 @@ export class LockService implements RecipesLock {
         return diff;
     }
 
-    /** Writes one lockfile file in its stable form, through a temporary file. */
-    private writeFile(file: string, lockfile: Lockfile): void {
+    /**
+     * Writes one lockfile file in its stable form, through a temporary file. What reading
+     * `previous` (the file's text as it was read) left out is written back.
+     */
+    private writeFile(file: string, lockfile: Lockfile, previous: string | undefined): void {
         const temporary = path.join(path.dirname(file), `.${path.basename(file)}.tmp-${process.pid}`);
 
         try {
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(temporary, this.ctx.services.get("formats.lockfile").stringify(lockfile), "utf8");
+            fs.writeFileSync(temporary, this.ctx.services.get("formats.lockfile").stringify(lockfile, previous, file), "utf8");
             fs.renameSync(temporary, file);
         } catch (error) {
             fs.rmSync(temporary, { force: true });
