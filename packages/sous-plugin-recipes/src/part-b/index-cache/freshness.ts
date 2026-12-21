@@ -62,9 +62,10 @@ export interface NewerVersion {
 /**
  * A newer version of a locked recipe that still satisfies its range and that this Sous can use
  * (`whyUnusable`), or `undefined`. It never widens the range, so a dependency's constraint still
- * holds. Without `usability`, every published version counts as usable.
+ * holds. `usability` is the running Sous's version and whether this run skips Sous version checks
+ * (`sousVersionFacts`).
  */
-export function findNewerInRange(options: { index: IndexFile; key: string; lockedVersion: string; range?: string; prerelease?: boolean; usability?: SousVersionFacts }): NewerVersion | undefined {
+export function findNewerInRange(options: { index: IndexFile; key: string; lockedVersion: string; range?: string; prerelease?: boolean; usability: SousVersionFacts }): NewerVersion | undefined {
     const entry = options.index.recipes[options.key];
 
     if (entry === undefined) {
@@ -77,7 +78,7 @@ export function findNewerInRange(options: { index: IndexFile; key: string; locke
             return false;
         }
 
-        if (options.usability !== undefined && whyUnusable(entry.versions[version], options.usability) !== undefined) {
+        if (whyUnusable(entry.versions[version], options.usability) !== undefined) {
             return false;
         }
 

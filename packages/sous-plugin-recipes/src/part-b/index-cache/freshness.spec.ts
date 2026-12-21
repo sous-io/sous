@@ -42,20 +42,22 @@ describe("shouldCheckUpstream", () => {
 });
 
 describe("findNewerInRange", () => {
+    const ON_1_8_3 = { sousVersion: "1.8.3", skipSousVersionChecks: false };
+
     it("should find the newest in-range version above the locked one", () => {
-        expect(findNewerInRange({ index: index({ "1.0.0": false, "1.2.0": false, "2.0.0": false }), key: "w/a", lockedVersion: "1.0.0", range: "^1" })).toEqual({ key: "w/a", from: "1.0.0", to: "1.2.0" });
+        expect(findNewerInRange({ index: index({ "1.0.0": false, "1.2.0": false, "2.0.0": false }), key: "w/a", lockedVersion: "1.0.0", range: "^1", usability: ON_1_8_3 })).toEqual({ key: "w/a", from: "1.0.0", to: "1.2.0" });
     });
 
     it("should give nothing when the locked version is already the best, or the recipe is unknown", () => {
-        expect(findNewerInRange({ index: index({ "1.0.0": false }), key: "w/a", lockedVersion: "1.0.0" })).toBeUndefined();
-        expect(findNewerInRange({ index: index({ "1.0.0": false }), key: "w/z", lockedVersion: "1.0.0" })).toBeUndefined();
+        expect(findNewerInRange({ index: index({ "1.0.0": false }), key: "w/a", lockedVersion: "1.0.0", usability: ON_1_8_3 })).toBeUndefined();
+        expect(findNewerInRange({ index: index({ "1.0.0": false }), key: "w/z", lockedVersion: "1.0.0", usability: ON_1_8_3 })).toBeUndefined();
     });
 
     it("should leave prereleases out unless asked", () => {
         const published = index({ "1.0.0": false, "1.1.0-beta.1": true });
 
-        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0" })).toBeUndefined();
-        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", prerelease: true })?.to).toBe("1.1.0-beta.1");
+        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", usability: ON_1_8_3 })).toBeUndefined();
+        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", prerelease: true, usability: ON_1_8_3 })?.to).toBe("1.1.0-beta.1");
     });
 
     /**
@@ -69,7 +71,7 @@ describe("findNewerInRange", () => {
 
         published.recipes["w/a"]!.versions["1.2.0"]!.requires = { sous: ">=1.9.0" };
 
-        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", usability: { sousVersion: "1.8.3", skipSousVersionChecks: false } })?.to).toBe("1.1.0");
+        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", usability: ON_1_8_3 })?.to).toBe("1.1.0");
     });
 });
 

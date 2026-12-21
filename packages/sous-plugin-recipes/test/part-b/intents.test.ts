@@ -459,6 +459,39 @@ describe("repo.link and repo.unlink", () => {
         expect(JSON.stringify(outputs.toArray())).toContain("1.0.0 pinned for workflow/alpha alone, 1.3.0 published");
     });
 
+    /**
+     * The newer versions unlink reports are only those this Sous can use: one whose index entry
+     * requires a newer Sous is never offered.
+     *
+     * workflow/lib 2.0.0 pinned; 2.1.0 published, requiring Sous >=1.9.0 (running 0.0.0)
+     * // -> newer []
+     */
+    it("should not report a newer version this Sous cannot use", async () => {
+        for (const version of ["2.0.0", "2.1.0"]) {
+            publish("workflow/lib", version);
+        }
+
+        repo.index!.recipes["workflow/lib"].versions["2.1.0"].requires = { sous: ">=1.9.0" };
+
+        writeLockfile(
+            { root, sousDir: path.join(root, ".sous"), configPath: undefined, confDir: "" },
+            {
+                formatVersion: 1,
+                repos: { acme: { url: URL, identity: IDENTITY } },
+                recipes: { "workflow/lib": { repo: "acme", version: "2.0.0", hash: hashes["workflow/lib@2.0.0"], requestedBy: ["project"], kind: "subscribes" } },
+            },
+        );
+
+        const dir = checkout();
+        const { engine } = await startEngine({ root, home, data: config({ "workflow/lib": {} }), hosts: [fakeHost([repo], calls)] });
+
+        await engine.handle.submit({ intent: "repo.link", input: { repo: "acme", path: dir } });
+
+        const outputs = await engine.handle.submit({ intent: "repo.unlink", input: { repo: "acme", noBuild: true } });
+
+        expect(outputs.toPlain().published).toEqual({ checked: true, newer: [] });
+    });
+
     it("should refuse --remove for a checkout sous did not clone", async () => {
         const dir = checkout();
         const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": {} }), hosts: [fakeHost([repo], calls)] });
