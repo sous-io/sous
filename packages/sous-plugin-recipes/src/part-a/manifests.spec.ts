@@ -1,14 +1,14 @@
 /**
  * Manifests as config: the `recipes.manifests` contributor adds each active recipe's `contents`
  * groups to `recipes.contents` and its `edits` to `editor.edits`, evaluating their expressions as
- * config, and what each recipe requires to `recipes.requirements`; a group whose kind no
- * `content-kind` entity registers goes to `recipes.leftOutContents` and is reported as a warning.
+ * config, and what each recipe requires to `recipes.requirements`; a kind no `content-kind` entity
+ * registers is an error once the config has settled.
  */
 
 import { describe, expect, it } from "vitest";
 import type { ConfigBuilder, JsonValue } from "@sous-io/sous-plugin-api";
 import type { ActiveRecipeEntity } from "../types.js";
-import { BUILT_IN_CONTENT_KINDS, contentsEntry, leftOutContentsWarnings, manifestsContributor, requirementsEntry } from "./manifests.js";
+import { BUILT_IN_CONTENT_KINDS, contentsEntry, manifestsContributor, requirementsEntry, unknownKindsError } from "./manifests.js";
 
 /** An active recipe with the given manifest parts. */
 function recipe(id: string, parts: Partial<ActiveRecipeEntity["manifest"]>, kind: "subscribes" | "depends" = "subscribes"): ActiveRecipeEntity {
@@ -34,7 +34,7 @@ function recipe(id: string, parts: Partial<ActiveRecipeEntity["manifest"]>, kind
 function builder(recipes: ActiveRecipeEntity[]): { config: ConfigBuilder; appended: Record<string, unknown[]> } {
     const appended: Record<string, unknown[]> = {};
     const config = {
-        entities: (kind: string) => (kind === "active-recipe" ? recipes : kind === "content-kind" ? BUILT_IN_CONTENT_KINDS : []),
+        entities: (kind: string) => (kind === "active-recipe" ? recipes : []),
         atPath: (path: string) => ({
             append: (item: unknown) => {
                 (appended[path] ??= []).push(item);
@@ -69,29 +69,6 @@ describe("the recipes.manifests contributor", () => {
             { recipe: "acme/base", dir: "/store/acme/base", kind: "memories", include: ["memories/*.md"] },
             { recipe: "acme/widget", dir: "/store/acme/widget", kind: "skills", include: ["skills/**"], exclude: ["skills/private/**"] },
         ]);
-    });
-
-    /**
-     * A group whose kind no plugin registers is left out of recipes.contents and listed in
-     * recipes.leftOutContents instead; the recipe's other groups are kept.
-     *
-     * contents: [{ kind: skills, ... }, { kind: claude-code-plugn, ... }]
-     * // recipes.contents -> [the skills group]; recipes.leftOutContents -> [{ recipe, kind: "claude-code-plugn", group: 1 }]
-     */
-    it("should leave out a group of a kind no plugin registers, and list it", () => {
-        const { config, appended } = builder([
-            recipe("acme/widget", {
-                contents: [
-                    { kind: "skills", include: ["skills/**"] },
-                    { kind: "claude-code-plugn", include: ["plugin/**"] },
-                ],
-            }),
-        ]);
-
-        manifestsContributor(services(), []).contribute(config);
-
-        expect(appended["recipes.contents"]).toEqual([{ recipe: "acme/widget", dir: "/store/acme/widget", kind: "skills", include: ["skills/**"] }]);
-        expect(appended["recipes.leftOutContents"]).toEqual([{ recipe: "acme/widget", kind: "claude-code-plugn", group: 1 }]);
     });
 
     /**
@@ -168,35 +145,24 @@ describe("contentsEntry()", () => {
     });
 });
 
-describe("leftOutContentsWarnings()", () => {
-    /** Nothing left out gives no warning. */
-    it("should give nothing when no group was left out", () => {
-        expect(leftOutContentsWarnings([], BUILT_IN_CONTENT_KINDS)).toEqual([]);
-        expect(leftOutContentsWarnings(undefined, BUILT_IN_CONTENT_KINDS)).toEqual([]);
+describe("unknownKindsError()", () => {
+    /** The four built-in kinds are known. */
+    it("should accept every registered kind", () => {
+        expect(unknownKindsError([{ recipe: "a/b", kind: "skills" }, { recipe: "a/b", kind: "config" }], BUILT_IN_CONTENT_KINDS)).toBeUndefined();
     });
 
     /**
-     * One warning per recipe and kind, saying the content was left out, with the hint and the kinds
-     * registered here.
-     *
      * ```text
-     * The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers, so Sous left that content out. ...
+     * The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers.
+     *   The plugin that provides the kind may be missing from npm ..., or may ship as part of a recipe ...
      * ```
      */
-    it("should name the kind, the recipe and the hint, once per recipe and kind", () => {
-        const warnings = leftOutContentsWarnings(
-            [
-                { recipe: "acme/widget", kind: "claude-code-plugn", group: 0 },
-                { recipe: "acme/widget", kind: "claude-code-plugn", group: 2 },
-            ],
-            BUILT_IN_CONTENT_KINDS,
-        );
+    it("should name the kind, the recipe and the hint", () => {
+        const error = unknownKindsError([{ recipe: "acme/widget", kind: "claude-code-plugn" }], BUILT_IN_CONTENT_KINDS);
 
-        expect(warnings).toEqual([
-            'The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers, so Sous left that content out. ' +
-                "The plugin that provides the kind may be missing from npm (a plugin the recipe names under requires.plugins), or may ship as part of a recipe the project does not subscribe to. " +
-                "Kinds registered here: config, memories, prompts, skills.",
-        ]);
+        expect(error?.message).toBe('The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers.');
+        expect(error?.details?.[0]).toContain("missing from npm");
+        expect(error?.details?.[0]).toContain("ship as part of a recipe");
     });
 });
 

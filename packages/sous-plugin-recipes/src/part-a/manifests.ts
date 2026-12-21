@@ -4,8 +4,6 @@
  * to, never a root key:
  *
  * - each `contents` group of a recipe held through `subscribes`, as one entry of `recipes.contents`;
- *   a group whose kind no `content-kind` entity registers goes to `recipes.leftOutContents` instead,
- *   and is reported once the config has settled;
  * - each `edits` entry, appended to `editor.edits` with the recipe that declared it;
  * - what each recipe `requires` (Sous versions and npm plugins), as one entry of
  *   `recipes.requirements`, which `sous build` and `sous update` check before writing anything.
@@ -17,8 +15,7 @@
  *
  * Plugins respond to the entries: sous-plugin-skills to `skills`, sous-plugin-memories to `memories`, the
  * recipe config layers to `config`, the editor to `editor.edits`. The `content-kind` entities say
- * which kinds exist; a group of a kind nobody registered is left out, since no plugin would act on
- * it, and reported as a warning.
+ * which kinds exist; a kind nobody registered is an error once the config has settled.
  */
 
 import { type ConfigBuilder, ConfigError, type ContributorDefinition, type JsonValue, type ServiceReader, type Sous, jsonSchema } from "@sous-io/sous-plugin-api";
@@ -40,9 +37,6 @@ export const CONTENT_KIND = "content-kind";
 /** The config key listing what each active recipe requires. */
 export const RECIPES_REQUIREMENTS_KEY = "recipes.requirements";
 
-/** The config key listing the contents groups left out because no plugin registers their kind. */
-export const RECIPES_LEFT_OUT_CONTENTS_KEY = "recipes.leftOutContents";
-
 /**
  * One `recipes.requirements` entry: what one active recipe's manifest `requires`, with the recipe
  * that states it.
@@ -58,16 +52,6 @@ export interface RecipeRequirementsEntry extends Requirements {
     readonly version?: string;
     /** Its manifest, as messages name it (`manifestLabel`). */
     readonly file: string;
-}
-
-/** One `recipes.leftOutContents` entry: a contents group no plugin would act on. */
-export interface LeftOutContentsEntry {
-    /** The recipe that declared it. */
-    readonly recipe: string;
-    /** The kind nobody registers. */
-    readonly kind: string;
-    /** Where the group is in the manifest's `contents`. */
-    readonly group: number;
 }
 
 /** The kinds sous registers itself. */
@@ -116,8 +100,6 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
         contribute(config) {
             const evaluator = services.has("expressions.evaluator") ? (services.get("expressions.evaluator") as unknown as ManifestEvaluator) : undefined;
             const recipes = [...config.entities("active-recipe")].sort((left, right) => compareBytewise(left.id, right.id));
-            // Read as a list, so a kind a recipe's plugin registers in a later pass runs this again.
-            const kinds = new Set(config.entities(CONTENT_KIND).map((kind) => kind.id));
 
             for (const recipe of recipes) {
                 const declared = evaluateManifest(recipe, config, evaluator);
@@ -129,13 +111,7 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
 
                 if (recipe.kind === "subscribes") {
                     declared.contents.forEach((group, index) => {
-                        const entry = contentsEntry(recipe, group, index);
-
-                        if (kinds.has(entry.kind)) {
-                            config.atPath(RECIPES_CONTENTS_KEY).append(entry);
-                        } else {
-                            config.atPath(RECIPES_LEFT_OUT_CONTENTS_KEY).append({ recipe: recipe.id, kind: entry.kind, group: index } satisfies LeftOutContentsEntry);
-                        }
+                        config.atPath(RECIPES_CONTENTS_KEY).append(contentsEntry(recipe, group, index));
                     });
                 }
 
@@ -216,29 +192,35 @@ export function editEntry(recipe: Pick<ActiveRecipeEntity, "id">, edit: unknown)
 }
 
 /**
- * The warnings for the contents groups left out because no `content-kind` entity registers their
- * kind, one per recipe and kind, each with the hint that names where the kind may come from; `[]`
- * when nothing was left out. Judged from the finished config, since a plugin a recipe ships may
- * register its kind in a later pass.
+ * The error for `recipes.contents` entries whose kind no `content-kind` entity registers, judged
+ * once the config has settled (a plugin a recipe ships may register its kind in a later pass), or
+ * `undefined` when every kind is known.
  *
  * ```text
- * The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers, so Sous left that content out. The plugin that provides the kind may be missing from npm (a plugin the recipe names under requires.plugins), or may ship as part of a recipe the project does not subscribe to. Kinds registered here: config, memories, prompts, skills.
+ * The recipe acme/widget publishes content of the kind "claude-code-plugn", which no plugin registers.
+ *   The plugin that provides it may be missing from npm (see the recipe's requires.plugins), or may ship as part of a recipe the project does not subscribe to.
  * ```
  */
-export function leftOutContentsWarnings(leftOut: unknown, kinds: readonly ContentKindEntity[]): string[] {
-    if (!Array.isArray(leftOut) || leftOut.length === 0) {
-        return [];
+export function unknownKindsError(entries: unknown, kinds: readonly ContentKindEntity[]): ConfigError | undefined {
+    if (!Array.isArray(entries)) {
+        return undefined;
     }
 
-    const registered = kinds.map((kind) => kind.id).sort(compareBytewise).join(", ") || "none";
-    const pairs = [...new Set((leftOut as LeftOutContentsEntry[]).map((entry) => JSON.stringify([entry.recipe, entry.kind])))].map((pair) => JSON.parse(pair) as [string, string]);
+    const known = new Set(kinds.map((kind) => kind.id));
+    const unknown = (entries as RecipeContentsEntry[]).filter((entry) => typeof entry?.kind === "string" && !known.has(entry.kind));
 
-    return pairs.map(
-        ([recipe, kind]) =>
-            `The recipe ${recipe} publishes content of the kind "${kind}", which no plugin registers, so Sous left that content out. ` +
-            "The plugin that provides the kind may be missing from npm (a plugin the recipe names under requires.plugins), or may ship as part of a recipe the project does not subscribe to. " +
-            `Kinds registered here: ${registered}.`,
-    );
+    if (unknown.length === 0) {
+        return undefined;
+    }
+
+    const lines = [...new Set(unknown.map((entry) => `The recipe ${entry.recipe} publishes content of the kind "${entry.kind}", which no plugin registers.`))];
+
+    return new ConfigError(lines.join("\n"), {
+        details: [
+            "The plugin that provides the kind may be missing from npm (a plugin the recipe names under requires.plugins), or may ship as part of a recipe the project does not subscribe to.",
+            `Kinds registered here: ${[...known].sort(compareBytewise).join(", ") || "none"}.`,
+        ],
+    });
 }
 
 /** The `recipes.requirements` config key. */
@@ -258,21 +240,6 @@ export const recipesRequirementsConfigKey = {
                 sous: { type: "string" },
                 plugins: { type: "object", additionalProperties: { type: "string" } },
             },
-        },
-    }),
-};
-
-/** The `recipes.leftOutContents` config key. */
-export const recipesLeftOutContentsConfigKey = {
-    id: RECIPES_LEFT_OUT_CONTENTS_KEY,
-    description: "The contents groups of active recipes left out because no plugin registers their kind, added by sous-plugin-recipes (read-only in practice).",
-    schema: jsonSchema({
-        type: "array",
-        default: [],
-        items: {
-            type: "object",
-            required: ["recipe", "kind", "group"],
-            properties: { recipe: { type: "string" }, kind: { type: "string" }, group: { type: "integer" } },
         },
     }),
 };

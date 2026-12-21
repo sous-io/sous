@@ -8,17 +8,8 @@ import fs from "node:fs";
 import { jsonSchema, NeedsNewerSousError, type ServiceReader, type Sous } from "@sous-io/sous-plugin-api";
 import { createDirectories } from "@sous-io/sous-plugin-host";
 import type { HostDirectories } from "@sous-io/sous-plugin-host/types";
-import { RecipeContents } from "./contents.js";
-import {
-    CONTENT_KIND,
-    leftOutContentsWarnings,
-    manifestsContributor,
-    RECIPES_LEFT_OUT_CONTENTS_KEY,
-    recipesContentsConfigKey,
-    recipesLeftOutContentsConfigKey,
-    recipesRequirementsConfigKey,
-    registerContentKinds,
-} from "./manifests.js";
+import { RECIPES_CONTENTS_KEY, RecipeContents } from "./contents.js";
+import { CONTENT_KIND, manifestsContributor, recipesContentsConfigKey, recipesRequirementsConfigKey, registerContentKinds, unknownKindsError } from "./manifests.js";
 import { ActiveRecipes } from "./active.js";
 import { configKeys, DEFAULT_STORE_MAX_BYTES } from "./config-keys.js";
 import { Declarations } from "./declarations.js";
@@ -68,20 +59,16 @@ export function registerPartA(sous: Sous, partB: PartBAccess): void {
     // config values.
     sous.entities.add("config-key", recipesContentsConfigKey);
     sous.entities.add("config-key", recipesRequirementsConfigKey);
-    sous.entities.add("config-key", recipesLeftOutContentsConfigKey);
     registerContentKinds(sous);
     sous.config.contribute(manifestsContributor(sous.services, ["recipes.fetch", "recipes.project"]));
 
-    // A group left out because nobody registers its kind is reported once the config has settled (a
-    // plugin a recipe ships may register its kind in a later pass), once per run.
-    const reportedLeftOut = new Set<string>();
+    // A kind nobody registered is judged once the config has settled: a plugin a recipe ships may
+    // register its kind in a later pass than the one that first read the manifest.
+    sous.on("config.built", (event) => {
+        const error = unknownKindsError(event.payload.config.get(RECIPES_CONTENTS_KEY), event.payload.config.entities.list(CONTENT_KIND));
 
-    sous.on("config.built", (event, ctx) => {
-        for (const warning of leftOutContentsWarnings(event.payload.config.get(RECIPES_LEFT_OUT_CONTENTS_KEY), event.payload.config.entities.list(CONTENT_KIND))) {
-            if (!reportedLeftOut.has(warning)) {
-                reportedLeftOut.add(warning);
-                ctx.reporter.warning(warning);
-            }
+        if (error !== undefined) {
+            throw error;
         }
     });
 
