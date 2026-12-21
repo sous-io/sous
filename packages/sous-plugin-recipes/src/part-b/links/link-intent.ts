@@ -50,6 +50,11 @@ export async function linkRepo(input: RepoLinkInput, ctx: Context, runtime: Part
     const links = ctx.services.get("recipes.links") as LinksFiles;
     const scope = input.global ? "global" : "project";
     const dryRun = input.dryRun === true;
+
+    // The map is read before anything is trusted or cloned, so one this Sous cannot read or write
+    // (a damaged map, or one in a newer format version) stops the command with nothing changed.
+    links.read(scope);
+
     const trusted = trustedRepos(ctx);
     const inSlot = trusted[input.repo] === undefined && checkout.looksLikeLocalPath(input.repo) ? await requireRepoDirectory(ctx, input.repo) : undefined;
 

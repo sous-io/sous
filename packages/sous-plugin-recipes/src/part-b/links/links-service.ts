@@ -3,6 +3,10 @@
  * the store, which is how a maintainer edits recipes. The project's `.sous/sous.links.json` covers
  * one project; `$SOUS_HOME/sous.links.json` covers every project on the machine. A project link
  * wins. Neither map is committed: a link bypasses versions and the lockfile on one machine only.
+ *
+ * A map in a newer format version than this Sous reads stops every read with
+ * `NeedsNewerSousError`, so a build stops naming the file and `repo link` / `repo unlink` never
+ * write it. A rewrite keeps what this Sous left out when it read the map.
  */
 
 import fs from "node:fs";
@@ -45,29 +49,39 @@ export class LinksFiles implements RecipesLinks {
         return path.join(this.options.sousDir, LINKS_FILE_NAME);
     }
 
-    /** One map as written; an absent file is an empty map, an unreadable one an error naming it. */
+    /**
+     * One map as written; an absent file is an empty map, an unreadable one an error naming it, and
+     * one in a newer format version a `NeedsNewerSousError` naming it.
+     */
     read(scope: LinkScope): LinksMap {
+        return this.readWithText(scope).map;
+    }
+
+    /** One map as written, with the text it was read from (absent when there is no file). */
+    private readWithText(scope: LinkScope): { map: LinksMap; text?: string } {
         if (scope === "project" && this.options.sousDir === undefined) {
-            return this.options.parser.empty();
+            return { map: this.options.parser.empty() };
         }
 
         const file = this.path(scope);
 
         if (!fs.existsSync(file)) {
-            return this.options.parser.empty();
+            return { map: this.options.parser.empty() };
         }
 
+        let text: string;
         let parsed: unknown;
 
         try {
-            parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+            text = fs.readFileSync(file, "utf8");
+            parsed = JSON.parse(text);
         } catch (error) {
             throw new ConfigError(`Sous could not read the links map at ${file}.`, {
                 details: [messageOf(error), "A link changes what a build produces, so sous will not ignore a damaged links map. Fix or delete the file."],
             });
         }
 
-        return this.options.parser.parse(parsed, file);
+        return { map: this.options.parser.parse(parsed, file), text };
     }
 
     all(): Record<string, ResolvedLink> {
@@ -94,21 +108,21 @@ export class LinksFiles implements RecipesLinks {
     }
 
     async set(repo: string, link: { path: string; origin: LinkOrigin }, scope: LinkScope, options: { dryRun?: boolean } = {}): Promise<ResolvedLink> {
-        const map = this.read(scope);
+        const { map, text } = this.readWithText(scope);
         const linkedAt = (this.options.now ?? (() => new Date()))().toISOString();
         const resolved = path.resolve(link.path);
 
         map.links[repo] = { path: resolved, linkedAt, origin: link.origin };
 
         if (!options.dryRun) {
-            this.write(scope, map);
+            this.write(scope, map, text);
         }
 
         return { repo, path: resolved, origin: link.origin, linkedAt, scope };
     }
 
     async remove(repo: string, scope: LinkScope, options: { dryRun?: boolean } = {}): Promise<ResolvedLink | undefined> {
-        const map = this.read(scope);
+        const { map, text } = this.readWithText(scope);
         const link = map.links[repo];
 
         if (link === undefined) {
@@ -118,17 +132,19 @@ export class LinksFiles implements RecipesLinks {
         delete map.links[repo];
 
         if (!options.dryRun) {
-            this.write(scope, map);
+            this.write(scope, map, text);
         }
 
         return { repo, path: link.path, origin: link.origin, linkedAt: link.linkedAt, scope };
     }
 
-    private write(scope: LinkScope, map: LinksMap): void {
+    /** Writes one map in its stable form, putting back what reading `previous` (its old text) left out. */
+    private write(scope: LinkScope, map: LinksMap, previous: string | undefined): void {
         const file = this.path(scope);
+        const text = this.options.parser.stringify(map, previous, file);
 
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, this.options.parser.stringify(map), "utf8");
+        fs.writeFileSync(file, text, "utf8");
     }
 }
 
