@@ -255,10 +255,11 @@ describe("the sous upgrade command", () => {
   );
 
   /**
-   * A project config this copy rejects (here a top-level key the strict
-   * schema does not know, as a config written for a newer sous would carry)
-   * is one warning, not a stop: the update still runs, and the new copy still
-   * builds the project, since it may be the copy that understands the config.
+   * A project config this copy rejects (here a known key holding a value of
+   * the wrong type; an unknown key is only dropped with a warning, so it no
+   * longer fails the load) is one warning, not a stop: the update still runs,
+   * and the new copy still builds the project, since it may be the copy that
+   * understands the config.
    *
    * sous upgrade --project --yes (config rejected) -> warning, npm, project-copy build
    */
@@ -267,7 +268,7 @@ describe("the sous upgrade command", () => {
     async () => {
       const project = makeProject();
       const configPath = path.join(project, ".sous", "sous.config.json");
-      fs.writeFileSync(configPath, '{ "version": 1, "futureSetting": true }', "utf8");
+      fs.writeFileSync(configPath, '{ "version": 1, "subscriptions": "everything" }', "utf8");
 
       const result = await runSous(project, "upgrade", "--project", "--yes");
 
@@ -278,7 +279,7 @@ describe("the sous upgrade command", () => {
       expect(printed).toContain(
         `Sous could not load the project config at ${configPath}, so this command carries on without it.`
       );
-      expect(printed).toContain("futureSetting");
+      expect(printed).toContain("subscriptions");
       expect(printed).toContain(`Then builds : yes with the new copy, in ${project}`);
       expect(takeCalls()).toEqual([
         `npm i -D -E @sous-io/sous@0.2.34 @ ${project}`,
@@ -326,7 +327,7 @@ describe("the sous upgrade command", () => {
       fs.mkdirSync(path.join(app, ".sous"), { recursive: true });
       fs.writeFileSync(
         path.join(app, ".sous", "sous.config.json"),
-        '{ "version": 1, "futureSetting": true }',
+        '{ "version": 1, "subscriptions": "everything" }',
         "utf8"
       );
 
