@@ -455,6 +455,60 @@ nothing; a version whose dependencies or questions its index does not record is 
 temporary directory to read them, as described under [Dry runs](#dry-runs). On `sous build
 --update`, `--dry-run` applies to both the update and the build.
 
+### When a recipe needs a newer sous
+
+A recipe version can need a newer sous than the one you run, in two ways: its manifest's `requires.sous`
+leaves your version out, or its manifest is in a newer Recipe Manifest Format than your sous reads. The
+repository's index records both for every version, so sous knows before downloading anything.
+
+**Choosing a version.** `sous update` and `sous subscription add` leave out every version your sous cannot
+use, take the newest one in range that it can, and print one warning for each recipe held back:
+
+```text
+Warning: tooling/lint 1.4.0 requires Sous >=1.9.0; using tooling/lint 1.3.2, instead. Run "sous upgrade" to use tooling/lint 1.4.0.
+Warning: tooling/lint 1.4.0 uses Recipe Manifest Format Version 3. The version of Sous you're running (1.8.3) only supports Recipe Manifest Format up to Version 2. Using tooling/lint 1.3.2, instead; it is the most recent version of that recipe that this Sous can read (Recipe Manifest Format Version 2). Run "sous upgrade" to use tooling/lint 1.4.0.
+Warning: tooling/lint 1.5.0 is published in a form this version of Sous (1.8.3) cannot read; using tooling/lint 1.4.0, instead. Run "sous upgrade" to use tooling/lint 1.5.0.
+```
+
+When no version in range is usable, the command stops for that recipe, naming the newest version and what it
+needs. `sous update` moves a pin up when a newer usable version exists, and never moves one down. With
+`--debug`, both commands also print one line for each version an index publishes in a form your sous cannot
+read, whether or not the project uses that recipe.
+
+**A pinned version.** When the lockfile pins a version your sous cannot use (a teammate on a newer sous
+subscribed to it, for example), `sous build` and `sous update` stop before writing anything:
+
+```text
+Error: tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. That recipe requires Sous >=1.9.0; your current version of Sous (1.8.3) does not meet the requirement.
+Before Sous can build configs for this project, you must do one of the following:
+
+  1. Update Sous to >=1.9.0 using the `sous upgrade` command (recommended)
+  2. Disable Sous version dependency checks by adding `--skip-sous-version-checks`
+  3. Remove the recipe from the project or via an override config.
+```
+
+`sous update` stops only when it cannot move the pin up to a version your sous can use, and says it cannot
+update this project. When the pinned version's manifest or index entry is in a form your sous cannot read,
+the message says so and offers no `--skip-sous-version-checks`, since no flag makes it readable.
+`sous upgrade`, `sous subscription remove` and the config commands keep working, so each choice can be
+taken.
+
+**A required plugin.** `sous build` and `sous update` also stop, before writing anything, when a plugin an
+active recipe (or the project config) names under `requires.plugins` is missing or outside its range:
+
+```text
+Error: tooling/lint 1.4.0 requires the Sous plugin @acme/sous-plugin-lint ^2.0.0, which is not installed in this project.
+Before Sous can build configs for this project, you must do one of the following:
+
+  1. Install it with `sous plugin install @acme/sous-plugin-lint@^2.0.0` (recommended)
+  2. Disable plugin requirement checks by adding `--skip-plugin-checks`
+  3. Remove the recipe from the project or via an override config.
+```
+
+When the plugin is installed at a version outside the range, the first sentence ends "and version 1.3.0 is
+installed." instead. The skip flags are described in
+[Commands](commands.md#flags-that-skip-requirement-checks).
+
 ## Version settings
 
 Three settings decide which versions the lockfile may pin, and whether a build moves a pin on its

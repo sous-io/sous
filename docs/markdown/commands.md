@@ -87,8 +87,8 @@ what `--non-interactive` does; see [When sous cannot ask](repositories-consuming
 
 ## Flags that control output
 
-- `--log-level <level>` shows messages at that level and above (`debug` through `emergency`); `--debug` is the
-  same as `--log-level debug`.
+- `--log-level <level>` shows messages at that level and above (`debug` through `emergency`); `--debug`, or its
+  second name `--verbose`, is the same as `--log-level debug`.
 - `--timings` prints how long each step of the run took.
 - `--json`, on the commands that print a listing or a report, prints it as JSON instead.
 
@@ -107,7 +107,35 @@ spent waiting for you to answer a question does not count. The `budgets` config 
 `false` turns its report off.
 
 `sous --version` prints the version (`v1.2.3`); add `--verbose` for where it is installed, the platform and
-the Node build.
+the Node build. `sous --help` and `sous --version` run even when the project's config cannot be built (a
+broken file, or a project that needs a newer sous); they print the problem first, then what they would
+print anyway.
+
+## Flags that skip requirement checks
+
+A project and its recipes can state the Sous version and the Sous plugins they need (`requires`; see
+[The config file](configuration.md#requires-what-the-project-needs) and
+[Repository File Formats](repositories-file-formats.md#sousrecipeyaml-the-recipe-manifest)). A requirement
+that is not met stops the command, and its message lists the ways past it. Two flags get past them for one
+run; every command takes them:
+
+- `--skip-sous-version-checks`, or the environment variable `SOUS_SKIP_SOUS_VERSION_CHECKS`, skips every
+  check of the Sous version: the project config's `requires.sous` and every recipe's.
+- `--skip-plugin-checks`, or the environment variable `SOUS_SKIP_PLUGIN_CHECKS`, skips every check of
+  `requires.plugins`.
+
+The environment variable is on when it is set to anything but an empty value or one of the "no" spellings of
+a [yes-or-no value](#yes-or-no-values). Whenever a switch is on, the command prints one fixed warning, whether or not anything
+was unmet:
+
+```text
+Warning: --skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.
+Warning: --skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.
+```
+
+No flag gets past a file in a newer format version, or a recipe version whose manifest this sous cannot
+read: sous cannot read those safely at all (see
+[Content sous does not know](repositories-file-formats.md#content-sous-does-not-know)).
 
 ## Flags that browse
 
@@ -615,6 +643,10 @@ downgrade included. After the project's install moves to a newer version, the ne
 [migrations](#sous-doctor) that version brings, then builds the project; `--answer <name>=<value>` answers a
 migration's question ahead of time. See [Upgrading](README.md#upgrading).
 
+`sous upgrade` and `sous doctor` still run when the project requires a newer sous (`requires.sous`), so the
+way out of that state always works. `sous migrate` does not: a migration from an older sous, run on a project
+built for a newer one, could undo a newer migration's change.
+
 ```bash
 sous upgrade --dry-run
 sous upgrade --version next
@@ -805,8 +837,9 @@ Inspects the built configuration; see [Inspecting and validating](config-inspect
   this machine. `--layers` shows each change in order and what made it.
 - `sous config get PATH` prints one value by dot-path. `--layers` shows every file, recipe or plugin that
   changed it, each named in full, and each value as pretty-printed JSON, never cut short.
-- `sous config validate` checks the config against its schema, then resolves every variable, which is what
-  finds circular and undefined `${var}` references.
+- `sous config validate` fails on every top-level key no plugin defines (which every other command only warns
+  about), checks the config against its schema, then resolves every variable, which is what finds circular
+  and undefined `${var}` references.
 - `sous config set PATH [VALUE]` writes one value, key by key, so comments and formatting stay; the value is
   read as JSON when it is valid JSON, else as text, and `--unset` removes the key. It writes `sous.config.*`,
   or the file `--file` names (a `conf.d/` file name, or a path from the project root). The

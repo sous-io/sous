@@ -7,15 +7,20 @@ Every command builds and validates the config before it does its work, in this o
 1. Sous builds the config from every file, recipe and plugin (any config file failure names the
    file; see [Layers and merging](config-layers.md)). Config expressions are evaluated as each file
    is applied.
-2. A check for the old config format rejects the removed multi-project keys (`projects`,
+2. Before anything is validated, the project's `version` and `requires.sous` are checked: a `version`
+   newer than this sous reads, or a running sous outside `requires.sous`, stops the command with a message
+   naming `sous upgrade` (see [`requires`](configuration.md#requires-what-the-project-needs)). Checking them
+   first means a key a newer sous added cannot hide the real cause behind a validation error.
+3. A check for the old config format rejects the removed multi-project keys (`projects`,
    `defaultProject`) with a migration message.
-3. The built config is checked against the schema of every config key. Each plugin declares the
+4. The built config is checked against the schema of every config key. Each plugin declares the
    keys it reads, with their schema and defaults, so a key no loaded plugin declares is unknown.
-   Unknown keys at ANY level are rejected with the full path and a typo hint; a target must have
-   exactly one of `entryPoint`, `entryGlob` or `content`; `version`, when present, must be `1`
-   (anything else fails as unsupported by this sous version). Validation runs after values
-   resolve, so a value built from a variable is checked.
-4. Variable resolution and substitution run as values are used; `sous config validate` runs them
+   An unknown top-level key is left out of the config with a warning naming it and the file that set
+   it ([Keys sous does not know](configuration.md#keys-sous-does-not-know)); a key inside a known key is
+   checked by that key's schema, which names the full path. A target must have exactly one of
+   `entryPoint`, `entryGlob` or `content`. Validation runs after values resolve, so a value built from a
+   variable is checked.
+5. Variable resolution and substitution run as values are used; `sous config validate` runs them
    eagerly (below).
 
 Validation applies to the BUILT config only. A `conf.d/` file on its own does not need to be a
@@ -112,7 +117,8 @@ the merge as `config.merge:config`.
 
 ## sous config validate
 
-Runs every check above at once: discovery, the config build, the old-format check, schema, then FULL
+Runs every check above at once: discovery, the config build, the requirement check, the old-format
+check, schema (where an unknown top-level key is an error, not a warning), then FULL
 variable resolution including compilation, tools and watch config. This surfaces the errors
 schema validation alone cannot: variable cycles, undefined `${refs}`, and bad substitutions in
 entry points and destinations. On success it prints a short summary of the config and exits 0; on failure it prints the `ConfigError` and exits non-zero.

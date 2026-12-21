@@ -172,9 +172,10 @@ not own, such as a setting in `.claude/settings.json`, with a top-level `edits` 
 [Contents are config](repositories-file-formats.md#contents-are-config) and
 [Edits](repositories-file-formats.md#edits).
 
-A kind that no plugin registers fails a subscriber's build. `sous repo release` refuses it when nothing the
-recipe names could register it (no `requires.plugins`, no `subscribes`, no plugin of its own), and warns
-otherwise, so a typo such as `claude-code-plugn` is caught before it is published.
+A subscriber's build leaves out, with a warning, a contents group whose kind no plugin registers.
+`sous repo release` refuses such a kind when nothing the recipe names could register it (no
+`requires.plugins`, no `subscribes`, no plugin of its own), and warns otherwise, so a typo such as
+`claude-code-plugn` is caught before it is published.
 
 ### Shipping memories
 
@@ -230,12 +231,43 @@ requires:
         sous-plugin-claude-code: "^1.0.0"
 ```
 
-A subscriber is offered the missing plugin when they subscribe. When npm cannot install it, sous adds
+A subscriber is offered the missing plugin when they subscribe, and `sous build` and `sous update` stop,
+before writing anything, while a required plugin is missing or outside its range. When npm cannot install it, sous adds
 "Perhaps the required plugin ships as part of a recipe?": a plugin shipped inside a recipe has no npm
 name, and a recipe that needs one lists that recipe under `subscribes` (never `depends`, whose plugins are
 never loaded). See
 [Subscribe to a recipe](repositories-consuming.md#subscribe-to-a-recipe). How a plugin is written is in
 [the `@sous-io/sous-plugin-api` README](https://github.com/sous-io/sous/blob/main/packages/sous-plugin-api/README.md).
+
+## Require a version of sous
+
+`requires.sous` names the Sous versions a recipe works with. A subscriber's sous outside the range leaves
+that version of the recipe out when it chooses one, takes the newest version it can use, and says so; a
+project whose lockfile already pins the version stops until the subscriber upgrades sous (see
+[When a recipe needs a newer sous](repositories-consuming.md#when-a-recipe-needs-a-newer-sous)). The index
+publishes each version's `requires`, so an older sous decides without downloading the version.
+
+```yaml
+# sous.recipe.yaml
+requires:
+    sous: ">=1.9.0"
+```
+
+A range has its plain npm meaning, as in `depends`: `">=1.9.0"` is 1.9.0 and later, `"1.9"` is any 1.9.x,
+and a bare `"1.9.0"` is exactly 1.9.0. `sous repo release` warns about an exact version, since every later
+sous would refuse the recipe:
+
+```text
+Warning: core/example sets requires.sous to "1.9.0", which means exactly Sous 1.9.0, so every later version of Sous refuses it. Write ">=1.9.0" instead to accept Sous 1.9.0 and every version after it.
+```
+
+**When to set it.** A sous that does not know a key leaves it out and reads the rest of the manifest
+([Content sous does not know](repositories-file-formats.md#content-sous-does-not-know)). Using a key a newer
+sous added is fine when the recipe still does the right thing without it, in which case an older subscriber
+simply goes without that feature. When the recipe would do the wrong thing without it (a key that narrows
+what `include` matches, for example), set `requires.sous` to the version that reads it. A sous that predates
+`requires` (1.7.0 and earlier) ignores it too, so for those the release's warnings about keys only newer
+sous versions read still apply.
 
 ## Declare the variables a recipe needs
 
@@ -441,6 +473,14 @@ failing on it (`Merging rewrites <file>, because:`, then each reason), since tha
 and `--ci` is the merge preset: never bump, accept the plan, never ask, fail on anything unbumped. Every flag
 this command takes, `--tag`, `--push`, `--publish-dependencies` and `--create-manifest` among them, is in the
 [command reference](commands.md#sous-repo-release).
+
+A key the running sous does not know, anywhere in a manifest it releases (a typo, or a key a newer sous
+reads), is a warning listed before the "Publish these versions?" question; the release still publishes on
+yes or `--yes`. `--check` lists the same keys as errors and fails, so a typo cannot be merged:
+
+```text
+tooling/lint: the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a newer Sous reads.
+```
 
 `--bump` and `--no-bump` contradict each other, and so do `--check` and `--ci`; sous refuses the combination and
 says which one to keep. `--ci` implies `--no-bump` and `--yes`, accepting the plan it prints rather than asking,
