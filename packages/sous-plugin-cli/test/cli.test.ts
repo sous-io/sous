@@ -404,17 +404,16 @@ describe("the CLI front end", () => {
                 },
             });
             const both = await runCli([skipsPlugin], ["show", "skips", "--skip-sous-version-checks", "--skip-plugin-checks"]);
-            // The warning level's own heading stands for the "Warning: " that opens each line.
             const versionWarning =
-                "--skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
+                "Warning: --skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
             const pluginWarning =
-                "--skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.";
+                "Warning: --skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.";
             const flat = (text: string) => text.replace(/\s+/g, " ");
 
             expect(JSON.parse(both.stdout)).toEqual({ version: true, plugins: true });
             expect(flat(both.stderr).split(flat(versionWarning)).length - 1).toBe(1);
             expect(flat(both.stderr).split(flat(pluginWarning)).length - 1).toBe(1);
-            expect(flat(both.stderr).split("WARNING:").length - 1).toBe(2);
+            expect(both.stderr).not.toContain("WARNING:");
 
             const none = await runCli([skipsPlugin], ["show", "skips"]);
 

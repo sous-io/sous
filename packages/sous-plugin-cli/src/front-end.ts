@@ -71,8 +71,9 @@ export async function runCommandLine(engine: EngineHandle, argv: readonly string
             reporter.warning(warning);
         }
 
+        // As a problem entry it opens with `Warning: `, as the other warnings do, not the `WARNING:` banner.
         for (const warning of skippedChecksWarnings({ env, globals: line.globals })) {
-            reporter.warning(warning);
+            reporter.problem(warning);
         }
 
         // A config that failed to build stops every command except help, the version, and an intent

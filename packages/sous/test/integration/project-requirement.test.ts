@@ -162,7 +162,7 @@ describe("a project that requires a newer Sous", () => {
 
       const result = sous("build", "--dry-run", "--skip-sous-version-checks");
       const warning =
-        "--skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
+        "Warning: --skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
 
       expect(result.status).toBe(0);
       expect(result.output.split(warning).length - 1).toBe(1);
@@ -179,7 +179,7 @@ describe("a project that requires a newer Sous", () => {
 
       const result = sousWith({ SOUS_SKIP_SOUS_VERSION_CHECKS: "1" }, "build", "--dry-run");
       const warning =
-        "--skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
+        "Warning: --skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
 
       expect(result.status, result.output).toBe(0);
       expect(result.output.split(warning).length - 1).toBe(1);

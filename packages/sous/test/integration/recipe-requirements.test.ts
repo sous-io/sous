@@ -27,16 +27,13 @@ const CLI_TIMEOUT = 120_000;
 /** A range of Sous the running version never meets. */
 const NEWER_SOUS = ">=999.0.0";
 
-/**
- * The one warning `--skip-sous-version-checks` prints, as decision 8 words it, after its prefix
- * (which the terminal reporter styles as `WARNING:`).
- */
+/** The one warning line `--skip-sous-version-checks` prints, as decision 8 words it, with its prefix. */
 const SKIP_SOUS_WARNING =
-  "--skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
+  "Warning: --skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
 
-/** The one warning `--skip-plugin-checks` prints, as decision 8 words it, after its prefix. */
+/** The one warning line `--skip-plugin-checks` prints, as decision 8 words it, with its prefix. */
 const SKIP_PLUGIN_WARNING =
-  "--skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.";
+  "Warning: --skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.";
 
 type RunResult = { stdout: string; stderr: string; status: number | null; output: string };
 
