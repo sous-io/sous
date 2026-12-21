@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IndexFile, IndexVersion } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
 import { indexDependencyLists, isConfirmedByRecord, NoVersionSatisfiesError, pickVersion, proposeRepoName, resolveWanted, settleBrowsed, settleVersions, UnknownRefError, wantedOf, type DependencyLists, type ResolveContext, type WantedRequest } from "./resolve.js";
+import { heldBackMessage, PinnedFormatError, PinnedRequirementError, PinnedUnreadableError, type VersionUsability } from "./usability.js";
 
 const HASH = `sha256-${"d".repeat(64)}` as const;
 
@@ -83,7 +84,18 @@ function context(indexes: Record<string, IndexFile>, manifests: Record<string, D
         repos: Object.fromEntries(Object.keys(indexes).map((name) => [name, { url: `https://fake.test/owner/${name}`, identity: `fake.test/owner/${name}` }])),
         loadManifest: (recipe) => manifests[`${recipe.key}@${recipe.version}`],
         parseDependency: parse,
+        usability: usability(),
         ...extra,
+    };
+}
+
+/** Which versions a Sous at `sousVersion` can use, with the versions each index left out, by repository then key. */
+function usability(sousVersion = "1.8.3", leftOut: Record<string, Record<string, string[]>> = {}, skipSousVersionChecks = false): VersionUsability {
+    return {
+        sousVersion,
+        skipSousVersionChecks,
+        leftOut: (repo, key) => leftOut[repo]?.[key] ?? [],
+        allLeftOut: (repos) => [...repos].flatMap((repo) => Object.entries(leftOut[repo] ?? {}).flatMap(([key, versions]) => versions.map((version) => ({ repo, key, version })))),
     };
 }
 
@@ -697,5 +709,180 @@ describe("resolveWanted: the project's own recipes as holders", () => {
             ["w/b", ["w/a"], "depends"],
         ]);
         expect((await resolveWanted([request], context({ acme }, manifests))).resolved).toEqual([]);
+    });
+});
+
+describe("resolveWanted: versions this Sous cannot use", () => {
+    const lint = (versions: Versions) => ({ pantry: index("pantry", { "tooling/lint": versions }) });
+    const wanted = (range?: string) => project("tooling", "lint", range === undefined ? {} : { range });
+
+    /**
+     * resolveWanted should leave out a version whose `requires.sous` excludes the running Sous, take
+     * the newest it can use, and return the version it held back with the reason.
+     *
+     * 1.3.2 and 1.4.0 (requires >=1.9.0), on Sous 1.8.3
+     * // -> 1.3.2, held back: "tooling/lint 1.4.0 requires Sous >=1.9.0; using tooling/lint 1.3.2, instead. ..."
+     */
+    it("should hold back a version whose requires.sous excludes this Sous", async () => {
+        const result = await resolveWanted([wanted()], context(lint({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } } })));
+
+        expect(result.resolved[0]!.version).toBe("1.3.2");
+        expect(result.heldBack?.map(heldBackMessage)).toEqual([
+            'tooling/lint 1.4.0 requires Sous >=1.9.0; using tooling/lint 1.3.2, instead. Run "sous upgrade" to use tooling/lint 1.4.0.',
+        ]);
+    });
+
+    /**
+     * resolveWanted should leave out a version whose manifest is in a newer Recipe Manifest Format
+     * than this Sous reads, saying which format the version taken instead uses.
+     *
+     * 1.3.2 and 1.4.0 (manifestFormatVersion 3), on Sous 1.8.3 reading Recipe Manifest Format 1
+     * // -> 1.3.2, held back with the format sentence
+     */
+    it("should hold back a version whose manifest format is newer than this Sous reads", async () => {
+        const result = await resolveWanted([wanted()], context(lint({ "1.3.2": {}, "1.4.0": { manifestFormatVersion: 3 } })));
+
+        expect(result.resolved[0]!.version).toBe("1.3.2");
+        expect(result.heldBack?.map(heldBackMessage)).toEqual([
+            "tooling/lint 1.4.0 uses Recipe Manifest Format Version 3. The version of Sous you're running (1.8.3) only supports Recipe Manifest Format up to Version 1. " +
+                'Using tooling/lint 1.3.2, instead; it is the most recent version of that recipe that this Sous can read (Recipe Manifest Format Version 1). Run "sous upgrade" to use tooling/lint 1.4.0.',
+        ]);
+    });
+
+    /**
+     * resolveWanted should treat a version its index left out as unreadable as one it cannot use,
+     * and return it among the versions left out of the indexes it read.
+     *
+     * 1.4.0 published, 1.5.0 left out of the index
+     * // -> 1.4.0, held back: "tooling/lint 1.5.0 is published in a form ... cannot read; using tooling/lint 1.4.0, instead. ..."
+     */
+    it("should hold back a version its index left out as unreadable", async () => {
+        const result = await resolveWanted([wanted()], context(lint({ "1.4.0": {} }), {}, { usability: usability("1.8.3", { pantry: { "tooling/lint": ["1.5.0"] } }) }));
+
+        expect(result.resolved[0]!.version).toBe("1.4.0");
+        expect(result.heldBack?.map(heldBackMessage)).toEqual([
+            'tooling/lint 1.5.0 is published in a form this version of Sous (1.8.3) cannot read; using tooling/lint 1.4.0, instead. Run "sous upgrade" to use tooling/lint 1.5.0.',
+        ]);
+        expect(result.leftOut).toEqual([{ repo: "pantry", key: "tooling/lint", version: "1.5.0" }]);
+    });
+
+    /**
+     * resolveWanted should say nothing about a version it cannot use that no range allows, or that is
+     * older than the version taken.
+     *
+     * range ^1, 2.0.0 requires >=1.9.0 // -> 1.3.2, nothing held back
+     */
+    it("should hold back nothing when the unusable version is out of range", async () => {
+        const result = await resolveWanted([wanted("^1")], context(lint({ "1.3.2": {}, "2.0.0": { requires: { sous: ">=1.9.0" } } })));
+
+        expect(result.resolved[0]!.version).toBe("1.3.2");
+        expect(result.heldBack).toBeUndefined();
+    });
+
+    /**
+     * resolveWanted should stop for a recipe when no version this Sous can use is in range, naming
+     * the newest version in range and what it needs.
+     *
+     * only 1.4.0 (requires >=1.9.0) // -> NoUsableVersionError
+     */
+    it("should stop when no version in range is usable, naming the newest and what it needs", async () => {
+        await expect(resolveWanted([wanted()], context(lint({ "1.4.0": { requires: { sous: ">=1.9.0" } } })))).rejects.toThrow(
+            'tooling/lint 1.4.0 requires Sous >=1.9.0, and no version of tooling/lint that this version of Sous (1.8.3) can use satisfies what was asked for. Run "sous upgrade" to use tooling/lint 1.4.0.',
+        );
+    });
+
+    /**
+     * resolveWanted should not let `requires.sous` hold a version back while Sous version checks are
+     * skipped; an unreadable manifest format still does.
+     *
+     * skip on: 1.4.0 (requires >=1.9.0) is taken; 1.5.0 (format 3) is still held back
+     */
+    it("should take a version whose requires.sous excludes this Sous while the checks are skipped", async () => {
+        const versions = lint({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } }, "1.5.0": { manifestFormatVersion: 3 } });
+        const result = await resolveWanted([wanted()], context(versions, {}, { usability: usability("1.8.3", {}, true) }));
+
+        expect(result.resolved[0]!.version).toBe("1.4.0");
+        expect(result.heldBack?.map((held) => [held.version, held.reason.kind])).toEqual([["1.5.0", "manifest-format"]]);
+    });
+
+    /**
+     * resolveWanted should stop when the version kept for the lockfile is one this Sous cannot use,
+     * with the pinned-version message, of the class that fits the reason.
+     *
+     * keep 1.4.0 (requires >=1.9.0) // -> PinnedRequirementError
+     * keep 1.4.0 (format 3)         // -> PinnedFormatError
+     * keep 1.5.0 (left out)         // -> PinnedUnreadableError
+     */
+    it("should stop when a kept version is one this Sous cannot use", async () => {
+        const requires = lint({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } }, "1.4.1": {} });
+
+        await expect(resolveWanted([wanted()], context(requires, {}, { keep: { "tooling/lint": "1.4.0" } }))).rejects.toBeInstanceOf(PinnedRequirementError);
+        await expect(resolveWanted([wanted()], context(lint({ "1.4.0": { manifestFormatVersion: 3 } }), {}, { keep: { "tooling/lint": "1.4.0" } }))).rejects.toBeInstanceOf(PinnedFormatError);
+        await expect(
+            resolveWanted([wanted()], context(lint({ "1.4.0": {} }), {}, { keep: { "tooling/lint": "1.5.0" }, usability: usability("1.8.3", { pantry: { "tooling/lint": ["1.5.0"] } }) })),
+        ).rejects.toBeInstanceOf(PinnedUnreadableError);
+    });
+
+    /**
+     * resolveWanted should move a pinned version this Sous cannot use up to a newer one it can use,
+     * and never down: with only older usable versions, it stops.
+     *
+     * pinned 1.4.0 (requires >=1.9.0), 1.4.1 usable // -> 1.4.1
+     * pinned 1.4.0 (requires >=1.9.0), only 1.3.2 usable // -> PinnedRequirementError
+     */
+    it("should move a pinned unusable version up, and never down", async () => {
+        const pinned = { pinned: { "tooling/lint": "1.4.0" } };
+        const up = await resolveWanted([wanted()], context(lint({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } }, "1.4.1": {} }), {}, pinned));
+
+        expect(up.resolved[0]!.version).toBe("1.4.1");
+        await expect(resolveWanted([wanted()], context(lint({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } } }), {}, pinned))).rejects.toBeInstanceOf(PinnedRequirementError);
+    });
+
+    /**
+     * The pinned-version error should carry the maintainer's message, and leave out the choice to skip
+     * the checks when the pinned version cannot be read.
+     */
+    it("should word the pinned-version error with its choices", async () => {
+        const error = await resolveWanted([wanted()], context(lint({ "1.4.0": { requires: { sous: ">=1.9.0" } } }), {}, { keep: { "tooling/lint": "1.4.0" } })).catch((caught: unknown) => caught as Error);
+
+        expect(error.message).toBe(
+            [
+                "tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. That recipe requires Sous >=1.9.0; your current version of Sous (1.8.3) does not meet the requirement.",
+                "Before Sous can build configs for this project, you must do one of the following:",
+                "",
+                "  1. Update Sous to >=1.9.0 using the `sous upgrade` command (recommended)",
+                "  2. Disable Sous version dependency checks by adding `--skip-sous-version-checks`",
+                "  3. Remove the recipe from the project or via an override config.",
+            ].join("\n"),
+        );
+
+        const unreadable = await resolveWanted([wanted()], context(lint({ "1.4.0": { manifestFormatVersion: 3 } }), {}, { keep: { "tooling/lint": "1.4.0" } })).catch((caught: unknown) => caught as Error);
+
+        expect(unreadable.message).toBe(
+            [
+                "tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. That version uses Recipe Manifest Format Version 3, and your current version of Sous (1.8.3) only supports Recipe Manifest Format up to Version 1.",
+                "Before Sous can build configs for this project, you must do one of the following:",
+                "",
+                "  1. Update Sous using the `sous upgrade` command (recommended)",
+                "  2. Remove the recipe from the project or via an override config.",
+            ].join("\n"),
+        );
+    });
+
+    /**
+     * resolveWanted should resolve every other recipe of an index that left one version out: the gap
+     * fails nothing.
+     *
+     * pantry publishes tooling/lint 1.4.0 and tooling/fmt 2.0.0; tooling/lint 1.5.0 was left out
+     * // -> both resolve
+     */
+    it("should resolve the other recipes of an index with one unreadable version", async () => {
+        const pantry = index("pantry", { "tooling/lint": { "1.4.0": {} }, "tooling/fmt": { "2.0.0": {} } });
+        const result = await resolveWanted(
+            [wanted(), project("tooling", "fmt")],
+            context({ pantry }, {}, { usability: usability("1.8.3", { pantry: { "tooling/lint": ["1.5.0"] } }) }),
+        );
+
+        expect(result.resolved.map((recipe) => `${recipe.key}@${recipe.version}`)).toEqual(["tooling/fmt@2.0.0", "tooling/lint@1.4.0"]);
     });
 });

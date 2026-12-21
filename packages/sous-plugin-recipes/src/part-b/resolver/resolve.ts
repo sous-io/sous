@@ -14,10 +14,11 @@ import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { DependencyKind, IndexDependency, IndexFile, IndexVersion } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, RepoRef, SousRef } from "@sous-io/sous-plugin-refs/types";
-import type { MissingRepo, ResolvedPin, ResolvedRecipe, ResolveResult } from "../../types.js";
+import type { HeldBackVersion, MissingRepo, ResolvedPin, ResolvedRecipe, ResolveResult } from "../../types.js";
 import { PROJECT_HOLDER } from "../constants.js";
 import { identitySegments, publishedOrRetired, sortKeys, splitStoredKey } from "../support.js";
 import { recordedRange } from "./ranges.js";
+import { newestUnusable, noUsableVersionMessage, pinnedUnusableError, splitByUsability, type VersionUsability } from "./usability.js";
 
 /** One thing to resolve, in the resolver's own terms. */
 export interface Wanted {
@@ -87,6 +88,18 @@ export interface ResolveContext {
      * other holder's range chooses from (ADR 0049, decision 12).
      */
     readonly projectSettings?: (key: string, repo: string) => ProjectVersionSettings | undefined;
+    /**
+     * Which versions this Sous can use (`usability.ts`). Only those are chosen from; a newer version
+     * in range left out is returned in `heldBack`.
+     */
+    readonly usability: VersionUsability;
+    /**
+     * The versions the project's lockfile pins, by key. A pinned version this Sous cannot use is
+     * never replaced by an older one: a resolve takes a newer one it can use, or stops with the
+     * pinned-version error. One that is also kept (`keep`) stops at once, since a kept version does
+     * not move.
+     */
+    readonly pinned?: Readonly<Record<string, string>>;
 }
 
 /** The project's own version settings for one recipe. */
@@ -128,6 +141,7 @@ interface WorkItem {
 /** Resolves requests and the whole dependency closure beneath them. */
 export async function resolveWanted(requests: readonly WantedRequest[], context: ResolveContext): Promise<ResolveResult> {
     const resolved = new Map<string, Draft>();
+    const heldBack = new Map<string, HeldBackVersion>();
     const missingRepos = new Map<string, MissingRepo & { requiredBy: Array<{ ref: string; requestedBy: string }> }>();
     const unreadable = new Set<string>();
     const cycles: string[][] = [];
@@ -175,7 +189,7 @@ export async function resolveWanted(requests: readonly WantedRequest[], context:
             continue;
         }
 
-        const recipe = resolveRecipe(item, context, resolved);
+        const recipe = resolveRecipe(item, context, resolved, heldBack);
 
         resolved.set(recipe.key, recipe);
 
@@ -235,11 +249,18 @@ export async function resolveWanted(requests: readonly WantedRequest[], context:
         return recipe as ResolvedRecipe;
     });
 
+    const held = sortKeys(heldBack.keys())
+        .filter((key) => resolved.has(key))
+        .map((key) => heldBack.get(key)!);
+    const leftOut = context.usability.allLeftOut(context.indexes.keys());
+
     return {
         resolved: ordered,
         missingRepos: [...missingRepos.values()].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)),
         unreadable: sortKeys(unreadable),
         cycles,
+        ...(held.length === 0 ? {} : { heldBack: held }),
+        ...(leftOut.length === 0 ? {} : { leftOut }),
     };
 }
 
@@ -593,7 +614,7 @@ function expandNamespace(item: WorkItem, context: ResolveContext): WorkItem[] {
  * repository retired still resolves when it is named: its published versions are kept, so a
  * subscription or a dependency naming it keeps working. A namespace never reaches it.
  */
-function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<string, Draft>): Draft {
+function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<string, Draft>, heldBack: Map<string, HeldBackVersion>): Draft {
     const key = `${item.namespace}/${item.name}`;
     const candidates: string[] = [];
 
@@ -643,8 +664,9 @@ function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<st
     }
 
     const prerelease = (previous?.prerelease ?? false) || (item.prerelease ?? context.prerelease ?? false) || project?.prerelease === true;
-    const entry = limitedTo(key, published, project, prerelease);
-    const settled = settleVersions(key, entry, ranges, prerelease, context.keep?.[key], context.keepPins?.[key]);
+    const limited = limitedTo(key, published, project, prerelease);
+    const asked = [...ranges.map((one) => one.range), ...(project === undefined || project.range === "*" ? [] : [project.range])];
+    const { entry, settled } = settleUsable(key, repo, limited, ranges, asked, prerelease, context, heldBack);
     const version = settled.version;
     const versionEntry = entry.versions[version];
     const declares = indexDependencyLists(versionEntry);
@@ -692,6 +714,86 @@ function resolveRecipe(item: WorkItem, context: ResolveContext, resolved: Map<st
 }
 
 /**
+ * Settles a recipe's versions among those this Sous can use (`usability.ts`), and records in
+ * `heldBack` the newest version in range it cannot use when that changes what is taken. A kept
+ * version this Sous cannot use stops the resolve, as does a pinned one with nothing newer to take
+ * instead; when no version is usable, `NoUsableVersionError` names the newest one in range.
+ *
+ * @param asked - Every range in force at once: each holder's, and the project's own setting.
+ */
+function settleUsable(
+    key: string,
+    repo: string,
+    limited: IndexFile["recipes"][string],
+    ranges: readonly HolderRange[],
+    asked: readonly string[],
+    prerelease: boolean,
+    context: ResolveContext,
+    heldBack: Map<string, HeldBackVersion>,
+): { entry: IndexFile["recipes"][string]; settled: { version: string; pins: Record<string, string> } } {
+    const usability = context.usability;
+    const split = splitByUsability(limited.versions, context.usability.leftOut(repo, key), usability);
+    const allowed = (version: string, within: readonly string[]): boolean => within.every((range) => semver.satisfies(version, range, { includePrerelease: true }));
+    const stop = (version: string): never => {
+        throw pinnedUnusableError({ key, version, reason: split.unusable.get(version)!, sousVersion: usability.sousVersion }, "build");
+    };
+    const keep = context.keep?.[key];
+
+    // A kept version does not move, so one this Sous cannot use stops here while its ranges allow it.
+    if (keep !== undefined && split.unusable.has(keep) && allowed(keep, asked)) {
+        stop(keep);
+    }
+
+    for (const [holder, pinned] of Object.entries(context.keepPins?.[key] ?? {})) {
+        const holderRanges = ranges.filter((one) => one.requestedBy === holder).map((one) => one.range);
+
+        if (split.unusable.has(pinned) && allowed(pinned, holderRanges)) {
+            stop(pinned);
+        }
+    }
+
+    const entry = { ...limited, versions: split.usable };
+    let settled: { version: string; pins: Record<string, string> };
+
+    try {
+        settled = settleVersions(key, entry, ranges, prerelease, keep, context.keepPins?.[key]);
+    } catch (error) {
+        const newest = error instanceof NoVersionSatisfiesError ? newestUnusable(split.unusable, asked, prerelease) : undefined;
+
+        if (newest === undefined) {
+            throw error;
+        }
+
+        throw new NoUsableVersionError(key, ranges, noUsableVersionMessage(key, newest, split.unusable.get(newest)!, usability.sousVersion));
+    }
+
+    const pinned = context.pinned?.[key];
+
+    // A pinned version this Sous cannot use is never replaced by an older one.
+    if (pinned !== undefined && split.unusable.has(pinned) && allowed(pinned, asked) && semver.valid(pinned) !== null && semver.lt(settled.version, pinned)) {
+        stop(pinned);
+    }
+
+    const newest = keep === settled.version ? undefined : newestUnusable(split.unusable, asked, prerelease, settled.version);
+
+    if (newest === undefined) {
+        heldBack.delete(key);
+    } else {
+        heldBack.set(key, {
+            key,
+            repo,
+            version: newest,
+            reason: split.unusable.get(newest)!,
+            using: settled.version,
+            usingFormat: entry.versions[settled.version]?.manifestFormatVersion ?? 1,
+            sousVersion: usability.sousVersion,
+        });
+    }
+
+    return { entry, settled };
+}
+
+/**
  * A recipe's published versions, narrowed to the project's range setting for it, so every holder's
  * range chooses among those only. With no project range, or `*`, the entry is returned as it is.
  *
@@ -732,6 +834,16 @@ export class NoVersionSatisfiesError extends ConfigError {
         options: { details: string[] },
     ) {
         super(message, options);
+    }
+}
+
+/**
+ * No version this Sous can use satisfies every range asked of a recipe, while a version it cannot
+ * use does. The message names the newest such version and what it needs.
+ */
+export class NoUsableVersionError extends NoVersionSatisfiesError {
+    constructor(key: string, ranges: ReadonlyArray<{ readonly range: string; readonly requestedBy: string }>, message: string) {
+        super(key, ranges, message, { details: [] });
     }
 }
 

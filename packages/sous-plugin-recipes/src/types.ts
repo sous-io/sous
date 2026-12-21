@@ -928,6 +928,56 @@ export interface ResolveResult {
     readonly downloaded?: string[];
     /** With `download`: why each recipe still in `unreadable` could not be downloaded. */
     readonly downloadFailures?: ReadonlyArray<{ readonly key: string; readonly reason: string }>;
+    /**
+     * The recipes for which a newer version in range was left out because this Sous cannot use it,
+     * each with the version taken instead, by key. Absent or empty when none was. The command
+     * layer prints one sentence for each (`heldBackMessage`, `part-b/resolver/usability.ts`).
+     */
+    readonly heldBack?: readonly HeldBackVersion[];
+    /**
+     * Every version the indexes this resolve read publish in a form this Sous cannot read, so the
+     * index left it out, by repository, key and version. Absent or empty when there is none.
+     */
+    readonly leftOut?: readonly LeftOutVersion[];
+}
+
+/**
+ * Why this Sous cannot use one published version of a recipe:
+ *
+ * - `requires-sous`: its manifest's `requires.sous` (`range`) excludes the running Sous;
+ * - `manifest-format`: its manifest is in a newer Recipe Manifest Format Version (`found`) than
+ *   this Sous reads;
+ * - `unreadable-entry`: its index entry, or its manifest, cannot be read at all, so no reason is known.
+ */
+export type UnusableReason =
+    | { readonly kind: "requires-sous"; readonly range: string }
+    | { readonly kind: "manifest-format"; readonly found: number }
+    | { readonly kind: "unreadable-entry" };
+
+/** A newer version in range that a resolve left out, and the version it took instead. */
+export interface HeldBackVersion {
+    /** `namespace/recipe`. */
+    readonly key: string;
+    /** The repository's short name. */
+    readonly repo: string;
+    /** The newest version in range that this Sous cannot use. */
+    readonly version: string;
+    readonly reason: UnusableReason;
+    /** The version taken instead. */
+    readonly using: string;
+    /** The Recipe Manifest Format Version of the version taken instead. */
+    readonly usingFormat: number;
+    /** The running Sous's version. */
+    readonly sousVersion: string;
+}
+
+/** One version an index publishes in a form this Sous cannot read, so reading the index left it out. */
+export interface LeftOutVersion {
+    /** The repository's short name. */
+    readonly repo: string;
+    /** `namespace/recipe`. */
+    readonly key: string;
+    readonly version: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1630,8 +1680,11 @@ export interface DeclaredDependencies {
     readonly namespaces: Set<string>;
 }
 
-/** What a published version records beyond its hash, tag and date. */
-export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables" | "contents">;
+/**
+ * What a published version records beyond its hash, tag and date. `manifestFormatVersion` is
+ * present only above 1, and `requires` only when the manifest states one.
+ */
+export type VersionDescription = Pick<IndexVersion, "dependencies" | "depends" | "subscribes" | "recommends" | "variables" | "contents" | "manifestFormatVersion" | "requires">;
 
 /** One recommendation as a release records it, and whether its range is the default for a sibling. */
 export interface SettledRecommendation {

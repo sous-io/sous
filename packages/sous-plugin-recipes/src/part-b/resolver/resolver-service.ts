@@ -18,6 +18,7 @@ import { enabledSubscriptions, sortKeys } from "../support.js";
 import type { PartBRuntime } from "../runtime.js";
 import { projectRecipesOf } from "../project/project-recipes.js";
 import { NoVersionSatisfiesError, resolveWanted, UnknownRefError, wantedOf, type DependencyLists, type ProjectVersionSettings, type ResolverRepo, type WantedRequest } from "./resolve.js";
+import { createVersionUsability, sousVersionChecksSkipped, type IndexSource, type VersionUsability } from "./usability.js";
 
 /** `recipes.resolver`. */
 export class ResolverService implements RecipesResolver {
@@ -164,10 +165,14 @@ export class ResolverService implements RecipesResolver {
 
         const outsideHolders = new Set(this.projectRecipes().map((recipe) => recipe.id));
         const projectSettings = this.projectSettings();
+        const usability = this.usability(repos);
+        const pinned = this.pinnedVersions();
         const run = (indexes: ReadonlyMap<string, IndexFile>, checkedNow?: ReadonlySet<string>): Promise<ResolveResult> =>
             resolveWanted(wanted, {
                 indexes,
                 repos,
+                usability,
+                ...(pinned === undefined ? {} : { pinned }),
                 ...(projectSettings === undefined ? {} : { projectSettings }),
                 ...(outsideHolders.size === 0 ? {} : { outsideHolders }),
                 loadManifest: (recipe) => this.loadManifest(recipe),
@@ -199,6 +204,39 @@ export class ResolverService implements RecipesResolver {
 
             return run(fresh.found, fresh.checked);
         }
+    }
+
+    /**
+     * Which versions this Sous can use: the running Sous's version, whether Sous version checks are
+     * skipped, and the versions each repository's index left out as unreadable in this process
+     * (`formats.ignored`), matched to the repository by where its index was read from.
+     */
+    private usability(repos: Readonly<Record<string, ResolverRepo>>): VersionUsability {
+        const sources: Record<string, IndexSource> = {};
+
+        for (const [name, repo] of Object.entries(repos)) {
+            sources[name] = { name, url: repo.url, identity: repo.identity, cacheFile: this.runtime.indexCore().indexPath(repo.identity) };
+        }
+
+        const ignored = this.ctx.services.has("formats.ignored") ? this.ctx.services.get("formats.ignored") : undefined;
+
+        return createVersionUsability({
+            sousVersion: this.runtime.host.engine.app?.version ?? "0.0.0",
+            skipSousVersionChecks: sousVersionChecksSkipped(this.ctx.config),
+            sources,
+            ignored: () => ignored?.all() ?? [],
+        });
+    }
+
+    /** The versions the project's lockfile pins, by key, or `undefined` when there is no lock service (a stand-in engine). */
+    private pinnedVersions(): Record<string, string> | undefined {
+        if (!this.ctx.services.has("recipes.lock")) {
+            return undefined;
+        }
+
+        const lockfile = this.ctx.services.get("recipes.lock").read();
+
+        return Object.fromEntries(Object.entries(lockfile.recipes).map(([key, entry]) => [key, entry.version]));
     }
 
     /**
