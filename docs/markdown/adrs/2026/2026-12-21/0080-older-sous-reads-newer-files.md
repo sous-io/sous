@@ -1,6 +1,6 @@
 ---
 summary: Every file sous reads against a schema ignores what it does not know and keeps it on rewrite; each format has its own version; a file or recipe can require a Sous version and plugins, and an unmet requirement stops the command unless a skip flag is passed; sous reports ignored content only to whoever can fix the file.
-supersedes: ["0001: one `formatVersion: 1` shared by every file", "0007: every other machine-written format stays strict", "0044: item 7, a warning for every unknown key in any recipe manifest", "0030: the consequence that an older sous refuses a lockfile with a key it does not know", "0035: the consequence that the lockfile format is strict", "0033: an unregistered content kind is a ConfigError in a subscriber's project"]
+supersedes: ["0001: one `formatVersion: 1` shared by every file", "0007: every other machine-written format stays strict", "0044: item 7, a warning for every unknown key in any recipe manifest", "0030: the consequence that an older sous refuses a lockfile with a key it does not know", "0035: the consequence that the lockfile format is strict"]
 related: ["0079"]
 issues: [359, 302, 336]
 packages: ["sous-plugin-formats", "sous-plugin-api", "sous-plugin-recipes", "sous-plugin-config-files", "sous-plugin-authoring", "sous-plugin-cli", "sous-lib-core"]
@@ -39,9 +39,7 @@ on an older sous, or had to be designed around that. The maintainer proposed one
 
 1. **One rule for unknown content.** Every format leaves out a key it does not know, at any depth,
    and reads the rest. In lists and maps whose entries stand alone, an entry it cannot read is left
-   out alone. Keys starting `x-` are left out and never reported. A contents group whose kind no
-   plugin registers is left out of a subscriber's build with a warning, the same rule applied to
-   what no plugin would act on.
+   out alone. Keys starting `x-` are left out and never reported.
 2. **A version per format.** Each format carries its own `formatVersion`. An author raises it when
    leaving out the new content would make an older sous do the wrong thing; the older sous then
    refuses the file, unchanged, naming `sous upgrade`:

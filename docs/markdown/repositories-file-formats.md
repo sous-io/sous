@@ -239,9 +239,8 @@ into each coding tool's memories file by one line (see [Recipe memories](reposit
 each `config` file joins the subscriber's config, under the project's own files so the project wins; nothing takes `prompts` yet, and the build warns about a recipe that
 publishes them. `include` needs at least one glob, and both lists are recipe-relative.
 
-A subscriber's build leaves out a contents group whose kind no plugin registers, with a warning naming the
-kind and the recipe, and builds the rest; the groups left out are listed under the config key
-`recipes.leftOutContents`. `sous repo release` refuses such a kind when nothing the recipe names could
+A subscriber's build fails on a contents group whose kind no plugin registers, with an error naming the kind
+and the recipe and listing the kinds registered there. `sous repo release` refuses such a kind when nothing the recipe names could
 register it (no `requires.plugins`, no `subscribes`, no `plugin` of its own), and warns otherwise.
 
 ### Kinds for Claude Code
@@ -844,7 +843,6 @@ projectRecipes:            # the project's own recipes; both values are the defa
 | `projectRecipes` | fixed fields | `paths` and `exclude`: where the project's own recipes are, and which of them it leaves out; see [Your project's own recipes](project-recipes.md) |
 | `recipes.repository`, `recipes.namespaces` | fixed fields; a list | Written by sous while the config is built: the project's own `sous.repo.yaml` as `{ file, manifest }`, and each `sous.namespace.yaml` found above its own recipes as `{ file, dir, name?, description? }` |
 | `recipes.requirements` | a list | Written by sous while the config is built: one `{ recipe, version?, file, sous?, plugins? }` entry for each active recipe whose manifest states `requires`. `sous build` and `sous update` check the plugins in it before writing anything |
-| `recipes.leftOutContents` | a list | Written by sous while the config is built: one `{ recipe, kind, group }` entry for each `contents` group left out because no plugin registers its kind; `group` is the group's place in the manifest's `contents`. The build warns about each |
 
 A repository's `url` may be a URL or an absolute path to one on this machine, read by the `local` provider
 with identical trust. A hand-written entry is laid over sous's default field by field, so an entry holding

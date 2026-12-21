@@ -63,9 +63,8 @@ The kinds:
   `.claude/agents/` with their sub-folders kept. Only Claude Code receives them.
 
 A Sous plugin may register more kinds, so any lowercase, hyphenated name is accepted. A group
-whose kind no loaded plugin registers is left out of the subscriber's build with a warning naming
-the kind and the recipe (and listed under the config key `recipes.leftOutContents`);
-`sous repo release` refuses one when nothing the recipe names (`requires.plugins`, `subscribes`,
+whose kind no loaded plugin registers fails the subscriber's build, with an error naming the kind
+and the recipe; `sous repo release` refuses one when nothing the recipe names (`requires.plugins`, `subscribes`,
 its own `plugin`) could register it, and warns otherwise.
 
 ```yaml

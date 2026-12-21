@@ -85,8 +85,7 @@ with `~`: a lone `~` or a leading `~/` is the home directory. `~user/...` is lef
   `namespace/recipe`, or `/regex/` strings) order and filter the recipe memories that memory
   targets take.
 - `recipes.contents`, `recipes.handlers`, `recipes.namespaces`, `recipes.repository`,
-  `recipes.requirements` (what each active recipe `requires`), `recipes.leftOutContents` (contents
-  groups left out because no plugin registers their kind): filled in by sous from the active
+  `recipes.requirements` (what each active recipe `requires`): filled in by sous from the active
   recipes' manifests and the project's own repository files. Read them with `sous config get`; do
   not write them.
 - `store`: the machine-wide recipe store under the sous home. `maxBytes` (`1073741824`) is the size

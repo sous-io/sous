@@ -172,7 +172,7 @@ not own, such as a setting in `.claude/settings.json`, with a top-level `edits` 
 [Contents are config](repositories-file-formats.md#contents-are-config) and
 [Edits](repositories-file-formats.md#edits).
 
-A subscriber's build leaves out, with a warning, a contents group whose kind no plugin registers.
+A subscriber's build fails on a contents group whose kind no plugin registers.
 `sous repo release` refuses such a kind when nothing the recipe names could register it (no
 `requires.plugins`, no `subscribes`, no plugin of its own), and warns otherwise, so a typo such as
 `claude-code-plugn` is caught before it is published.
