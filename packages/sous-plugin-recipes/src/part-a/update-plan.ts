@@ -21,6 +21,7 @@ import { configuredSubscriptions, enabledSubscriptions, trustedRepos } from "./p
 import { markNew, outstandingRecommendations } from "./recommendations.js";
 import { compareBytewise, describeError, sortBytewise } from "./util.js";
 import { NoVersionSatisfiesError } from "../part-b/resolver/resolve.js";
+import { sousVersionFacts } from "../part-b/resolver/usability.js";
 import { IndexReadError, readFailureSentence } from "../part-b/index-cache/read-chain.js";
 import { publishedOrRetired } from "../part-b/support.js";
 
@@ -207,6 +208,7 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
             return { name, index, ...(url === undefined ? {} : { url }), ...(identity === undefined ? {} : { identity }) };
         }),
         lock: lockService.read(),
+        usability: sousVersionFacts(ctx.engine, ctx.config),
         subscriptions: [],
     };
     const scope = await resolveUpdateScope(ctx, input, catalog);

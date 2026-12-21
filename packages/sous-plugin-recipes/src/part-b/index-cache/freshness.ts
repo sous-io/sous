@@ -8,6 +8,7 @@ import semver from "semver";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { DEFAULT_FRESHNESS_SECONDS, PROJECT_HOLDER } from "../constants.js";
 import { intersectRanges } from "../resolver/ranges.js";
+import { whyUnusable, type SousVersionFacts } from "../resolver/usability.js";
 
 /** What decides whether to look upstream. */
 export interface FreshnessInput {
@@ -59,10 +60,11 @@ export interface NewerVersion {
 }
 
 /**
- * A newer version of a locked recipe that still satisfies its range, or `undefined`. It never
- * widens the range, so a dependency's constraint still holds.
+ * A newer version of a locked recipe that still satisfies its range and that this Sous can use
+ * (`whyUnusable`), or `undefined`. It never widens the range, so a dependency's constraint still
+ * holds. Without `usability`, every published version counts as usable.
  */
-export function findNewerInRange(options: { index: IndexFile; key: string; lockedVersion: string; range?: string; prerelease?: boolean }): NewerVersion | undefined {
+export function findNewerInRange(options: { index: IndexFile; key: string; lockedVersion: string; range?: string; prerelease?: boolean; usability?: SousVersionFacts }): NewerVersion | undefined {
     const entry = options.index.recipes[options.key];
 
     if (entry === undefined) {
@@ -72,6 +74,10 @@ export function findNewerInRange(options: { index: IndexFile; key: string; locke
     const prerelease = options.prerelease ?? false;
     const candidates = Object.keys(entry.versions).filter((version) => {
         if (!prerelease && entry.versions[version].prerelease === true) {
+            return false;
+        }
+
+        if (options.usability !== undefined && whyUnusable(entry.versions[version], options.usability) !== undefined) {
             return false;
         }
 

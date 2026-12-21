@@ -57,6 +57,20 @@ describe("findNewerInRange", () => {
         expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0" })).toBeUndefined();
         expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", prerelease: true })?.to).toBe("1.1.0-beta.1");
     });
+
+    /**
+     * findNewerInRange should offer only a version this Sous can use, leaving out one whose
+     * requires.sous excludes it.
+     *
+     * 1.0.0 locked, 1.1.0 usable, 1.2.0 requires >=1.9.0, on Sous 1.8.3 // -> 1.1.0
+     */
+    it("should leave out a version this Sous cannot use", () => {
+        const published = index({ "1.0.0": false, "1.1.0": false, "1.2.0": false });
+
+        published.recipes["w/a"]!.versions["1.2.0"]!.requires = { sous: ">=1.9.0" };
+
+        expect(findNewerInRange({ index: published, key: "w/a", lockedVersion: "1.0.0", usability: { sousVersion: "1.8.3", skipSousVersionChecks: false } })?.to).toBe("1.1.0");
+    });
 });
 
 describe("effectiveRangeForHolders", () => {

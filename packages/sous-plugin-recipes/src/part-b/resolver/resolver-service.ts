@@ -18,7 +18,7 @@ import { enabledSubscriptions, sortKeys } from "../support.js";
 import type { PartBRuntime } from "../runtime.js";
 import { projectRecipesOf } from "../project/project-recipes.js";
 import { NoVersionSatisfiesError, resolveWanted, UnknownRefError, wantedOf, type DependencyLists, type ProjectVersionSettings, type ResolverRepo, type WantedRequest } from "./resolve.js";
-import { createVersionUsability, sousVersionChecksSkipped, type IndexSource, type VersionUsability } from "./usability.js";
+import { createVersionUsability, sousVersionFacts, type IndexSource, type VersionUsability } from "./usability.js";
 
 /** `recipes.resolver`. */
 export class ResolverService implements RecipesResolver {
@@ -221,8 +221,7 @@ export class ResolverService implements RecipesResolver {
         const ignored = this.ctx.services.has("formats.ignored") ? this.ctx.services.get("formats.ignored") : undefined;
 
         return createVersionUsability({
-            sousVersion: this.runtime.host.engine.app?.version ?? "0.0.0",
-            skipSousVersionChecks: sousVersionChecksSkipped(this.ctx.config),
+            ...sousVersionFacts(this.runtime.host.engine, this.ctx.config),
             sources,
             ignored: () => ignored?.all() ?? [],
         });

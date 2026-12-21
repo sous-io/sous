@@ -67,6 +67,7 @@ import { needUrlError, trustEntry } from "../trust.js";
 import { describeUpdateScope, emptyUpdateHeadline, isEmptyUpdate, planUpdate, resolveTogether } from "../update-plan.js";
 import { describeError, nowIso, proposeRepoName, resolvedAtPin, sortBytewise } from "../util.js";
 import { publishedOrRetired } from "../../part-b/support.js";
+import { sousVersionFacts } from "../../part-b/resolver/usability.js";
 import { subscriptionListOutputs } from "./catalog-outputs.js";
 import { settingInEffect } from "../settings/version-setting-entities.js";
 import {
@@ -787,6 +788,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
     };
 
     const listings: SubscriptionListing[] = [];
+    const usability = sousVersionFacts(ctx.engine, ctx.config);
 
     for (const key of sortBytewise(Object.keys(configured))) {
         const entry = configured[key]!;
@@ -800,7 +802,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
                 const inRange = Object.fromEntries(
                     Object.entries(versions).filter(([version]) => semver.satisfies(version, entry.range ?? "*", { includePrerelease: entry.prerelease === true, loose: true })),
                 );
-                const best = latestVersion(inRange);
+                const best = latestVersion(inRange, usability);
 
                 if (best !== undefined && semver.valid(pin.version, { loose: true }) !== null && semver.gt(best, pin.version, { loose: true })) {
                     newer.push({ key: pin.key, version: best });
@@ -812,7 +814,7 @@ export async function listSubscriptions(input: BrowsingFlags, ctx: Context): Pro
 
         for (const pin of pinned) {
             const index = (await indexOf(lock.recipes[pin.key]!.repo))?.index;
-            const best = latestVersion((index === undefined ? undefined : publishedOrRetired(index, pin.key)?.entry.versions) ?? {});
+            const best = latestVersion((index === undefined ? undefined : publishedOrRetired(index, pin.key)?.entry.versions) ?? {}, usability);
 
             latest.push({ key: pin.key, ...(best === undefined ? {} : { version: best }) });
         }

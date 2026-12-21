@@ -19,6 +19,7 @@ import type { BrowsingFlags, CachedIndex, NamespaceSource, ProjectNamespaceDecla
 import { PROJECT_NAMESPACES_KEY, PROJECT_RECIPES_REPO, PROJECT_REPOSITORY_KEY } from "../part-b/constants.js";
 import { projectRecipesOf } from "../part-b/project/project-recipes.js";
 import type { IndexCacheCore } from "../part-b/index-cache/index-cache.js";
+import { sousVersionFacts } from "../part-b/resolver/usability.js";
 import { findInCatalog, narrowToInstalled, type CatalogInputs, type CatalogMatch, type CatalogRepo, type ProjectCatalog, type RecipeLocation } from "./catalog.js";
 import { isBuiltInEntry } from "./defaults.js";
 import { destinationsFor } from "./destinations.js";
@@ -37,7 +38,7 @@ export interface CatalogContext {
     readonly sources: ReadonlyMap<string, CachedIndex>;
 }
 
-type Reader = Pick<Context, "config" | "services"> & Partial<Pick<Context, "entities" | "project">>;
+type Reader = Pick<Context, "config" | "services"> & Partial<Pick<Context, "entities" | "project" | "engine">>;
 
 /** The trusted repositories in the order a one-word ref searches them: built-in first, then config order. */
 export function repoSearchOrder(ctx: Pick<Context, "config">): string[] {
@@ -149,6 +150,7 @@ export async function loadCatalog(ctx: Reader, flags: BrowsingFlags = {}): Promi
     const inputs: CatalogInputs = {
         repos,
         lock,
+        usability: sousVersionFacts(ctx.engine, ctx.config),
         subscriptions: Object.keys(enabledSubscriptions(ctx.config)).sort(),
         linked,
         ...(ctx.entities === undefined ? {} : { destinationsFor: (kind: string) => destinationsFor({ entities: ctx.entities!, config: ctx.config, project: ctx.project, services: ctx.services }, kind) }),

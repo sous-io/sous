@@ -88,12 +88,14 @@ describe("pinnedUnusableMessage()", () => {
      * give no choice to skip the checks for a version that cannot be read.
      */
     it("should word the update variant for an unreadable index entry", () => {
-        expect(pinnedUnusableMessage({ key: "tooling/lint", version: "1.5.0", reason: { kind: "unreadable-entry" }, sousVersion: "1.8.3" }, "update")).toBe(
+        const { message, details } = pinnedUnusableMessage({ key: "tooling/lint", version: "1.5.0", reason: { kind: "unreadable-entry" }, sousVersion: "1.8.3" }, "update");
+
+        expect([message, ...details].join("\n")).toBe(
             [
                 "tooling/lint is pinned at 1.5.0 for this project, via the project lockfile. That version is published in a form your current version of Sous (1.8.3) cannot read.",
                 "Before Sous can update this project, you must do one of the following:",
                 "",
-                "  1. Update Sous using the `sous upgrade` command (recommended)",
+                "  1. Update Sous to a newer version using the `sous upgrade` command (recommended)",
                 "  2. Remove the recipe from the project or via an override config.",
             ].join("\n"),
         );

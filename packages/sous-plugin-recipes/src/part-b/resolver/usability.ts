@@ -11,7 +11,7 @@
  */
 
 import semver from "semver";
-import { ConfigError, NeedsNewerSousError, SousRequirementError, type ConfigBuilder, type ConfigReader } from "@sous-io/sous-plugin-api";
+import { ConfigError, NeedsNewerSousError, SousRequirementError, sousRequirementChoices, type ConfigBuilder, type ConfigReader } from "@sous-io/sous-plugin-api";
 import { RECIPE_MANIFEST_FORMAT_VERSION, satisfiesRequirement } from "@sous-io/sous-plugin-formats";
 import type { IgnoredInFile, IndexVersion } from "@sous-io/sous-plugin-formats/types";
 import type { HeldBackVersion, LeftOutVersion, UnusableReason } from "../../types.js";
@@ -31,12 +31,24 @@ export function sousVersionChecksSkipped(_config: ConfigReader | ConfigBuilder):
     return false;
 }
 
-/** What deciding whether a version is usable reads. */
-export interface VersionUsability {
+/** What deciding whether a published version entry is usable reads about this run. */
+export interface SousVersionFacts {
     /** The running Sous's version. */
     readonly sousVersion: string;
     /** `sousVersionChecksSkipped` for this run. */
     readonly skipSousVersionChecks: boolean;
+}
+
+/**
+ * The running Sous's version (the engine's `app.version`; `0.0.0` for an engine that names none)
+ * and whether Sous version checks are skipped in this run.
+ */
+export function sousVersionFacts(engine: { readonly app?: { readonly version: string } } | undefined, config: ConfigReader | ConfigBuilder): SousVersionFacts {
+    return { sousVersion: engine?.app?.version ?? "0.0.0", skipSousVersionChecks: sousVersionChecksSkipped(config) };
+}
+
+/** What deciding whether a version is usable reads, the versions each index left out included. */
+export interface VersionUsability extends SousVersionFacts {
     /** The versions of a recipe a repository publishes that its index left out as unreadable. */
     leftOut(repo: string, key: string): readonly string[];
     /** Every version the indexes of these repositories left out as unreadable. */
@@ -57,7 +69,7 @@ export type UsabilityFacts = Pick<IndexVersion, "manifestFormatVersion" | "requi
  * whyUnusable(undefined, usability);                    // -> { kind: "unreadable-entry" }
  * ```
  */
-export function whyUnusable(entry: UsabilityFacts | undefined, usability: Pick<VersionUsability, "sousVersion" | "skipSousVersionChecks">): UnusableReason | undefined {
+export function whyUnusable(entry: UsabilityFacts | undefined, usability: SousVersionFacts): UnusableReason | undefined {
     if (entry === undefined) {
         return { kind: "unreadable-entry" };
     }
@@ -97,7 +109,7 @@ export interface SplitVersions<Entry> {
 export function splitByUsability<Entry extends UsabilityFacts>(
     versions: Readonly<Record<string, Entry>>,
     leftOut: readonly string[],
-    usability: Pick<VersionUsability, "sousVersion" | "skipSousVersionChecks">,
+    usability: SousVersionFacts,
 ): SplitVersions<Entry> {
     const usable: Record<string, Entry> = {};
     const unusable = new Map<string, UnusableReason>();
@@ -209,9 +221,7 @@ export function leftOutVersionsOf(items: readonly IgnoredInFile[], source: Index
 }
 
 /** What `createVersionUsability` reads. */
-export interface VersionUsabilityInput {
-    readonly sousVersion: string;
-    readonly skipSousVersionChecks: boolean;
+export interface VersionUsabilityInput extends SousVersionFacts {
     /** The repositories whose indexes may be read, by short name. */
     readonly sources: Readonly<Record<string, IndexSource>>;
     /** What the parsers left out so far in this process (`formats.ignored`); read on every question. */
@@ -319,9 +329,9 @@ export interface PinnedUnusableFacts {
 export type PinnedUnusablePurpose = "build" | "update";
 
 /**
- * The message that stops a command whose lockfile pins a version this Sous cannot use. A version
- * whose manifest or index entry cannot be read gets no choice to skip the Sous version checks: no
- * flag makes it readable.
+ * The message that stops a command whose lockfile pins a version this Sous cannot use, and the
+ * choices under it (`sousRequirementChoices`). A version whose manifest or index entry cannot be
+ * read gets no choice to skip the Sous version checks: no flag makes it readable.
  *
  * ```text
  * tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. That recipe requires Sous >=1.9.0; your current version of Sous (1.8.3) does not meet the requirement.
@@ -332,21 +342,21 @@ export type PinnedUnusablePurpose = "build" | "update";
  *   3. Remove the recipe from the project or via an override config.
  * ```
  */
-export function pinnedUnusableMessage(facts: PinnedUnusableFacts, purpose: PinnedUnusablePurpose): string {
+export function pinnedUnusableMessage(facts: PinnedUnusableFacts, purpose: PinnedUnusablePurpose): { message: string; details: string[] } {
     const opening = `${facts.key} is pinned at ${facts.version} for this project, via the project lockfile.`;
-    const before = purpose === "update" ? "Before Sous can update this project, you must do one of the following:" : "Before Sous can build configs for this project, you must do one of the following:";
-    const remove = "Remove the recipe from the project or via an override config.";
     const reason = facts.reason;
+    const choices = {
+        blocked: purpose === "update" ? "update this project" : "build configs for this project",
+        otherwise: "Remove the recipe from the project or via an override config.",
+    };
 
     if (reason.kind === "requires-sous") {
-        return [
-            `${opening} That recipe requires Sous ${reason.range}; your current version of Sous (${facts.sousVersion}) does not meet the requirement.`,
-            before,
-            "",
-            `  1. Update Sous to ${reason.range} using the \`sous upgrade\` command (recommended)`,
-            "  2. Disable Sous version dependency checks by adding `--skip-sous-version-checks`",
-            `  3. ${remove}`,
-        ].join("\n");
+        const runningIsNewer = semver.validRange(reason.range) !== null && semver.gtr(facts.sousVersion, reason.range, { includePrerelease: true });
+
+        return {
+            message: `${opening} That recipe requires Sous ${reason.range}; your current version of Sous (${facts.sousVersion}) does not meet the requirement.`,
+            details: sousRequirementChoices({ range: reason.range, runningIsNewer, ...choices }),
+        };
     }
 
     const unreadable =
@@ -354,7 +364,7 @@ export function pinnedUnusableMessage(facts: PinnedUnusableFacts, purpose: Pinne
             ? `That version uses Recipe Manifest Format Version ${reason.found}, and your current version of Sous (${facts.sousVersion}) only supports ${MANIFEST_FORMAT} up to Version ${RECIPE_MANIFEST_FORMAT_VERSION}.`
             : `That version is published in a form your current version of Sous (${facts.sousVersion}) cannot read.`;
 
-    return [`${opening} ${unreadable}`, before, "", "  1. Update Sous using the `sous upgrade` command (recommended)", `  2. ${remove}`].join("\n");
+    return { message: `${opening} ${unreadable}`, details: sousRequirementChoices({ range: "a newer version", skippable: false, ...choices }) };
 }
 
 /** The lockfile pins a version whose `requires.sous` excludes this Sous. */
@@ -363,8 +373,9 @@ export class PinnedRequirementError extends SousRequirementError {
         readonly pinned: PinnedUnusableFacts & { readonly reason: { readonly kind: "requires-sous"; readonly range: string } },
         readonly purpose: PinnedUnusablePurpose,
     ) {
-        super({ subject: pinned.key, range: pinned.reason.range, running: pinned.sousVersion });
-        this.message = pinnedUnusableMessage(pinned, purpose);
+        const { message, details } = pinnedUnusableMessage(pinned, purpose);
+
+        super(message, { subject: pinned.key, range: pinned.reason.range, running: pinned.sousVersion }, { details });
     }
 }
 
@@ -374,24 +385,31 @@ export class PinnedFormatError extends NeedsNewerSousError {
         readonly pinned: PinnedUnusableFacts & { readonly reason: { readonly kind: "manifest-format"; readonly found: number } },
         readonly purpose: PinnedUnusablePurpose,
     ) {
-        super({
-            file: pinned.file ?? `the index entry of ${pinned.key} ${pinned.version}`,
-            format: "Recipe Manifest",
-            found: pinned.reason.found,
-            newest: RECIPE_MANIFEST_FORMAT_VERSION,
-            running: pinned.sousVersion,
-        });
-        this.message = pinnedUnusableMessage(pinned, purpose);
+        const { message, details } = pinnedUnusableMessage(pinned, purpose);
+
+        super(
+            {
+                file: pinned.file ?? `the index entry of ${pinned.key} ${pinned.version}`,
+                format: "Recipe Manifest",
+                found: pinned.reason.found,
+                newest: RECIPE_MANIFEST_FORMAT_VERSION,
+                running: pinned.sousVersion,
+            },
+            { details },
+        );
+        this.message = message;
     }
 }
 
-/** The lockfile pins a version whose index entry this Sous cannot read at all. */
+/** The lockfile pins a version whose index entry, or whose files, this Sous cannot read at all. */
 export class PinnedUnreadableError extends ConfigError {
     constructor(
         readonly pinned: PinnedUnusableFacts,
         readonly purpose: PinnedUnusablePurpose,
     ) {
-        super(pinnedUnusableMessage(pinned, purpose));
+        const { message, details } = pinnedUnusableMessage(pinned, purpose);
+
+        super(message, { details });
     }
 }
 

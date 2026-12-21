@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ConfigError } from "@sous-io/sous-plugin-api";
 import type { IndexFile, IndexVersion } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
 import { indexDependencyLists, isConfirmedByRecord, NoVersionSatisfiesError, pickVersion, proposeRepoName, resolveWanted, settleBrowsed, settleVersions, UnknownRefError, wantedOf, type DependencyLists, type ResolveContext, type WantedRequest } from "./resolve.js";
@@ -843,9 +844,9 @@ describe("resolveWanted: versions this Sous cannot use", () => {
      * the checks when the pinned version cannot be read.
      */
     it("should word the pinned-version error with its choices", async () => {
-        const error = await resolveWanted([wanted()], context(lint({ "1.4.0": { requires: { sous: ">=1.9.0" } } }), {}, { keep: { "tooling/lint": "1.4.0" } })).catch((caught: unknown) => caught as Error);
+        const error = await resolveWanted([wanted()], context(lint({ "1.4.0": { requires: { sous: ">=1.9.0" } } }), {}, { keep: { "tooling/lint": "1.4.0" } })).then(() => undefined, (caught: unknown) => caught as ConfigError);
 
-        expect(error.message).toBe(
+        expect([error!.message, ...error!.details].join("\n")).toBe(
             [
                 "tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. That recipe requires Sous >=1.9.0; your current version of Sous (1.8.3) does not meet the requirement.",
                 "Before Sous can build configs for this project, you must do one of the following:",
@@ -856,14 +857,14 @@ describe("resolveWanted: versions this Sous cannot use", () => {
             ].join("\n"),
         );
 
-        const unreadable = await resolveWanted([wanted()], context(lint({ "1.4.0": { manifestFormatVersion: 3 } }), {}, { keep: { "tooling/lint": "1.4.0" } })).catch((caught: unknown) => caught as Error);
+        const unreadable = await resolveWanted([wanted()], context(lint({ "1.4.0": { manifestFormatVersion: 3 } }), {}, { keep: { "tooling/lint": "1.4.0" } })).then(() => undefined, (caught: unknown) => caught as ConfigError);
 
-        expect(unreadable.message).toBe(
+        expect([unreadable!.message, ...unreadable!.details].join("\n")).toBe(
             [
                 "tooling/lint is pinned at 1.4.0 for this project, via the project lockfile. That version uses Recipe Manifest Format Version 3, and your current version of Sous (1.8.3) only supports Recipe Manifest Format up to Version 1.",
                 "Before Sous can build configs for this project, you must do one of the following:",
                 "",
-                "  1. Update Sous using the `sous upgrade` command (recommended)",
+                "  1. Update Sous to a newer version using the `sous upgrade` command (recommended)",
                 "  2. Remove the recipe from the project or via an override config.",
             ].join("\n"),
         );
