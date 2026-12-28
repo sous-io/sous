@@ -14,6 +14,7 @@ import {
   requireRepoManifest,
   createManifests,
 } from "./manifests.js";
+import { createIgnoredRecord } from "./ignored.js";
 import { isConfigError } from "../test/errors.js";
 
 /**
@@ -349,20 +350,23 @@ describe("createManifests() (formats.manifests)", () => {
 
   /**
    * A recipe manifest holding a key this sous does not know is still read; the
-   * key is dropped and the found manifest carries a warning for the command
-   * layer to show. A manifest with nothing unknown carries no `warnings`.
+   * key is dropped, and the found manifest lists it, with its file, for another
+   * plugin to report; the record given (`formats.ignored`) gets it too. A
+   * manifest with nothing unknown lists nothing.
    */
-  it("should read a recipe manifest with an unknown key and carry its warning", async () => {
+  it("should read a recipe manifest with an unknown key and list it", async () => {
     const file = write("w/sous.recipe.yaml", `${recipeYaml}futureKey: true
 `);
-    const found = await createManifests().readRecipe(path.dirname(file));
+    const record = createIgnoredRecord();
+    const found = await createManifests({ ignored: () => record }).readRecipe(path.dirname(file));
+    const item = { file, format: "recipe manifest", path: "futureKey", kind: "key", reason: "this version of Sous does not know the key 'futureKey'" };
 
     expect(found?.manifest).not.toHaveProperty("futureKey");
-    expect(found?.warnings).toHaveLength(1);
-    expect(found?.warnings?.[0]).toContain(`The recipe manifest at ${file} has the key 'futureKey'`);
+    expect(found?.ignored).toEqual([item]);
+    expect(record.all()).toEqual([item]);
 
     const plain = write("p/sous.recipe.yaml", recipeYaml);
-    expect(await createManifests().readRecipe(path.dirname(plain))).not.toHaveProperty("warnings");
+    expect((await createManifests().readRecipe(path.dirname(plain)))?.ignored).toEqual([]);
   });
 
   /** A repo manifest is read the same way. */
@@ -400,6 +404,7 @@ describe("createManifests() (formats.manifests)", () => {
     expect(await manifests.readNamespace(path.dirname(file))).toEqual({
       path: file,
       manifest: { name: "tooling", description: "Team tools." },
+      ignored: [],
     });
     expect(await manifests.readNamespace(tmp.path)).toBeUndefined();
   });

@@ -1,5 +1,5 @@
-import { inContinuousIntegration, IntentOutputs, type Context } from "@sous-io/sous-plugin-api";
-import type { LockDiff, RecipesIndexCache, RecipesLock, RecipesResolver, RecipesVersions, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
+import { inContinuousIntegration, IntentOutputs, needsNewerSous, type Context } from "@sous-io/sous-plugin-api";
+import type { HeldBackVersion, LockDiff, PinnedUnusableStop, RecipesIndexCache, RecipesLock, RecipesResolver, RecipesVersions, ResolvedRecipe, ResolveResult, RestoreReport, SubscriptionEntry, VersionChanges } from "@sous-io/sous-plugin-recipes/types";
 import semver from "semver";
 import type { BuildPrepareInput, BuildPrepareResult } from "./types.js";
 
@@ -45,8 +45,11 @@ export const NOTHING_RESTORED: RestoreReport = Object.freeze({ restored: [], alr
  * A dry run reads upstream exactly when the real run would and writes nothing: the index cache
  * keeps what it read in memory and what it downloads goes to a temporary directory
  * (`recipes.index-cache`), so it shows what a real build would lock and move. A failed upstream check is reported and then
- * ignored, because a build must not depend on the network being up. When the lockfile changed, the
- * config is marked changed, so the next chain sees the recipes it now pins.
+ * ignored, because a build must not depend on the network being up; an error saying the project
+ * needs a newer Sous, or that the lockfile pins a version this Sous cannot use, stops the build
+ * instead, with its own message. Every newer version in range that a resolve it writes held back,
+ * because this Sous cannot use it, is said once. When the lockfile changed, the config is marked
+ * changed, so the next chain sees the recipes it now pins.
  */
 export async function prepare(input: BuildPrepareInput, ctx: Context): Promise<IntentOutputs<BuildPrepareResult>> {
     // Internal: what it did is reported by `build` as it runs, so it returns the result as data only.
@@ -71,6 +74,8 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
     warnAboutDisagreements(versions, ctx);
 
+    const heldBack = heldBackReporter(ctx);
+
     // 1b. `--latest`: every trusted index is read upstream now, whatever its age, and cached (kept in
     // memory by a dry run), so locking, always-pull and the newer-version report all use it.
     const refreshed = input.latest === true && input.offline !== true ? await readLatest(ctx) : undefined;
@@ -86,9 +91,10 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         try {
             // A recipe whose index does not record what it depends on is downloaded to read it
             // (by a dry run too, into its temporary directory).
-            const resolved = await resolver.resolveSubscriptions({ ...lock.held(current), download: true });
+            const resolved = await resolver.resolveSubscriptions({ ...lock.held(current), download: true, checks: ctx });
 
             warnAboutProblems(resolved, ctx);
+            heldBack.report(resolved.heldBack);
 
             // A lockfile written without an unread recipe's dependencies would drop their pins (#291).
             if (resolved.unreadable.length === 0) {
@@ -100,6 +106,10 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
                 ctx.reporter.problem(unreadableNotWritten(resolved.unreadable));
             }
         } catch (error) {
+            if (stopsTheBuild(error)) {
+                throw error;
+            }
+
             const keys = [...unlocked.map(([key]) => `'${key}'`), ...outOfRange.map((key) => `'${key}'`), ...(projectChanged ? ["what this project's own recipes depend on"] : [])].join(", ");
 
             ctx.reporter.problem(`Sous could not work out which version of ${keys} to use, so nothing from it was compiled.`, { cause: describe(error) });
@@ -113,6 +123,10 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
         try {
             restored = await lock.restore();
         } catch (error) {
+            if (stopsTheBuild(error)) {
+                throw error;
+            }
+
             ctx.reporter.problem(`Sous could not restore the recipes this project's lockfile pins.`, { cause: describe(error) });
         }
     }
@@ -138,11 +152,13 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
 
             const movedKeys = new Set(upstream.moved.map((change) => change.key));
             try {
-                const resolved = await resolver.resolveSubscriptions({ ...lock.held(current, movedKeys), download: true });
+                const resolved = await resolver.resolveSubscriptions({ ...lock.held(current, movedKeys), download: true, checks: ctx });
 
                 if (resolved.unreadable.length > 0) {
                     throw new Error(unreadableNotWritten(resolved.unreadable));
                 }
+
+                heldBack.report(resolved.heldBack);
 
                 const next = lock.fromResolved(resolved.resolved, current);
 
@@ -154,6 +170,10 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
                     restored = mergeRestores(restored, await lock.restore({ keys: [...movedKeys] }));
                 }
             } catch (error) {
+                if (stopsTheBuild(error)) {
+                    throw error;
+                }
+
                 ctx.reporter.problem(`Sous could not move to the newer recipe versions, so this build uses the versions it already had.`, { cause: describe(error) });
             }
         }
@@ -199,6 +219,36 @@ async function prepareProject(input: BuildPrepareInput, ctx: Context): Promise<B
     await ctx.emit("build.prepared", result);
 
     return result;
+}
+
+/**
+ * Whether an error must stop the build rather than be printed as a problem: the project needs a
+ * newer Sous (`needsNewerSous`), or the lockfile pins a version this Sous cannot use
+ * (`PinnedUnusableStop`, recognized by its `pinned` facts), whose message says what to do.
+ */
+function stopsTheBuild(error: unknown): boolean {
+    return needsNewerSous(error) || (typeof error === "object" && error !== null && (error as Partial<PinnedUnusableStop>).pinned !== undefined);
+}
+
+/**
+ * Prints, once each, the sentence for every newer version in range a resolve that this build
+ * writes left out because this Sous cannot use it (`HeldBackVersion.message`). The upstream check's
+ * own resolve, which only looks, says nothing: its newest versions move only through always-pull,
+ * whose resolve reports them.
+ */
+function heldBackReporter(ctx: Context): { report(held: readonly HeldBackVersion[] | undefined): void } {
+    const said = new Set<string>();
+
+    return {
+        report(held) {
+            for (const one of held ?? []) {
+                if (!said.has(one.message)) {
+                    said.add(one.message);
+                    ctx.reporter.warning(one.message);
+                }
+            }
+        },
+    };
 }
 
 /** A newer version of one locked version; `holder` is set for a version pinned for that holder alone. */
@@ -305,8 +355,12 @@ async function checkUpstream(ctx: Context, current: Lockfile, versions: RecipesV
     let latest: ResolveResult;
 
     try {
-        latest = await ctx.services.get("recipes.resolver").resolveSubscriptions({ quiet: true });
+        latest = await ctx.services.get("recipes.resolver").resolveSubscriptions({ quiet: true, checks: ctx });
     } catch (error) {
+        if (stopsTheBuild(error)) {
+            throw error;
+        }
+
         ctx.reporter.problem(`Sous could not work out the newest recipe versions, so this build uses the versions it already had.`, { cause: describe(error) });
 
         return report;

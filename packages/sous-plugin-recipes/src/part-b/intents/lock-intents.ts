@@ -32,7 +32,7 @@ import { plural } from "../support.js";
 export async function rebuildLock(input: LockRebuildInput, ctx: Context): Promise<IntentOutputs<LockRebuildResult>> {
     const lock = ctx.services.get("recipes.lock");
     const resolver = ctx.services.get("recipes.resolver");
-    const result = await resolver.resolveSubscriptions({ download: true });
+    const result = await resolver.resolveSubscriptions({ download: true, checks: ctx });
 
     if (result.missingRepos.length > 0) {
         throw new ConfigError(`This project's subscriptions need ${result.missingRepos.length === 1 ? "a repository" : "repositories"} it does not trust, so the lockfile cannot be rebuilt.`, {

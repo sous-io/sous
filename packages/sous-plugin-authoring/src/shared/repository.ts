@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { possibleContentKinds, RECOMMENDATION_REASON_MAX_LENGTH, recommendationsOf } from "@sous-io/sous-plugin-formats";
 import type { FoundNamespaceFile, NamespaceSource, PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
@@ -192,6 +193,41 @@ export function checkManifestFeatures(rootDir: string, recipes: readonly Validat
     );
 }
 
+/**
+ * A warning for each recipe whose `requires.sous` is one exact version (`"1.9.0"`, `"=1.9.0"`): it
+ * means that version alone, so every later Sous refuses the recipe. It is the author's choice, so
+ * it never stops a release.
+ *
+ * ```ts
+ * checkExactSousRequirement("/work/recipes", [lint]); // lint's manifest has `requires: { sous: "1.9.0" }`
+ * // -> [{ level: "warning", recipe: "tooling/lint", where: "recipes/lint/sous.recipe.yaml requires.sous",
+ * //       message: 'tooling/lint sets requires.sous to "1.9.0", which means exactly Sous 1.9.0, so every later version of Sous refuses it. ...' }]
+ * ```
+ */
+export function checkExactSousRequirement(rootDir: string, recipes: readonly ValidatedRecipe[]): ReleaseProblem[] {
+    return recipes.flatMap((recipe): ReleaseProblem[] => {
+        // Read as written: the stored range may already be normalized.
+        const requires = (recipe.raw as { requires?: { sous?: unknown } } | undefined)?.requires;
+        const written = typeof requires === "object" && requires !== null ? requires.sous : undefined;
+        const exact = typeof written === "string" ? semver.clean(written) : null;
+
+        if (typeof written !== "string" || exact === null) {
+            return [];
+        }
+
+        return [
+            {
+                level: "warning",
+                recipe: recipe.key,
+                where: `${relative(rootDir, recipe.manifestPath)} requires.sous`,
+                message:
+                    `${recipe.key} sets requires.sous to "${written}", which means exactly Sous ${exact}, so every later version of Sous refuses it. ` +
+                    `Write ">=${exact}" instead to accept Sous ${exact} and every version after it.`,
+            },
+        ];
+    });
+}
+
 /** The first sous that reads the `contents` a release records for each version (ADR 0052). */
 export const INDEX_CONTENTS_SINCE = "1.6.0";
 
@@ -294,6 +330,7 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
     problems.push(...checkContentKinds(tools, rootDir, recipes));
     problems.push(...checkManifestFeatures(rootDir, recipes));
     problems.push(...checkRecommendations(rootDir, recipes));
+    problems.push(...checkExactSousRequirement(rootDir, recipes));
 
     return {
         rootDir: snapshot.rootDir,

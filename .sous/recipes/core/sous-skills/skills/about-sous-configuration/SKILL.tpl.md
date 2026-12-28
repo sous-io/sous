@@ -108,8 +108,12 @@ prefer the on-disk copies.
   an array item) instead of config data. Read the "Patch files" section of `config-layers.md`
   above before writing one: an array index in a patch file is NEVER recomputed, so it can hit the
   wrong item if anything else changes that array.
-- Any config problem halts sous with a ConfigError naming the offending file; fix the named
-  file rather than working around it.
+- A config problem halts sous with a ConfigError naming the offending file; fix the named file
+  rather than working around it. A top-level key sous does not know is the exception: it is left
+  out with a warning, and `sous config validate` fails on it.
+- A project that needs a newer sous (its `requires.sous`, a recipe's, or a file in a newer format)
+  stops with a message listing the choices; run `sous upgrade`, never a skip flag, unless the
+  user asks. `requires` is in [references/config-keys.md](references/config-keys.md).
 - Configs use `${var}`; template files use LiquidJS double-brace syntax. The two resolve at
   different stages and must not be mixed. YOU MUST load `about-liquid-templates` when writing
   or editing `.tpl.` files.

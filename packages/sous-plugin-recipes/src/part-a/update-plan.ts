@@ -20,7 +20,8 @@ import { definedVariables, plannedQuestionsOf } from "./questions.js";
 import { configuredSubscriptions, enabledSubscriptions, trustedRepos } from "./project.js";
 import { markNew, outstandingRecommendations } from "./recommendations.js";
 import { compareBytewise, describeError, sortBytewise } from "./util.js";
-import { NoVersionSatisfiesError } from "../part-b/resolver/resolve.js";
+import { NoUsableVersionError, NoVersionSatisfiesError } from "../part-b/resolver/resolve.js";
+import { pinnedUnusableError, pinnedUnusableFactsOf, sousVersionFacts } from "../part-b/resolver/usability.js";
 import { IndexReadError, readFailureSentence } from "../part-b/index-cache/read-chain.js";
 import { publishedOrRetired } from "../part-b/support.js";
 
@@ -207,6 +208,7 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
             return { name, index, ...(url === undefined ? {} : { url }), ...(identity === undefined ? {} : { identity }) };
         }),
         lock: lockService.read(),
+        usability: sousVersionFacts(ctx.engine, ctx),
         subscriptions: [],
     };
     const scope = await resolveUpdateScope(ctx, input, catalog);
@@ -267,7 +269,12 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
         }
     }
 
-    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, { ...held, indexes, ...(options.download === true ? { download: true } : {}) }));
+    const together = await resolveTogether(requests, (asked) => resolver.resolve(asked, { ...held, indexes, checks: ctx, ...(options.download === true ? { download: true } : {}) })).catch((error: unknown) => {
+        const pinned = pinnedUnusableFactsOf(error);
+
+        // A pinned version this Sous cannot use, with nothing newer to move to, stops the update.
+        throw pinned === undefined ? error : pinnedUnusableError(pinned, "update");
+    });
     const resolvedSubscriptions = together.resolved;
     const result = together.result;
     const merged = new Map<string, ResolvedRecipe>(result.resolved.map((recipe) => [recipe.key, recipe]));
@@ -305,6 +312,8 @@ export async function planUpdate(input: RecipeUpdateInput, ctx: Context, options
         missingRepos: [...result.missingRepos].sort((left, right) => compareBytewise(left.name, right.name)),
         newVariables: await newVariables(ctx, changed, before, indexes),
         unreadable: sortBytewise(result.unreadable),
+        ...(result.heldBack === undefined || result.heldBack.length === 0 ? {} : { heldBack: result.heldBack }),
+        ...(result.leftOut === undefined || result.leftOut.length === 0 ? {} : { leftOut: result.leftOut }),
         unreachable,
         checked,
         linked: sortBytewise(new Set(changed.map((recipe) => recipe.repo).filter((repo) => links?.get(repo) !== undefined))),
@@ -391,6 +400,11 @@ export async function resolveTogether(
             result = await resolve([...accepted, entry].map((each) => each.request));
             accepted.push(entry);
         } catch (error) {
+            // A pinned version this Sous cannot use stops the whole command, not one subscription.
+            if (pinnedUnusableFactsOf(error) !== undefined) {
+                throw error;
+            }
+
             failed.push({ key: entry.key, reason: failureReason(error) });
         }
     }
@@ -400,7 +414,7 @@ export async function resolveTogether(
 
 /** Why a subscription could not be resolved, in one sentence; a version conflict names each holder and its range. */
 function failureReason(error: unknown): string {
-    if (!(error instanceof NoVersionSatisfiesError)) {
+    if (error instanceof NoUsableVersionError || !(error instanceof NoVersionSatisfiesError)) {
         return describeError(error);
     }
 

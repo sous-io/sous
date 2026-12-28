@@ -5,7 +5,10 @@ import {
   parseLockfile,
   stringifyLockfile,
 } from "./lockfile.js";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
+import type { IgnoredItem } from "./common.js";
 import { isConfigError } from "../../test/errors.js";
+import { expectIgnoredSurviveRewrite } from "../../test/support/forward-compat.js";
 
 /**
  * Unit tests for the project lockfile (`.sous/sous.lock.json`), the
@@ -54,6 +57,20 @@ function expectRejectMessage(value: unknown): string {
     return (error as Error).message;
   }
   throw new Error("expected parseLockfile to throw, but it returned");
+}
+
+/** Runs parseLockfile, returning the value and what it left out. */
+function readLock(value: unknown) {
+  const ignored: IgnoredItem[] = [];
+  const lock = parseLockfile(value, SOURCE, (item) => ignored.push(item));
+  return { lock, ignored };
+}
+
+/** Asserts that reading left out exactly one entry, at `path`, and returns why. */
+function expectDroppedEntry(value: unknown, path: string): string {
+  const { ignored } = readLock(value);
+  expect(ignored.map((item) => ({ path: item.path, kind: item.kind }))).toEqual([{ path, kind: "entry" }]);
+  return ignored[0]!.reason;
 }
 
 describe("parseLockfile()", () => {
@@ -127,13 +144,23 @@ describe("parseLockfile()", () => {
   });
 
   /**
-   * The lockfile is machine-written, so an unknown key is a bug rather than an
-   * extension.
+   * A key a newer Sous wrote is left out and reported, never refused.
+   *
+   * parseLockfile({ ...lock, pinned: {} }, SOURCE, onIgnored);
+   * // -> the lockfile without 'pinned'; onIgnored receives { path: "pinned", kind: "key" }
    */
-  it("should reject an unknown key", () => {
-    const message = expectRejectMessage({ ...validLockfile(), pinned: {} });
-    expect(message).toContain(`Invalid lockfile at ${SOURCE}:`);
-    expect(message).toContain("unknown key 'pinned'");
+  it("should drop an unknown key and report it", () => {
+    const { lock, ignored } = readLock({ ...validLockfile(), pinned: {} });
+    expect(lock).toEqual(validLockfile());
+    expect(ignored).toEqual([{ path: "pinned", kind: "key", reason: "this version of Sous does not know the key 'pinned'" }]);
+  });
+
+  /**
+   * A lockfile in a newer format version is refused before anything else,
+   * naming the file and both versions.
+   */
+  it("should refuse a newer format version", () => {
+    expect(() => parseLockfile({ formatVersion: 2, repos: "anything" }, SOURCE)).toThrow(NeedsNewerSousError);
   });
 
   /**
@@ -182,15 +209,15 @@ describe("parseLockfile()", () => {
    * A locked version is exact, never a range; the range lives in the
    * subscription, and the lock records what it resolved to.
    */
-  it("should reject a locked version that is a range", () => {
+  it("should leave out a locked recipe whose version is a range", () => {
     const lock = validLockfile();
-    const message = expectRejectMessage({
+    const message = expectDroppedEntry({
       ...lock,
       recipes: {
         ...lock.recipes,
         "workflow/task-files": { ...lock.recipes["workflow/task-files"], version: "^1.2.0" },
       },
-    });
+    }, "recipes.workflow/task-files");
     expect(message).toContain("must be an exact semantic version");
   });
 
@@ -198,15 +225,15 @@ describe("parseLockfile()", () => {
    * An entry with no holders would never be garbage collected, so refcounting
    * requires at least one.
    */
-  it("should reject an entry with no holders", () => {
+  it("should leave out an entry with no holders", () => {
     const lock = validLockfile();
-    const message = expectRejectMessage({
+    const message = expectDroppedEntry({
       ...lock,
       recipes: {
         ...lock.recipes,
         "workflow/task-files": { ...lock.recipes["workflow/task-files"], requestedBy: [] },
       },
-    });
+    }, "recipes.workflow/task-files");
     expect(message).toContain("must name at least one holder");
   });
 
@@ -214,40 +241,43 @@ describe("parseLockfile()", () => {
    * `kind` records whether the holder relationship is a co-subscription or a
    * build dependency; nothing else is allowed.
    */
-  it("should reject an unknown kind", () => {
+  it("should leave out an entry with an unknown kind", () => {
     const lock = validLockfile();
-    const message = expectRejectMessage({
+    const message = expectDroppedEntry({
       ...lock,
       recipes: {
         ...lock.recipes,
         "workflow/task-files": { ...lock.recipes["workflow/task-files"], kind: "requires" },
       },
-    });
-    expect(message).toContain("recipes.workflow/task-files.kind:");
+    }, "recipes.workflow/task-files");
+    expect(message).toContain("kind:");
   });
 
   /**
-   * A repo URL must be a URL.
+   * A repo entry whose url is not a URL is left out; the recipes that name it
+   * then name a repository the lockfile does not describe, so the file does not
+   * read, and the message says which entry was left out and why.
    */
-  it("should reject a repo entry whose url is not a URL", () => {
+  it("should name a left-out repo entry when the recipes that use it fail", () => {
     const message = expectRejectMessage({
       ...validLockfile(),
       repos: { "sous-recipes": { url: "sous-io/sous-recipes" } },
     });
-    expect(message).toContain("repos.sous-recipes.url:");
+    expect(message).toContain("which this lockfile does not describe");
+    expect(message).toContain("repos.sous-recipes: was left out, because url:");
   });
 
   /**
    * Repo keys are the short names used by the `repo:` ref qualifier, so they
    * follow the same kebab-case rule.
    */
-  it("should reject a repo key that is not kebab-case", () => {
-    const message = expectRejectMessage({
+  it("should leave out a repo whose key is not kebab-case", () => {
+    const message = expectDroppedEntry({
       ...validLockfile(),
       repos: { "Sous Recipes": { url: "https://example.com/x" } },
       recipes: {},
-    });
-    expect(message).toContain("invalid key; a repo name must be lowercase kebab-case");
+    }, "repos.Sous Recipes");
+    expect(message).toContain("the key 'Sous Recipes': a repo name must be lowercase kebab-case");
   });
 });
 
@@ -281,6 +311,38 @@ describe("stringifyLockfile()", () => {
       "workflow/task-files": recipes["workflow/task-files"],
     };
     expect(stringifyLockfile(parseLockfile(shuffled, SOURCE))).toBe(stringifyLockfile(a));
+  });
+});
+
+describe("stringifyLockfile() with the previous text", () => {
+  /**
+   * A rewrite that passes the lockfile's text as it was read keeps every key
+   * and entry this Sous left out.
+   */
+  it("should keep what a newer Sous wrote", () => {
+    const lock = validLockfile();
+    const newer = {
+      ...lock,
+      laterTopLevel: { any: "thing" },
+      recipes: {
+        ...lock.recipes,
+        "workflow/task-files": { ...lock.recipes["workflow/task-files"], laterField: 1 },
+        "workflow/newer": { ...lock.recipes["workflow/task-files"], kind: "later-kind" },
+      },
+    };
+    expectIgnoredSurviveRewrite({
+      text: JSON.stringify(newer),
+      read: (text) => {
+        const { lock, ignored } = readLock(JSON.parse(text));
+        return { value: lock, ignored };
+      },
+      write: (value, previous) => stringifyLockfile(value, previous),
+    });
+  });
+
+  /** A lockfile in a newer format version is never replaced. */
+  it("should refuse to replace a lockfile in a newer format version", () => {
+    expect(() => stringifyLockfile(createEmptyLockfile(), JSON.stringify({ formatVersion: 2 }), SOURCE)).toThrow(NeedsNewerSousError);
   });
 });
 

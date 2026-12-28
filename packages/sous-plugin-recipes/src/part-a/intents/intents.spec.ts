@@ -9,7 +9,8 @@ import { addRepo, listRepos, removeRepo, searchRepos } from "./repo.js";
 import { addSubscription, laterSetters, listSubscriptions, registerSubscriptionIntents, removeSubscription, toggleSubscription, updateSubscriptions } from "./subscription.js";
 import { planUpdate } from "../update-plan.js";
 import { subscriptionToggleOutputs, updatePlanOutputs } from "./subscription-outputs.js";
-import { NoVersionSatisfiesError } from "../../part-b/resolver/resolve.js";
+import { NoVersionSatisfiesError, resolveWanted, wantedOf } from "../../part-b/resolver/resolve.js";
+import { PinnedRequirementError, sousVersionFacts } from "../../part-b/resolver/usability.js";
 import { ChangesService } from "../../part-b/published/changes-service.js";
 
 const hash = "sha256-aa" as const;
@@ -1159,6 +1160,25 @@ describe("catalog intents", () => {
         await expect(showRecipe({ ref: "task-files" }, ctx)).resolves.toMatchObject({ key: "workflow/task-files", latest: "1.1.0", manifestRead: false });
         await expect(showRecipe({ ref: "tools" }, ctx)).rejects.toThrow(/publishes a recipe called 'tools'/);
     });
+
+    /**
+     * A recipe's latest version is the newest this Sous can use, unless the chain's
+     * `--skip-sous-version-checks` gets past every `requires.sous`.
+     *
+     * 1.1.0 requires Sous >=1.9.0, running 0.0.0     // -> latest "1.0.0"
+     * the same, with --skip-sous-version-checks      // -> latest "1.1.0"
+     */
+    it("should show the newest version this Sous can use, or the newest of all when Sous version checks are skipped", async () => {
+        const published = index({ "workflow/task-files": ["1.0.0", "1.1.0"] });
+
+        published.recipes["workflow/task-files"]!.versions["1.1.0"]!.requires = { sous: ">=1.9.0" };
+
+        const { config } = setup({ indexes: { r: published }, services: { "formats.manifests": { readRecipe: async () => undefined } } });
+        const skipping = Object.assign(context(config), { globals: { "skip-sous-version-checks": true } });
+
+        await expect(showRecipe({ ref: "task-files" }, context(config))).resolves.toMatchObject({ latest: "1.0.0" });
+        await expect(showRecipe({ ref: "task-files" }, skipping)).resolves.toMatchObject({ latest: "1.1.0" });
+    });
 });
 
 describe("the update command's registration", () => {
@@ -1408,5 +1428,113 @@ describe("recommendations on subscription.add and update", () => {
         }
 
         expect(intents.get("subscription.add")?.cli?.flags?.recommendedBy).toEqual({ hidden: true });
+    });
+});
+
+describe("update with versions this Sous cannot use", () => {
+    const data = { repos: { r: { url: "https://github.com/acme/r" } }, subscriptions: { "workflow/task-files": {} } };
+    const onlyTaskFiles: Lockfile = {
+        formatVersion: 1,
+        repos: { r: { url: "https://github.com/acme/r", identity: "github.com/acme/r" } },
+        recipes: { "workflow/task-files": { repo: "r", version: "1.0.0", hash, requestedBy: ["project"], kind: "subscribes" } },
+    };
+
+    /**
+     * Sets up an update over workflow/task-files, pinned at 1.0.0, with the real resolver
+     * (`resolveWanted`) choosing among the given versions, those in `requiresNewer` requiring
+     * Sous >=1.9.0. The context names no Sous version, so it runs as 0.0.0. `globals` are the
+     * chain's global flags, which the stand-in resolver reads through `ResolveOptions.checks`.
+     */
+    function updating(versions: string[], requiresNewer: string[], globals: Record<string, unknown> = {}) {
+        const published = index({ "workflow/task-files": versions });
+
+        for (const version of requiresNewer) {
+            published.recipes["workflow/task-files"]!.versions[version]!.requires = { sous: ">=1.9.0" };
+        }
+
+        const { config, lock, resolver, services } = setup({ data, lock: onlyTaskFiles, indexes: { r: published } });
+        const pins = (): Record<string, string> => Object.fromEntries(Object.entries(lock.current.recipes).map(([key, entry]) => [key, entry.version]));
+
+        services["recipes.resolver"] = {
+            ...resolver,
+            resolve: (requests: readonly RecipeRequest[], options: ResolveOptions = {}) =>
+                resolveWanted(
+                    requests.map((request) => ({ ...wantedOf(request.ref)!, requestedBy: request.requestedBy, ...(request.kind === undefined ? {} : { kind: request.kind }) })),
+                    {
+                        indexes: options.indexes ?? new Map([["r", published]]),
+                        repos: { r: { url: "https://github.com/acme/r", identity: "github.com/acme/r" } },
+                        loadManifest: () => ({ depends: [], subscribes: [] }),
+                        parseDependency: () => [],
+                        usability: { ...sousVersionFacts(undefined, options.checks ?? { env: {} }), leftOut: () => [], allLeftOut: () => [] },
+                        pinned: pins(),
+                        ...(options.keep === undefined ? {} : { keep: options.keep }),
+                    },
+                ),
+        };
+
+        const ctx = Object.assign(context(config, { intents: ["build"] }), { globals });
+
+        ctx.run.mockImplementation(async (intent: string, input: unknown) => (intent === "recipe.plan-update" ? IntentOutputs.of(await planUpdate(input as never, ctx)) : IntentOutputs.of({ ran: intent })));
+
+        return { ctx, lock };
+    }
+
+    /**
+     * `sous update` moves a pin this Sous cannot use up to a newer version it can use, and says which
+     * newer version it held back.
+     *
+     * pinned 1.0.0 (requires >=1.9.0); 1.1.0 usable; 1.2.0 requires >=1.9.0
+     * // -> pin moves to 1.1.0; warning "workflow/task-files 1.2.0 requires Sous >=1.9.0; using workflow/task-files 1.1.0, instead. ..."
+     */
+    it("should move a pin this Sous cannot use up to a newer usable version", async () => {
+        const { ctx, lock } = updating(["1.0.0", "1.1.0", "1.2.0"], ["1.0.0", "1.2.0"]);
+
+        await updateSubscriptions({ yes: true }, ctx);
+
+        expect(lock.current.recipes["workflow/task-files"]?.version).toBe("1.1.0");
+        expect(ctx.reporter.at("warning")).toContain(
+            'workflow/task-files 1.2.0 requires Sous >=1.9.0; using workflow/task-files 1.1.0, instead. Run "sous upgrade" to use workflow/task-files 1.2.0.',
+        );
+    });
+
+    /**
+     * `sous update` never moves a pin down: when the pinned version is one this Sous cannot use and
+     * only older versions are usable, it stops before writing anything, saying the project cannot be
+     * updated.
+     *
+     * pinned 1.1.0 (requires >=1.9.0); only 1.0.0 usable // -> stops; the lockfile is unchanged
+     */
+    it("should stop without writing when only older versions are usable", async () => {
+        const { ctx, lock } = updating(["1.0.0", "1.1.0"], ["1.1.0"]);
+        const before = { ...onlyTaskFiles, recipes: { "workflow/task-files": { ...onlyTaskFiles.recipes["workflow/task-files"]!, version: "1.1.0" } } };
+
+        lock.current = before;
+
+        const error = await updateSubscriptions({ yes: true }, ctx).then(
+            () => undefined,
+            (caught: unknown) => caught as PinnedRequirementError,
+        );
+
+        expect(error).toBeInstanceOf(PinnedRequirementError);
+        expect(error?.message).toBe(
+            "workflow/task-files is pinned at 1.1.0 for this project, via the project lockfile. That recipe requires Sous >=1.9.0; your current version of Sous (0.0.0) does not meet the requirement.",
+        );
+        expect(error?.details[0]).toBe("Before Sous can update this project, you must do one of the following:");
+        expect(lock.current).toBe(before);
+    });
+
+    /**
+     * `--skip-sous-version-checks` gets past every version's `requires.sous`: the update takes the
+     * newest version in range, and says nothing about a version held back.
+     *
+     * pinned 1.0.0; 1.1.0 and 1.2.0 require >=1.9.0; --skip-sous-version-checks // -> pin moves to 1.2.0
+     */
+    it("should take the newest version when the flag skips Sous version checks", async () => {
+        const { ctx, lock } = updating(["1.0.0", "1.1.0", "1.2.0"], ["1.1.0", "1.2.0"], { "skip-sous-version-checks": true });
+
+        await updateSubscriptions({ yes: true }, ctx);
+
+        expect(lock.current.recipes["workflow/task-files"]?.version).toBe("1.2.0");
+        expect(ctx.reporter.at("warning").join("\n")).not.toContain("requires Sous");
     });
 });

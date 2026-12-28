@@ -33,6 +33,8 @@ Rules for working here:
 - A plugin talks to another plugin only through that plugin's `types.ts`, never by importing its
   source. Core and sous-plugin-api never name a plugin.
 - A new command is a new intent in a plugin, not code in the CLI.
+- A change to a file format's schema follows the rule in the doc-blocks of `formatObject` and
+  `droppableList` in `packages/sous-plugin-formats/src/formats/common.ts` (ADR 0080).
 - A change to an existing test is explained in its pull request.
 - A significant change updates every document that describes the behavior, in the same change:
   `docs/markdown/`, the core skills in `.sous/recipes/core/sous-skills/`, help text and examples, and the

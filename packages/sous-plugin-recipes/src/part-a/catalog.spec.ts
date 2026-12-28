@@ -59,7 +59,8 @@ const lock: Lockfile = {
     recipes: { "workflow/task-files": { repo: "sous-recipes", version: "1.0.0", hash, requestedBy: ["project"], kind: "subscribes" } },
 };
 
-const inputs: CatalogInputs = { repos: [official, acme], lock, subscriptions: ["workflow/task-files", "core"], linked: { "sous-recipes": "/work/sous-recipes" } };
+const ON_1_8_3 = { sousVersion: "1.8.3", skipSousVersionChecks: false };
+const inputs: CatalogInputs = { repos: [official, acme], lock, usability: ON_1_8_3, subscriptions: ["workflow/task-files", "core"], linked: { "sous-recipes": "/work/sous-recipes" } };
 const refs = shortRefs();
 const read = (text: string) => refs.resolver.parse(text).refs;
 
@@ -86,9 +87,20 @@ describe("listings", () => {
 
     /** Prereleases count as latest only when nothing else is published. */
     it("should pick the latest version", () => {
-        expect(latestVersion({ "1.0.0": {}, "2.0.0-rc.1": { prerelease: true } })).toBe("1.0.0");
-        expect(latestVersion({ "2.0.0-rc.1": { prerelease: true } })).toBe("2.0.0-rc.1");
-        expect(latestVersion({})).toBeUndefined();
+        expect(latestVersion({ "1.0.0": {}, "2.0.0-rc.1": { prerelease: true } }, ON_1_8_3)).toBe("1.0.0");
+        expect(latestVersion({ "2.0.0-rc.1": { prerelease: true } }, ON_1_8_3)).toBe("2.0.0-rc.1");
+        expect(latestVersion({}, ON_1_8_3)).toBeUndefined();
+    });
+
+    /**
+     * latestVersion should pick the newest version this Sous can use, leaving out one whose
+     * requires.sous excludes it or whose manifest format is newer than it reads.
+     *
+     * latestVersion({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } } }, on 1.8.3); // -> "1.3.2"
+     */
+    it("should pick the latest version this Sous can use", () => {
+        expect(latestVersion({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } }, "1.5.0": { manifestFormatVersion: 3 } }, ON_1_8_3)).toBe("1.3.2");
+        expect(latestVersion({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } } }, { ...ON_1_8_3, skipSousVersionChecks: true })).toBe("1.4.0");
     });
 
     /** `--installed` keeps only what the lockfile pins, from its own repository. */

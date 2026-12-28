@@ -189,7 +189,8 @@ export function ensureGlobalEntry(globalFile: string, kind: OverrideKind, entry:
  */
 export function removeGlobalEntries(globalFile: string, entries: readonly Pick<ListedOverride, "kind" | "index">[]): number {
     const read = readGlobalOverrides(globalFile);
-    const doomed = entries.filter((entry) => (entry.kind === "config" ? read.config : read.env)[entry.index]?.managedBy === MANAGED_BY_SOUS);
+    // An entry's index is its place in the file as written; an entry left out unread is not in the list read.
+    const doomed = entries.filter((entry) => (entry.kind === "config" ? read.config : read.env).find((listed) => listed.index === entry.index)?.managedBy === MANAGED_BY_SOUS);
 
     if (doomed.length === 0) {
         return 0;

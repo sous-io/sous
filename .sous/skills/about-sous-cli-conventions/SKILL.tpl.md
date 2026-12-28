@@ -19,6 +19,16 @@ command never prompts without a terminal and its error names the question and th
 have answered it; informed consent, never prevention, and never stating what a user intended; an
 error carries a literal `Error: ` prefix. This skill adds sous's own rules and where their code is.
 
+**A stated requirement that is unmet stops the command.** This is the one exception to informed
+consent: a `requires.sous` or `requires.plugins` that the project or a recipe states, and that the
+running sous or the installed plugins do not meet, stops the command, because the requirement's
+author set the rule, not sous (law L6's exception, in `docs/markdown/architecture/law-exceptions.md`).
+Every such stop ends with numbered choices, the recommended one first, one of them the switch that
+gets past it for one run: `--skip-sous-version-checks` or `--skip-plugin-checks`. A check reads its
+switch through `skipsSousVersionChecks` or `skipsPluginChecks`
+(`packages/sous-plugin-api/src/checks.ts`), never a flag of its own, and a Sous version stop builds
+its choices with `sousRequirementChoices` (`packages/sous-plugin-api/src/errors.ts`).
+
 ## Names and Flags
 
 - **Names read like speech, and a small fixed set of choices gets one switch per choice.** Strip

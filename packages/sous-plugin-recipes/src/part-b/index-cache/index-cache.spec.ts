@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { nullReporter } from "@sous-io/sous-plugin-api";
-import { indexFileFormat } from "@sous-io/sous-plugin-formats";
+import { createIgnoredRecord, indexFileFormat, recording, stableJsonStringify } from "@sous-io/sous-plugin-formats";
+import { leftOutVersionsOf } from "../resolver/usability.js";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RepoEntry, RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome } from "../../types.js";
 import { IndexCacheCore, IndexCacheService, INDEX_SIDECAR_SUFFIX } from "./index-cache.js";
 import { DryRuns } from "./dry-run.js";
+import type { TagsIndexBuilder } from "./from-tags.js";
 import { IndexReadError } from "./read-chain.js";
 import { readFormats } from "../../../test/part-b/helpers.js";
 
@@ -92,6 +95,48 @@ function later(seconds: number): void {
 }
 
 describe("IndexCacheCore", () => {
+    /**
+     * The cache keeps the text the repository served, byte for byte, with what this Sous does not
+     * read (an unknown key, a version entry it cannot read); the sidecar's hash is the sha256 of that
+     * text; and a later process reading the cached copy is told again that the version was left out,
+     * labelled with the cache file, so the resolver matches it to the repository.
+     *
+     * served: { ..., futureKey, versions: { "1.0.0": ok, "1.5.0": { hash: 42 } } } (4-space indent)
+     * // -> cache file === served; hash === sha256(served); a new process: left out 1.5.0
+     */
+    it("should cache the served text as it was, and let a later process find what it left out", async () => {
+        const published = index() as unknown as { recipes: Record<string, { versions: Record<string, unknown> }> } & Record<string, unknown>;
+
+        published.recipes["workflow/alpha"]!.versions["1.5.0"] = { hash: 42, tag: "workflow/alpha@1.5.0" };
+        published.futureKey = { anything: true };
+
+        const text = `${JSON.stringify(published, null, 4)}\n`;
+
+        reply = () => ({ ok: true, text, ref: "HEAD", etag: '"v1"' });
+
+        const lookup = await core.get(target);
+
+        expect(Object.keys(lookup.index.recipes["workflow/alpha"]!.versions)).toEqual(["1.0.0"]);
+        expect(fs.readFileSync(core.indexPath(IDENTITY), "utf8")).toBe(text);
+        expect(core.readMeta(IDENTITY)?.hash).toBe(`sha256-${createHash("sha256").update(text).digest("hex")}`);
+
+        const record = createIgnoredRecord();
+        const later = new IndexCacheCore({
+            directory: path.join(dir, "_indexes"),
+            strategiesFile: path.join(dir, "read-strategies.json"),
+            parser: recording(indexFileFormat, () => record),
+            formats: readFormats(),
+            hosts: () => [host()],
+            hostContext: () => ({ reporter: nullReporter }) as unknown as RepositoryHostContext,
+            now: () => now,
+        });
+
+        expect(later.readRaw(IDENTITY)?.recipes["workflow/alpha"]?.versions["1.5.0"]).toBeUndefined();
+        expect(leftOutVersionsOf(record.all(), { name: "acme", url: URL, identity: IDENTITY, cacheFile: later.indexPath(IDENTITY) })).toEqual([
+            { repo: "acme", key: "workflow/alpha", version: "1.5.0" },
+        ]);
+    });
+
     it("should fetch and cache an index that is not on disk yet, filed under its identity", async () => {
         const lookup = await core.get(target);
 
@@ -328,7 +373,7 @@ describe("IndexCacheCore", () => {
         core.setOverlayIfNone(() => {
             throw new Error("not this one");
         });
-        core.writeIndex(IDENTITY, index());
+        core.writeIndex(IDENTITY, index(), stableJsonStringify(index()));
 
         expect(core.readCached(IDENTITY)).toBeDefined();
     });
@@ -428,7 +473,7 @@ describe("IndexCacheCore reading sous.repo.yaml first", () => {
      * A core over a host serving `files` by path: "http" answers a missing file with a 404, and "git"
      * (tried after it) says git found no such file. Every read is recorded as `<strategy> <path>`.
      */
-    function coreServing(files: Record<string, string>, etags: Record<string, string> = {}) {
+    function coreServing(files: Record<string, string>, etags: Record<string, string> = {}, tags?: TagsIndexBuilder) {
         const seen: string[] = [];
         const strategy = (id: string, missing: (path: string) => RepositoryReadOutcome) => ({
             id,
@@ -452,6 +497,7 @@ describe("IndexCacheCore reading sous.repo.yaml first", () => {
             strategiesFile: path.join(dir, "manifest-first-strategies.json"),
             parser: indexFileFormat,
             formats: readFormats(),
+            ...(tags === undefined ? {} : { tags }),
             hosts: () => [
                 {
                     ...host(),
@@ -509,6 +555,18 @@ describe("IndexCacheCore reading sous.repo.yaml first", () => {
      * A repository that publishes through its tags cannot be read by a core given no way to build
      * from tags; the error says why.
      */
+    it("should cache the text an index built from tags gives, and hash it", async () => {
+        const built = index("4.0.0");
+        const text = `${stableJsonStringify({ ...built, futureKey: true })}`;
+        const tags = { build: async () => ({ index: built, text, complete: true, url: URL }) } as unknown as TagsIndexBuilder;
+        const { reading } = coreServing({ "sous.repo.yaml": "recipes: [a]\nindex: tags\n" }, {}, tags);
+
+        await reading.get(target);
+
+        expect(fs.readFileSync(reading.indexPath(IDENTITY), "utf8")).toBe(text);
+        expect(reading.readMeta(IDENTITY)?.hash).toBe(`sha256-${createHash("sha256").update(text).digest("hex")}`);
+    });
+
     it("should refuse a tags-only repository without a tags builder", async () => {
         const { reading } = coreServing({ "sous.repo.yaml": "recipes: [a]\nindex: tags\n" });
 

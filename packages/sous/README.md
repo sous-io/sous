@@ -29,3 +29,7 @@ This package is the thin shell that starts the engine with the built-in plugins 
 ```bash
 pnpm --filter @sous-io/sous test
 ```
+
+The tests that measure speed are in `test/timing/`. They run as the `sous-timing` project
+(`vitest.timing.config.ts`), alone and after every other test, so other tests do not slow the
+machine while they measure.

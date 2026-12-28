@@ -1,7 +1,9 @@
+import { createEngine } from "@sous-io/sous-lib-core";
 import { definePlugin, jsonSchema, SousError } from "@sous-io/sous-plugin-api";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { askingPlugin, loudPlugin, namespacesPlugin, reposPlugin, verbosePlugin } from "./fixtures.js";
+import { askingPlugin, loudPlugin, namespacesPlugin, reposPlugin, detailedPlugin } from "./fixtures.js";
+import { createCliPlugin } from "../src/plugin.js";
 import { fakeIo, runCli } from "./helpers.js";
 import { data, nothing, text } from "./outputs.js";
 
@@ -331,12 +333,96 @@ describe("the CLI front end", () => {
     describe("global arguments", () => {
         /** A plugin's own global argument is accepted before or after the command words and reaches ctx.globals. */
         it("should pass plugin-added global arguments to the handler", async () => {
-            const before = await runCli([verbosePlugin], ["--verbose", "show", "globals"]);
-            const after = await runCli([verbosePlugin], ["show", "globals", "--verbose", "--debug"]);
+            const before = await runCli([detailedPlugin], ["--detailed", "show", "globals"]);
+            const after = await runCli([detailedPlugin], ["show", "globals", "--detailed", "--debug"]);
 
-            expect(JSON.parse(before.stdout)).toEqual({ verbose: true, debug: false });
-            expect(JSON.parse(after.stdout)).toEqual({ verbose: true, debug: true });
-            expect((await runCli([verbosePlugin], ["--help"])).stdout).toMatch(/--verbose\s+Print more detail/);
+            expect(JSON.parse(before.stdout)).toEqual({ detailed: true, debug: false });
+            expect(JSON.parse(after.stdout)).toEqual({ detailed: true, debug: true });
+            expect((await runCli([detailedPlugin], ["--help"])).stdout).toMatch(/--detailed\s+Print more detail/);
+        });
+
+        /**
+         * The plan the front end gives the config build carries the global arguments, so a
+         * contributor can honor `--skip-sous-version-checks` before any chain starts.
+         *
+         * plan(["--skip-sous-version-checks", "show", "globals"]).globals["skip-sous-version-checks"]  // -> true
+         */
+        it("should give the config build the global arguments in its plan", async () => {
+            const engine = createEngine({ builtIns: [createCliPlugin({ io: () => fakeIo() }), detailedPlugin], env: {}, app: { name: "sous", version: "9.8.7" } });
+
+            await engine.buildConfig();
+
+            const plan = engine.frontEnd("cli").plan(["--skip-sous-version-checks", "show", "globals"]);
+            const help = engine.frontEnd("cli").plan(["--help", "--skip-plugin-checks"]);
+
+            expect(plan?.intent?.intent).toBe("show.globals");
+            expect(plan?.globals).toEqual({ "skip-sous-version-checks": true });
+            expect(help).toMatchObject({ intent: undefined, globals: { "skip-plugin-checks": true } });
+        });
+
+        /**
+         * The plan also carries the intent's input as the command line gave it, so a contributor can
+         * honor what the command will do (`sous build --update` runs an update first).
+         *
+         * plan(["repo", "add", "x", "--name", "acme"]).input  // -> { url: "x", name: "acme" }
+         */
+        it("should give the config build the command's input in its plan", async () => {
+            const engine = createEngine({ builtIns: [createCliPlugin({ io: () => fakeIo() }), reposPlugin], env: {}, app: { name: "sous", version: "9.8.7" } });
+
+            await engine.buildConfig();
+
+            expect(engine.frontEnd("cli").plan(["repo", "add", "x", "--name", "acme"])?.input).toMatchObject({ url: "x", name: "acme" });
+        });
+
+        /**
+         * `--verbose` is a second name for `--debug`: the handler sees `debug`, and help lists it on
+         * `--debug`'s line.
+         *
+         * sous show globals --verbose   // -> ctx.globals.debug is true
+         */
+        it("should read --verbose as --debug", async () => {
+            expect(JSON.parse((await runCli([detailedPlugin], ["show", "globals", "--verbose"])).stdout)).toEqual({ detailed: false, debug: true });
+            expect((await runCli([detailedPlugin], ["--help"])).stdout).toMatch(/--debug\s+Show every message.*\(also --verbose\)/s);
+        });
+
+        /**
+         * Each skip flag prints its one fixed warning once per run, whether or not anything was
+         * unmet, and reaches the handler as a global; the environment variable does the same.
+         *
+         * sous show globals --skip-plugin-checks
+         * // stderr: Warning: --skip-plugin-checks is on. ...
+         */
+        it("should print each skip flag's warning once", async () => {
+            const skipsPlugin = definePlugin({
+                name: "sous-plugin-skips",
+                register(sous) {
+                    sous.intents.add({
+                        intent: "show.skips",
+                        summary: "Show the skip flags",
+                        handle: (_input, ctx) => data({ version: ctx.globals["skip-sous-version-checks"] ?? false, plugins: ctx.globals["skip-plugin-checks"] ?? false }),
+                    });
+                },
+            });
+            const both = await runCli([skipsPlugin], ["show", "skips", "--skip-sous-version-checks", "--skip-plugin-checks"]);
+            const versionWarning =
+                "Warning: --skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
+            const pluginWarning =
+                "Warning: --skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.";
+            const flat = (text: string) => text.replace(/\s+/g, " ");
+
+            expect(JSON.parse(both.stdout)).toEqual({ version: true, plugins: true });
+            expect(flat(both.stderr).split(flat(versionWarning)).length - 1).toBe(1);
+            expect(flat(both.stderr).split(flat(pluginWarning)).length - 1).toBe(1);
+            expect(both.stderr).not.toContain("WARNING:");
+
+            const none = await runCli([skipsPlugin], ["show", "skips"]);
+
+            expect(none.stderr).not.toContain("is on.");
+
+            const fromEnv = await runCli([skipsPlugin], ["show", "skips"], { env: { SOUS_SKIP_PLUGIN_CHECKS: "1" } });
+
+            expect(flat(fromEnv.stderr)).toContain(flat(pluginWarning));
+            expect(fromEnv.stderr).not.toContain("--skip-sous-version-checks is on");
         });
 
         /**

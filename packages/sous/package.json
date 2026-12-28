@@ -40,7 +40,7 @@
     "sous.config.schema.json"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.timing.config.ts",
     "typecheck": "tsc --noEmit -p .",
     "build": "node scripts/bundle.mjs",
     "prepack": "node scripts/bundle.mjs && node scripts/pack-files.mjs copy",

@@ -1,7 +1,17 @@
 import { describe, it, expect } from "vitest";
 import YAML from "yaml";
 import { embeddedIndexOf, parseRepoManifest, REPO_MANIFEST_HEADER, repoManifestSchema, stringifyRepoManifest } from "./repo-manifest.js";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
+import type { IgnoredItem } from "./common.js";
 import { isConfigError } from "../../test/errors.js";
+import { expectIgnoredSurviveRewrite } from "../../test/support/forward-compat.js";
+
+/** Runs parseRepoManifest, returning the value and what it left out. */
+function readManifest(value: unknown) {
+  const ignored: IgnoredItem[] = [];
+  const manifest = parseRepoManifest(value, SOURCE, (item) => ignored.push(item));
+  return { value: manifest, ignored };
+}
 
 /**
  * Unit tests for the repo manifest schema (`sous.repo.yaml`).
@@ -97,22 +107,29 @@ describe("parseRepoManifest()", () => {
   });
 
   /**
-   * An unknown top-level key is a typo, not an extension, and is rejected with
-   * a message naming the file and the key.
+   * An unknown top-level key (a typo, or a key a newer Sous reads) is dropped
+   * and reported with its path, so the author still hears about a typo.
    */
-  it("should reject an unknown top-level key", () => {
-    const message = expectRejectMessage({ ...validManifest(), recipies: [] });
-    expect(message).toContain(`Invalid repo manifest at ${SOURCE}:`);
-    expect(message).toContain("unknown key 'recipies' at the top level");
+  it("should drop an unknown top-level key and report it", () => {
+    const { value, ignored } = readManifest({ ...validManifest(), recipies: [] });
+    expect(value).toEqual(validManifest());
+    expect(ignored).toEqual([{ path: "recipies", kind: "key", reason: "this version of Sous does not know the key 'recipies'" }]);
   });
 
   /**
-   * A future format version is rejected with a message saying this sous
-   * understands no other version.
+   * A newer format version is refused with a message saying a newer Sous is
+   * needed, before any other problem.
    */
-  it("should reject an unsupported formatVersion", () => {
-    const message = expectRejectMessage({ ...validManifest(), formatVersion: 2 });
-    expect(message).toContain("formatVersion: must be 1");
+  it("should refuse a newer formatVersion, naming sous upgrade", () => {
+    let caught: unknown;
+    try {
+      parseRepoManifest({ ...validManifest(), formatVersion: 2, name: "Not Kebab" }, SOURCE);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(NeedsNewerSousError);
+    expect((caught as Error).message).toContain("Repo Manifest Format Version 2");
+    expect((caught as Error).message).toContain('Run "sous upgrade"');
   });
 
   /**
@@ -161,14 +178,11 @@ describe("parseRepoManifest()", () => {
 
   /**
    * An unknown key inside a namespace declaration is reported with its path, so
-   * the author knows exactly which namespace is wrong.
+   * the author knows exactly which namespace holds it.
    */
-  it("should reject an unknown key inside a namespace declaration", () => {
-    const message = expectRejectMessage({
-      ...validManifest(),
-      namespaces: { core: { descrption: "typo" } },
-    });
-    expect(message).toContain("unknown key 'descrption' under 'namespaces.core'");
+  it("should report an unknown key inside a namespace declaration with its path", () => {
+    const { ignored } = readManifest({ ...validManifest(), namespaces: { core: { descrption: "typo" } } });
+    expect(ignored.map((item) => item.path)).toEqual(["namespaces.core.descrption"]);
   });
 
   /**
@@ -214,12 +228,11 @@ describe("the submissions block", () => {
   });
 
   /**
-   * An unknown key or an empty `instead` is rejected, naming the field.
+   * An unknown key is dropped and reported; an empty `instead` is rejected,
+   * naming the field.
    */
-  it("should reject an unknown key and an empty instead", () => {
-    expect(expectRejectMessage({ ...validManifest(), submissions: { allow: false } })).toMatch(
-      /submissions/
-    );
+  it("should drop an unknown key and reject an empty instead", () => {
+    expect(readManifest({ ...validManifest(), submissions: { allow: false } }).ignored.map((item) => item.path)).toEqual(["submissions.allow"]);
     expect(
       expectRejectMessage({ ...validManifest(), submissions: { allowed: false, instead: "" } })
     ).toMatch(/submissions\.instead/);
@@ -412,5 +425,29 @@ describe("stringifyRepoManifest()", () => {
   it("should keep extension keys after the hand-edited fields", () => {
     const text = stringifyRepoManifest({ recipes: ["recipes/a"], "x-team": "docs" });
     expect(text).toBe(`${REPO_MANIFEST_HEADER}\nrecipes:\n  - recipes/a\nx-team: docs\n`);
+  });
+
+  /**
+   * Given the manifest as it was read, a rewrite keeps the extension keys, the
+   * keys a newer Sous reads, and the published entries this Sous cannot read.
+   */
+  it("should keep what reading the previous manifest left out", () => {
+    const previous = {
+      ...validManifest(),
+      "x-team": "docs",
+      laterKey: { any: "thing" },
+      namespaces: { core: { description: "Core.", laterField: 1 }, workflow: {} },
+    };
+    expectIgnoredSurviveRewrite({
+      text: YAML.stringify(previous),
+      read: (text) => readManifest(YAML.parse(text)),
+      write: (value, text) => stringifyRepoManifest(value, YAML.parse(text), SOURCE),
+      parseText: (text) => YAML.parse(text),
+    });
+  });
+
+  /** A previous manifest in a newer format version is never replaced. */
+  it("should refuse to replace a manifest in a newer format version", () => {
+    expect(() => stringifyRepoManifest(validManifest(), { ...validManifest(), formatVersion: 2 }, SOURCE)).toThrow(NeedsNewerSousError);
   });
 });

@@ -94,6 +94,30 @@ export interface BuiltConfig extends ConfigReader {
      * ```
      */
     forHarness(id: string): BuiltConfig | undefined;
+    /**
+     * The top-level keys this build left out of the config because no `config-key` entity names
+     * them, each with who set it. The config every intent reads lists those of every build of the
+     * run, once. Empty when the config held no unknown top-level key.
+     */
+    readonly ignoredKeys: readonly IgnoredConfigKey[];
+    /**
+     * Who set the value at a path in this build: the file the last contributor to change it applies
+     * (from the project root when it is inside it, `.sous/conf.d/610-mac.jsonc`), else that
+     * contributor's id; `undefined` when nobody set it.
+     *
+     * ```ts
+     * ctx.config.setBy("requires.plugins");   // -> ".sous/sous.config.yaml"
+     * ```
+     */
+    setBy(path: PathInput): string | undefined;
+}
+
+/** A top-level config key no `config-key` entity names; the build left it out of the config. */
+export interface IgnoredConfigKey {
+    /** The key as the config held it: `"mystery"`. */
+    readonly key: string;
+    /** The file or contributor that set it (`.sous/conf.d/610-mac.jsonc`), when that is known. */
+    readonly setBy: string | undefined;
 }
 
 /** The harness a config build is for, as contributors and config expressions read it (`harness.id`). */
@@ -144,6 +168,16 @@ export interface ConfigBuilder extends Reporter {
     apply(patches: Patch | PatchSet | readonly Patch[]): void;
     /** This plugin's own options from `plugins.options`. Recorded as a read. */
     options<T = JsonObject>(): T | undefined;
+    /**
+     * Who set the value at a path, as this contributor sees the config: the file the last contributor
+     * to change it applies (from the project root when it is inside it, `.sous/sous.config.yaml`),
+     * else that contributor's id; `undefined` when nobody set it. Recorded as a read of the path.
+     *
+     * ```ts
+     * config.setBy("requires.sous");   // -> ".sous/sous.config.yaml"
+     * ```
+     */
+    setBy(path: PathInput): string | undefined;
     /** Who is running. */
     readonly contributor: ContributorInfo;
     readonly project: ProjectInfo | undefined;
@@ -246,4 +280,16 @@ export interface RunPlan {
      * something while the config is built (a download into the store) writes nothing instead.
      */
     readonly dryRun?: boolean;
+    /**
+     * The values of the front end's global arguments the command line gave (`--debug`,
+     * `--skip-sous-version-checks`, plugin-added ones), so the config build can honor them before
+     * any chain starts. Absent when the front end read none.
+     */
+    readonly globals?: Readonly<Record<string, unknown>>;
+    /**
+     * The intent's input as the command line gave it, by input name, before defaults are applied
+     * (`sous build --update` gives `{ update: true }`), so the config build can honor what the
+     * command will do. Absent when the front end read none.
+     */
+    readonly input?: Readonly<Record<string, unknown>>;
 }

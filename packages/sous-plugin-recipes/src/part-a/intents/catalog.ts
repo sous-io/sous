@@ -115,7 +115,7 @@ async function previewSubscription(ctx: Context, catalog: CatalogContext, detail
                     ...(prerelease ? { prerelease: true } : {}),
                 },
             ],
-            { indexes: new Map(catalog.inputs.repos.map((repo) => [repo.name, repo.index])), ...(prerelease ? { prerelease: true } : {}) },
+            { indexes: new Map(catalog.inputs.repos.map((repo) => [repo.name, repo.index])), checks: ctx, ...(prerelease ? { prerelease: true } : {}) },
         );
 
         return {

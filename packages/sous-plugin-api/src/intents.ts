@@ -105,9 +105,12 @@ export interface IntentDefinition<N extends string = string, S extends SousSchem
      * It can run when the config fails to build (`sous upgrade` repairing a broken install): it runs
      * with whatever partial config the failed build reached (the plugins it activated, the values
      * it merged, unchecked), and the build's error is reported as a warning. Other intents fail
-     * with that error.
+     * with that error. `"unless-newer-sous-needed"` runs despite every config error except one that
+     * says the project needs a newer Sous (an unmet `requires.sous`, a file in a newer format), so a
+     * command that changes the project's files (`sous migrate`) never undoes what a newer Sous did.
+     * `toleratesConfigError` (sous-plugin-api) decides it for one error.
      */
-    toleratesConfigErrors?: boolean;
+    toleratesConfigErrors?: boolean | "unless-newer-sous-needed";
     /**
      * `boolean = false`. It reads nothing from the config's values, only from what the built-in
      * plugins registered (the command tree, the version), so the front end may run it before the

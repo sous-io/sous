@@ -179,7 +179,6 @@ export class RecipeFinder implements RecipesFinder {
                 manifestFile: read.path,
                 manifest: read.manifest,
                 raw: read.raw,
-                ...(read.warnings.length === 0 ? {} : { warnings: read.warnings }),
                 namespaceFrom: inferred.from,
                 ...(inferred.file === undefined ? {} : { namespaceFile: inferred.file }),
             });
@@ -315,8 +314,11 @@ export class RecipeFinder implements RecipesFinder {
         return names.sort((left, right) => this.deps.globs.compareBytewise(left, right));
     }
 
-    /** Reads and checks the recipe manifest in a folder (absolute) of the tree; `undefined` when there is none. */
-    private async readRecipe(reader: TreeReader, dir: string): Promise<{ path: string; manifest: RecipeManifest; raw: unknown; warnings: string[] } | undefined> {
+    /**
+     * Reads and checks the recipe manifest in a folder (absolute) of the tree; `undefined` when there
+     * is none. What it leaves out, the parser records in `formats.ignored`, which reports it.
+     */
+    private async readRecipe(reader: TreeReader, dir: string): Promise<{ path: string; manifest: RecipeManifest; raw: unknown } | undefined> {
         const file = this.deps.manifests.find(dir, "recipe", isFileIn(reader));
 
         if (file === undefined) {
@@ -324,10 +326,9 @@ export class RecipeFinder implements RecipesFinder {
         }
 
         const raw = await this.parseTreeFile(reader, file);
-        const warnings: string[] = [];
-        const manifest = this.deps.recipeManifest.parse(raw, reader.nameOf(relativeIn(reader, file)), (message) => warnings.push(message));
+        const manifest = this.deps.recipeManifest.parse(raw, reader.nameOf(relativeIn(reader, file)));
 
-        return { path: file, manifest, raw, warnings };
+        return { path: file, manifest, raw };
     }
 
     /** Reads and parses one file (absolute) of the tree, unchecked. */

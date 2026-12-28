@@ -35,7 +35,7 @@ import type {
     RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
-import { namespaceManifestFormat, publishedDataOf, recipeTags, stringifyRepoManifest } from "@sous-io/sous-plugin-formats";
+import { createIgnoredRecord, namespaceManifestFormat, publishedDataOf, recipeTags, recording, repoManifestFormat } from "@sous-io/sous-plugin-formats";
 import { hostGlobs } from "@sous-io/sous-plugin-host";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
 import { PublishedData, RecipeFinder } from "@sous-io/sous-plugin-recipes";
@@ -183,7 +183,7 @@ export const recipeManifestParser: FormatParser<RecipeManifest> = {
     },
     check(value, sourceLabel) {
         try {
-            return { value: this.parse(value, sourceLabel) };
+            return { value: this.parse(value, sourceLabel), ignored: [] };
         } catch (error) {
             return { issues: [(error as Error).message] };
         }
@@ -209,12 +209,12 @@ export const repoManifestParser: RepoManifestFormat = {
     },
     check(value, sourceLabel) {
         try {
-            return { value: this.parse(value, sourceLabel) };
+            return { value: this.parse(value, sourceLabel), ignored: [] };
         } catch (error) {
             return { issues: [(error as Error).message] };
         }
     },
-    stringify: (manifest) => stringifyRepoManifest(manifest as never),
+    stringify: (manifest, previous, sourceLabel) => repoManifestFormat.stringify(manifest, previous, sourceLabel),
     embeddedIndex: () => undefined,
 };
 
@@ -249,11 +249,11 @@ export const indexFileParser: WritableFormatParser<IndexFile> = {
             throw new ConfigError(`${sourceLabel} is not a valid index.`);
         }
 
-        return object as IndexFile;
+        return object as unknown as IndexFile;
     },
     check(value, sourceLabel) {
         try {
-            return { value: this.parse(value, sourceLabel) };
+            return { value: this.parse(value, sourceLabel), ignored: [] };
         } catch (error) {
             return { issues: [(error as Error).message] };
         }
@@ -280,17 +280,17 @@ export const manifests: FormatsManifests = {
     async readRecipe(directory) {
         const file = this.find(directory, "recipe");
 
-        return file === undefined ? undefined : { path: file, manifest: recipeManifestParser.parse(await this.readFile(file), file) };
+        return file === undefined ? undefined : { path: file, manifest: recipeManifestParser.parse(await this.readFile(file), file), ignored: [] };
     },
     async readRepo(directory) {
         const file = this.find(directory, "repo");
 
-        return file === undefined ? undefined : { path: file, manifest: repoManifestParser.parse(await this.readFile(file), file) };
+        return file === undefined ? undefined : { path: file, manifest: repoManifestParser.parse(await this.readFile(file), file), ignored: [] };
     },
     async readNamespace(directory) {
         const file = this.find(directory, "namespace");
 
-        return file === undefined ? undefined : { path: file, manifest: (await this.readFile(file)) as { name?: string; description?: string } };
+        return file === undefined ? undefined : { path: file, manifest: (await this.readFile(file)) as { name?: string; description?: string }, ignored: [] };
     },
     async requireRecipe(directory) {
         const found = await this.readRecipe(directory);
@@ -668,6 +668,8 @@ export interface TestToolsOptions {
     cloneDirectories?: string[];
     /** The recipe manifest format, for authoring and `recipes.published` both; the stand-in drops no key. */
     recipeManifest?: FormatParser<RecipeManifest>;
+    /** The repository manifest format; the stand-in drops no key. */
+    repoManifest?: RepoManifestFormat;
     /** The project the command runs in. */
     projectRoot?: string;
     /** The sous config's `name`. */
@@ -692,11 +694,14 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const hostContext = (() => ({ reporter })) as AuthoringTools["hostContext"];
     const refs = refsResolver(options.known);
     const git = options.git ?? realGit();
-    const recipeManifest = options.recipeManifest ?? recipeManifestParser;
+    // The parsers record what they leave out, as the ones the service container hands out do.
+    const ignored = createIgnoredRecord();
+    const recipeManifest = recording(options.recipeManifest ?? recipeManifestParser, () => ignored);
+    const repoManifest = recording(options.repoManifest ?? repoManifestParser, () => ignored);
     const finder = new RecipeFinder({
         manifests,
         recipeManifest,
-        namespaceManifest: namespaceManifestFormat,
+        namespaceManifest: recording(namespaceManifestFormat, () => ignored),
         globs: hostGlobs,
         remoteUrl: (cwd, remote) => git.remoteUrl(cwd, remote),
     });
@@ -705,7 +710,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         git,
         manifests,
         recipeManifest,
-        repoManifest: repoManifestParser,
+        repoManifest,
         repoLocation,
         indexFile: indexFileParser,
         hash: recipeHash,
@@ -721,7 +726,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             indexFile: indexFileParser,
             manifests,
             repoLocation,
-            repoManifest: repoManifestParser,
+            repoManifest,
             recipeManifest,
             hash: recipeHash,
             tags: recipeTags,
@@ -731,6 +736,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             entities,
             hostContext,
         }),
+        ignored,
         entities,
         env: {},
         reporter,

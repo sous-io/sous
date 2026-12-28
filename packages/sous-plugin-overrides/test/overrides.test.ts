@@ -184,16 +184,28 @@ describe("config overrides", () => {
         expect(reporter.at("warning").join("\n")).toContain("sets name, which an override cannot set");
     });
 
-    /** An unknown `type` in `applyTo` is a config error naming the allowed types. */
-    it("should refuse an unknown target type", async () => {
+    /**
+     * An entry with a target `type` this Sous does not know (one a newer Sous added) is left out
+     * alone: the entries after it keep their places and still apply, and what was left out is
+     * recorded in `formats.ignored`, which warns about it after the command.
+     *
+     * configOverrides: [{ type: "branch" }, { type: "path", target: "**" }]
+     * // -> overrides.config: [{ index: 1, ... }]; formats.ignored: the entry configOverrides[0]
+     */
+    it("should leave out an entry with an unknown target type, and keep the rest", async () => {
         const project = machine.project("work/app", { "sous.config.json": "{}" });
-
-        machine.writeGlobal({ configOverrides: [{ load: "x.json", applyTo: { type: "branch", target: "main" } }] });
-
+        const global = machine.writeGlobal({
+            configOverrides: [
+                { load: "x.json", applyTo: { type: "branch", target: "main" } },
+                { load: "y.json", applyTo: { type: "path", target: "**" } },
+            ],
+        });
         const { engine } = makeEngine(project, machine.env);
 
-        await expect(engine.buildConfig()).rejects.toThrow(ConfigError);
-        await expect(makeEngine(project, machine.env).engine.buildConfig()).rejects.toThrow('The types are "path" and "name".');
+        await engine.buildConfig();
+
+        expect(engine.config.get<{ config: unknown[] }>("overrides")?.config).toEqual([{ kind: "config", index: 1, load: "y.json", applyTo: [{ type: "path", target: "**" }] }]);
+        expect(engine.config.services.get("formats.ignored").all()).toMatchObject([{ file: global, kind: "entry", path: "configOverrides[0]" }]);
     });
 
     /** The entries are in the config under `overrides`, with the file they came from. */

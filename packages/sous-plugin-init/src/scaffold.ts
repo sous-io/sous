@@ -224,13 +224,15 @@ export async function scaffoldProject(ctx: Context, options: ScaffoldOptions): P
  * Records the running version as `migratedVersion` in `.sous/sous.lock.json`, so a new project has
  * no pending migrations. The project does not exist yet for `recipes.lock`, the lockfile's owner,
  * so the file is written the way that owner writes it: through `formats.lockfile`, in its one
- * stable form. A lockfile already there keeps everything it pins. Returns the file when it
- * changes (or, in a dry run, would).
+ * stable form. A lockfile already there keeps everything it pins, and what this Sous did not
+ * recognize in it; one in a newer format version stops with `NeedsNewerSousError` and is not
+ * changed. Returns the file when it changes (or, in a dry run, would).
  */
 export function stampMigratedVersion(ctx: Context, sousDir: string, version: string, dryRun: boolean): string | undefined {
     const format = ctx.services.get("formats.lockfile");
     const file = path.join(sousDir, LOCKFILE_NAME);
-    const existing = fs.existsSync(file) ? format.parse(JSON.parse(fs.readFileSync(file, "utf8")), file) : format.empty();
+    const previous = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
+    const existing = previous === undefined ? format.empty() : format.parse(JSON.parse(previous), file);
 
     if (existing.migratedVersion === version) {
         return undefined;
@@ -238,7 +240,7 @@ export function stampMigratedVersion(ctx: Context, sousDir: string, version: str
 
     if (!dryRun) {
         fs.mkdirSync(sousDir, { recursive: true });
-        fs.writeFileSync(file, format.stringify({ ...existing, migratedVersion: version }), "utf8");
+        fs.writeFileSync(file, format.stringify({ ...existing, migratedVersion: version }, previous, file), "utf8");
     }
 
     return file;

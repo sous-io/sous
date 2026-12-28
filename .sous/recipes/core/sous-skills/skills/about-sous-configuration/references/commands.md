@@ -34,8 +34,9 @@ secrets shown as `(hidden)`.
 
 `sous config validate` builds the config, checks it against the schema of every config key, then
 resolves every `${var}` the way a build would (compilation, tools and watch settings included). It
-reports cycles, names defined nowhere and unknown keys (with the file or plugin that set each one),
-and exits with code 1 when anything is wrong. Run it after every hand edit to a config file.
+reports cycles, names defined nowhere and unknown keys (with the file or plugin that set each one;
+every other command only warns about an unknown top-level key), and exits with code 1 when
+anything is wrong. Run it after every hand edit to a config file.
 
 ## Changing the Config
 

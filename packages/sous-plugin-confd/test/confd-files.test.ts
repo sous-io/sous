@@ -193,7 +193,8 @@ describe("conf.d problems", () => {
 
     /**
      * Validation checks the merged result, not each fragment: a fragment that is incomplete on its
-     * own is fine, and an unknown key added by a fragment fails, naming the file that set it.
+     * own is fine, and an unknown top-level key added by a fragment is left out and warned about,
+     * naming the file that set it.
      */
     it("should validate the merged result, not individual fragments", async () => {
         project.write("sous.config.json", JSON.stringify({ name: "ok", compilation: { targets: [{ entryPoint: "a.md", outputs: [] }] } }));
@@ -206,9 +207,11 @@ describe("conf.d problems", () => {
 
         project.write("conf.d/20-typo.json", JSON.stringify({ compilaton: {} }));
 
-        const error = (await build().catch((caught: unknown) => caught)) as { details: string[] };
+        const { engine, reporter } = makeEngine(project.info());
+        const built = await engine.buildConfig();
 
-        expect(error.details.join("\n")).toMatch(/compilaton: Not a known config key.*20-typo/);
+        expect(built.has("compilaton")).toBe(false);
+        expect(reporter.at("warning").join("\n")).toMatch(/config key "compilaton", set by .*20-typo\.json/);
     });
 
     /**

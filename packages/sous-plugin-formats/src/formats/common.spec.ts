@@ -3,12 +3,21 @@ import { z } from "zod";
 import {
   absolutePathSchema,
   byteCountSchema,
+  checkFormat,
+  checkFormatVersion,
   contentHashSchema,
-  extensibleObject,
+  droppableList,
+  droppableMap,
   formatIssuePath,
-  formatVersionSchema,
+  formatObject,
+  formatTitle,
+  formatVersionField,
   isoTimestampSchema,
   parseFormat,
+  readFormat,
+  restoreIgnored,
+  RUNNING_SOUS_VERSION,
+  stringifyFormat,
   refKeySchema,
   relativePathSchema,
   semverRangeSchema,
@@ -16,6 +25,7 @@ import {
   stableJsonStringify,
   variableNameSchema,
 } from "./common.js";
+import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
 import { isConfigError } from "../../test/errors.js";
 
 /**
@@ -24,18 +34,68 @@ import { isConfigError } from "../../test/errors.js";
  * cover the shape each format composes.
  */
 
-describe("formatVersionSchema", () => {
+describe("formatVersionField()", () => {
   /**
-   * formatVersionSchema accepts only the literal 1, the single on-disk format
-   * version this sous understands.
+   * formatVersionField accepts every whole version from 1 up to the newest the
+   * format reads, and nothing else.
    *
-   * formatVersionSchema.safeParse(1).success;  // -> true
-   * formatVersionSchema.safeParse(2).success;  // -> false
+   * formatVersionField(2).safeParse(2).success;    // -> true
+   * formatVersionField(2).safeParse("1").success;  // -> false
    */
-  it("should accept 1 and reject any other version", () => {
-    expect(formatVersionSchema.safeParse(1).success).toBe(true);
-    expect(formatVersionSchema.safeParse(2).success).toBe(false);
-    expect(formatVersionSchema.safeParse("1").success).toBe(false);
+  it("should accept every version from 1 to the newest", () => {
+    const field = formatVersionField(2);
+    expect(field.safeParse(1).success).toBe(true);
+    expect(field.safeParse(2).success).toBe(true);
+    for (const bad of [0, 1.5, "1", 3]) expect(field.safeParse(bad).success).toBe(false);
+  });
+});
+
+describe("checkFormatVersion()", () => {
+  const format = { label: "recipe manifest", version: 2 };
+
+  /**
+   * checkFormatVersion throws NeedsNewerSousError for a numeric formatVersion
+   * newer than the format reads, naming the file, the format in Title Case and
+   * both versions, and ending by naming "sous upgrade".
+   *
+   * checkFormatVersion({ formatVersion: 3 }, "/r/sous.recipe.yaml", format);
+   * // throws: The file /r/sous.recipe.yaml is written in Recipe Manifest Format Version 3, ...
+   */
+  it("should refuse a newer format version with a message naming the fix", () => {
+    let caught: unknown;
+    try {
+      checkFormatVersion({ formatVersion: 3 }, "/r/sous.recipe.yaml", format);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(NeedsNewerSousError);
+    expect(caught).toMatchObject({ file: "/r/sous.recipe.yaml", format: "Recipe Manifest", found: 3, newest: 2, running: RUNNING_SOUS_VERSION });
+    expect((caught as Error).message).toContain("Recipe Manifest Format Version 3");
+    expect((caught as Error).message).toContain("Recipe Manifest Format Version 2 at the newest");
+    expect((caught as Error).message).toMatch(/Sous did not change the file\. Run "sous upgrade" to install a newer Sous\.$/);
+  });
+
+  /**
+   * A version this Sous reads, a missing one, a value that is not a number, and
+   * a format with no version of its own all pass; the schema judges them.
+   */
+  it("should leave every other value to the schema", () => {
+    for (const value of [{ formatVersion: 2 }, { formatVersion: 1 }, {}, { formatVersion: "9" }, "text", null]) {
+      expect(() => checkFormatVersion(value, "/f", format)).not.toThrow();
+    }
+    expect(() => checkFormatVersion({ formatVersion: 9 }, "/f", { label: "part" })).not.toThrow();
+  });
+});
+
+describe("formatTitle()", () => {
+  /**
+   * formatTitle gives a format's label as the proper noun messages use.
+   *
+   * formatTitle({ label: "store entry marker" });  // -> "Store Entry Marker"
+   */
+  it("should capitalize every word of the label", () => {
+    expect(formatTitle({ label: "store entry marker" })).toBe("Store Entry Marker");
+    expect(formatTitle({ label: "lockfile" })).toBe("Lockfile");
   });
 });
 
@@ -226,38 +286,202 @@ describe("relativePathSchema()", () => {
   });
 });
 
-describe("extensibleObject()", () => {
-  const schema = extensibleObject({ name: z.string() });
-
-  /**
-   * An extensible object rejects an unknown key, so a typo in a hand-written
-   * manifest surfaces immediately rather than being silently ignored.
-   *
-   * schema.safeParse({ name: "a", nmae: "b" }).success;  // -> false
-   */
-  it("should reject an unknown key", () => {
-    expect(schema.safeParse({ name: "a", nmae: "b" }).success).toBe(false);
+describe("readFormat()", () => {
+  const format = { label: "test format", version: 1 };
+  const schema = formatObject({
+    formatVersion: formatVersionField(1),
+    name: z.string(),
+    nested: formatObject({ size: z.number() }).optional(),
+    list: z.array(formatObject({ id: z.string() })).optional(),
   });
 
   /**
-   * Keys in the reserved `x-` extension namespace are accepted and dropped, so
-   * a repo may carry its own metadata without sous claiming the name.
+   * An unknown key is dropped at any depth and listed as an ignored key; an
+   * `x-` key is dropped and never listed.
    *
-   * schema.parse({ name: "a", "x-internal": 1 });  // -> { name: "a" }
+   * readFormat(schema, { formatVersion: 1, name: "a", later: 1, "x-note": "n" }, "/f", format);
+   * // -> { value: { formatVersion: 1, name: "a" }, ignored: [{ path: "later", kind: "key", ... }] }
    */
-  it("should accept and drop keys in the x- extension namespace", () => {
-    const result = schema.safeParse({ name: "a", "x-internal": { any: "thing" } });
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data).toEqual({ name: "a" });
+  it("should drop unknown keys at any depth and list all but x- keys", () => {
+    const read = readFormat(
+      schema,
+      { formatVersion: 1, name: "a", later: 1, "x-note": "n", nested: { size: 2, deeper: true }, list: [{ id: "x", more: 1 }] },
+      "/f",
+      format
+    );
+    expect(read.value).toEqual({ formatVersion: 1, name: "a", nested: { size: 2 }, list: [{ id: "x" }] });
+    expect(read.ignored).toHaveLength(3);
+    expect(read.ignored).toEqual(
+      expect.arrayContaining([
+        { path: "later", kind: "key", reason: "this version of Sous does not know the key 'later'" },
+        { path: "nested.deeper", kind: "key", reason: "this version of Sous does not know the key 'deeper'" },
+        { path: "list[0].more", kind: "key", reason: "this version of Sous does not know the key 'more'" },
+      ])
+    );
   });
 
   /**
-   * A non-object value still fails as a missing object rather than passing
-   * through the extension-key preprocessing untouched.
+   * A newer format version is checked before the schema, so it is the only
+   * problem reported, even beside a bad field.
    */
-  it("should reject a value that is not an object", () => {
-    expect(schema.safeParse("not an object").success).toBe(false);
-    expect(schema.safeParse(["not", "an", "object"]).success).toBe(false);
+  it("should check the format version before anything else", () => {
+    expect(() => readFormat(schema, { formatVersion: 2, name: 7 }, "/f", format)).toThrow(NeedsNewerSousError);
+  });
+
+  /**
+   * A value that is not an object still fails, as does a bad known field
+   * beside an unknown key.
+   */
+  it("should still refuse a bad known field", () => {
+    expect(() => readFormat(schema, "not an object", "/f", format)).toThrow(/Invalid test format at \/f/);
+    expect(() => readFormat(schema, { formatVersion: 1, name: 7, later: 1 }, "/f", format)).toThrow(/- name:/);
+  });
+});
+
+describe("droppableList()", () => {
+  const format = { label: "test format" };
+  const schema = formatObject({ items: droppableList(formatObject({ kind: z.enum(["a", "b"]) })) });
+
+  /**
+   * An entry that fails its schema is left out whole and listed as an ignored
+   * entry; an unknown key inside an entry only drops the key.
+   *
+   * readFormat(schema, { items: [{ kind: "a" }, { kind: "later" }] }, "/f", format).value;
+   * // -> { items: [{ kind: "a" }] }
+   */
+  it("should leave out a failing entry and keep its neighbours", () => {
+    const read = readFormat(schema, { items: [{ kind: "a" }, { kind: "later" }, { kind: "b", extra: 1 }] }, "/f", format);
+    expect(read.value).toEqual({ items: [{ kind: "a" }, { kind: "b" }] });
+    expect(read.ignored.map(({ path, kind }) => ({ path, kind }))).toEqual([
+      { path: "items[2].extra", kind: "key" },
+      { path: "items[1]", kind: "entry" },
+    ]);
+    expect(read.ignored[1]?.reason).toContain("kind:");
+  });
+
+  /**
+   * A value outside a droppable collection that this Sous does not recognize
+   * still makes the file unreadable.
+   */
+  it("should not drop a value outside a droppable collection", () => {
+    const strict = formatObject({ kind: z.enum(["a"]), items: droppableList(z.string()) });
+    expect(() => readFormat(strict, { kind: "later", items: [] }, "/f", format)).toThrow(/kind:/);
+  });
+});
+
+describe("droppableMap()", () => {
+  const format = { label: "test format" };
+  const schema = droppableMap(z.string().regex(/^[a-z]+$/, "must be lowercase"), droppableMap(z.string(), formatObject({ size: z.number() })).refine((inner) => Object.keys(inner).length > 0, "must not be empty"));
+
+  /**
+   * An entry with a bad key or a bad value is left out; inside nested
+   * droppable maps the innermost failing entry goes first, and the outer entry
+   * goes too when it then fails on its own.
+   *
+   * readFormat(schema, { a: { x: { size: 1 }, y: { size: "big" } }, B: {} }, "/f", format).value;
+   * // -> { a: { x: { size: 1 } } }
+   */
+  it("should leave out entries with a bad key or value, innermost first", () => {
+    const read = readFormat(schema, { a: { x: { size: 1 }, y: { size: "big" } }, B: { x: { size: 1 } }, c: { z: { size: "no" } } }, "/f", format);
+    expect(read.value).toEqual({ a: { x: { size: 1 } } });
+    expect(read.ignored.map((item) => item.path)).toEqual(["a.y", "B", "c.z", "c"]);
+    expect(read.ignored[1]?.reason).toContain("the key 'B': must be lowercase");
+  });
+});
+
+describe("checkFormat()", () => {
+  /**
+   * checkFormat returns the problems instead of throwing them, or the value
+   * with what was ignored.
+   */
+  it("should return issues, or the value and what was ignored", () => {
+    const schema = formatObject({ name: z.string() });
+    expect(checkFormat(schema, { name: 7 }, "/f", { label: "x" }).issues?.[0]).toContain("name:");
+    expect(checkFormat(schema, { name: "a", later: 1 }, "/f", { label: "x" })).toMatchObject({ value: { name: "a" }, ignored: [{ path: "later" }] });
+  });
+});
+
+describe("restoreIgnored()", () => {
+  const format = { label: "test format", version: 1 };
+  const schema = formatObject({
+    formatVersion: formatVersionField(1),
+    name: z.string(),
+    map: droppableMap(z.string(), formatObject({ size: z.number() })),
+    list: droppableList(formatObject({ id: z.string() })),
+  });
+  const previous = {
+    formatVersion: 1,
+    name: "a",
+    later: { kept: true },
+    "x-note": "n",
+    map: { one: { size: 1, newer: "k" }, two: { size: "big" } },
+    list: [{ id: "first" }, { id: 7 }, { id: "third", tag: "t" }],
+  };
+
+  /**
+   * restoreIgnored puts back each key and entry reading left out, `x-` keys
+   * included, where the parent still exists and the key is free.
+   *
+   * restoreIgnored(schema, readFormat(schema, previous, "/f", format).value, previous, "/f", format);
+   * // -> previous, unchanged
+   */
+  it("should put everything back into an unchanged value", () => {
+    const value = readFormat(schema, previous, "/f", format).value;
+    expect(restoreIgnored(schema, value, previous, "/f", format)).toEqual(previous);
+  });
+
+  /**
+   * A list entry goes back only while the list's known content is unchanged,
+   * so it never lands beside different neighbours; a key whose place is gone or
+   * taken is not put back.
+   */
+  it("should leave out what has nowhere to go", () => {
+    const value = {
+      formatVersion: 1,
+      name: "a",
+      later: "taken",
+      map: { two: { size: 2 } },
+      list: [{ id: "first" }],
+    };
+    expect(restoreIgnored(schema, value, previous, "/f", format)).toEqual({
+      formatVersion: 1,
+      name: "a",
+      later: "taken",
+      "x-note": "n",
+      map: { two: { size: 2 } },
+      list: [{ id: "first" }],
+    });
+  });
+
+  /**
+   * A previous file in a newer format version is never replaced: restoring
+   * throws NeedsNewerSousError.
+   */
+  it("should refuse to replace a file in a newer format version", () => {
+    expect(() => restoreIgnored(schema, previous, { ...previous, formatVersion: 2 }, "/f", format)).toThrow(NeedsNewerSousError);
+  });
+});
+
+describe("stringifyFormat()", () => {
+  const format = { label: "test format", version: 1 };
+  const schema = formatObject({ formatVersion: formatVersionField(1), name: z.string() });
+
+  /**
+   * stringifyFormat writes stable JSON, and given the file's text as it was
+   * read, keeps what that file held that this Sous does not know; text that is
+   * not JSON gives nothing back.
+   *
+   * stringifyFormat(schema, format, { formatVersion: 1, name: "b" }, '{"formatVersion":1,"name":"a","later":1}');
+   * // -> '{\n  "formatVersion": 1,\n  "later": 1,\n  "name": "b"\n}\n'
+   */
+  it("should keep unknown keys of the previous text", () => {
+    expect(JSON.parse(stringifyFormat(schema, format, { formatVersion: 1, name: "b" }, '{"formatVersion":1,"name":"a","later":1}'))).toEqual({
+      formatVersion: 1,
+      later: 1,
+      name: "b",
+    });
+    expect(stringifyFormat(schema, format, { formatVersion: 1, name: "b" }, "not json")).toBe(stringifyFormat(schema, format, { formatVersion: 1, name: "b" }));
+    expect(() => stringifyFormat(schema, format, { formatVersion: 1, name: "b" }, '{"formatVersion":2}', "/f.json")).toThrow(/The file \/f\.json/);
   });
 });
 
@@ -276,15 +500,15 @@ describe("formatIssuePath()", () => {
 });
 
 describe("parseFormat()", () => {
-  const schema = extensibleObject({ name: z.string() });
+  const schema = formatObject({ name: z.string() });
 
   /**
    * parseFormat returns the validated value when the input is good.
    *
-   * parseFormat(schema, { name: "a" }, "/x.yaml", "test format");  // -> { name: "a" }
+   * parseFormat(schema, { name: "a" }, "/x.yaml", { label: "test format" });  // -> { name: "a" }
    */
   it("should return the validated value on success", () => {
-    expect(parseFormat(schema, { name: "a" }, "/x.yaml", "test format")).toEqual({
+    expect(parseFormat(schema, { name: "a" }, "/x.yaml", { label: "test format" })).toEqual({
       name: "a",
     });
   });
@@ -296,7 +520,7 @@ describe("parseFormat()", () => {
   it("should throw a ConfigError naming the format, the file and the field", () => {
     let message = "";
     try {
-      parseFormat(schema, { name: 7 }, "/repo/sous.repo.yaml", "repo manifest");
+      parseFormat(schema, { name: 7 }, "/repo/sous.repo.yaml", { label: "repo manifest" });
     } catch (error) {
       expect(isConfigError(error)).toBe(true);
       message = (error as Error).message;
@@ -305,10 +529,6 @@ describe("parseFormat()", () => {
     expect(message).toContain("- name:");
   });
 
-  /**
-   * An unknown key is reported as a likely typo, and the message says that only
-   * `x-` keys are ignored.
-   */
   /**
    * zod reports a bad record KEY as a bare "Invalid key in record" and hides the
    * reason in a nested issue list. parseFormat surfaces the reason instead,
@@ -323,7 +543,7 @@ describe("parseFormat()", () => {
     );
     let message = "";
     try {
-      parseFormat(record, { "Bad Key": "v" }, "/repo/sous.repo.yaml", "repo manifest");
+      parseFormat(record, { "Bad Key": "v" }, "/repo/sous.repo.yaml", { label: "repo manifest" });
     } catch (error) {
       message = (error as Error).message;
     }
@@ -331,15 +551,16 @@ describe("parseFormat()", () => {
     expect(message).not.toContain("Invalid key in record");
   });
 
-  it("should report an unknown key as a likely typo", () => {
-    let message = "";
-    try {
-      parseFormat(schema, { name: "a", nmae: "b" }, "/repo/sous.repo.yaml", "repo manifest");
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain("unknown key 'nmae' at the top level");
-    expect(message).toContain("likely a typo");
+  /**
+   * An unknown key is not an error: it is dropped, and handed to `onIgnored`.
+   *
+   * parseFormat(schema, { name: "a", nmae: "b" }, "/x.yaml", { label: "repo manifest" }, onIgnored);
+   * // -> { name: "a" }, and onIgnored receives { path: "nmae", kind: "key", ... }
+   */
+  it("should drop an unknown key and hand it to onIgnored", () => {
+    const ignored: unknown[] = [];
+    expect(parseFormat(schema, { name: "a", nmae: "b" }, "/repo/sous.repo.yaml", { label: "repo manifest" }, (item) => ignored.push(item))).toEqual({ name: "a" });
+    expect(ignored).toEqual([{ path: "nmae", kind: "key", reason: "this version of Sous does not know the key 'nmae'" }]);
   });
 });
 

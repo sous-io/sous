@@ -8,6 +8,9 @@
  *   embeds;
  * - a file: `sous.index.json` beside the manifest, or the `.json` path `index` names;
  * - tags: nothing is written; clients build the same facts from the tags.
+ *
+ * Every write hands the formats the file's text as it stands, so what this Sous does not know (a
+ * key or a published version a newer Sous wrote, an extension key) is kept.
  */
 
 import fs from "node:fs";
@@ -73,20 +76,26 @@ export function publishedText(tools: AuthoringTools, store: PublishedStore, vali
     }
 
     if (store.form === "file") {
-        return tools.indexFile.stringify(index);
+        return tools.indexFile.stringify(index, currentText(store.path), store.path);
     }
 
     const { formatVersion: _formatVersion, name: _name, ...published } = index;
 
-    return manifestText(tools, validation.manifestPath, { ...handEditedManifest(tools, validation), published: published as PublishedIndex });
+    return manifestText(tools, validation.manifestPath, { ...handEditedManifest(validation), published: published as PublishedIndex });
+}
+
+/** A file's text as it stands, or `undefined` when there is no file. */
+function currentText(file: string | undefined): string | undefined {
+    return file !== undefined && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
 }
 
 /**
  * A whole repository manifest's text: YAML with its header and marker lines, or, for a manifest
- * written as JSON, the same fields in the same order as JSON.
+ * written as JSON, the same fields in the same order as JSON. What the manifest on disk holds that
+ * this Sous does not know is kept.
  */
 export function manifestText(tools: AuthoringTools, manifestPath: string, manifest: RepoManifest & Record<`x-${string}`, unknown>): string {
-    const yaml = tools.repoManifest.stringify(manifest);
+    const yaml = tools.repoManifest.stringify(manifest, currentText(manifestPath), manifestPath);
 
     if (formatOf(manifestPath) === "yaml") {
         return yaml;
@@ -130,7 +139,7 @@ export function addRecipePaths(tools: AuthoringTools, store: PublishedStore, val
     }
 
     if (store.form === "embedded") {
-        const manifest = { ...handEditedManifest(tools, validation), recipes: [...listed, ...added] };
+        const manifest = { ...handEditedManifest(validation), recipes: [...listed, ...added] };
         const existing = validation.manifest.published;
 
         fs.writeFileSync(validation.manifestPath, manifestText(tools, validation.manifestPath, existing === undefined ? manifest : { ...manifest, published: existing }), "utf8");
@@ -146,22 +155,13 @@ export function addRecipePaths(tools: AuthoringTools, store: PublishedStore, val
 }
 
 /**
- * The repository manifest as its author wrote it, extension keys included and the `published:`
- * block left out: what a whole rewrite keeps.
+ * The repository manifest as it was read, with the `published:` block left out. Its extension keys
+ * and the keys this Sous does not know are put back when it is written (`manifestText`).
  */
-function handEditedManifest(tools: AuthoringTools, validation: RepoValidation): RepoManifest & Record<`x-${string}`, unknown> {
-    let raw: unknown;
-
-    try {
-        raw = tools.manifests.parseText(fs.readFileSync(validation.manifestPath, "utf8"), validation.manifestPath);
-    } catch {
-        raw = undefined;
-    }
-
-    const extensions = typeof raw === "object" && raw !== null ? Object.fromEntries(Object.entries(raw).filter(([key]) => key.startsWith("x-"))) : {};
+function handEditedManifest(validation: RepoValidation): RepoManifest {
     const { published: _published, ...manifest } = validation.manifest;
 
-    return { ...manifest, ...extensions };
+    return manifest;
 }
 
 function formatOf(manifestPath: string): DocumentFormat {

@@ -18,6 +18,7 @@ import {
 } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-config-files/types";
 import type {} from "@sous-io/sous-plugin-git/types";
+import type {} from "@sous-io/sous-plugin-formats/types";
 import { homeDirectory } from "@sous-io/sous-plugin-host";
 import { readEnvOverrides } from "./env.js";
 import { globalConfigPath, readGlobalOverrides } from "./global-file.js";
@@ -119,7 +120,7 @@ export const overridesPlugin: PluginDefinition = definePlugin({
 
         sous.entities.add("doctor-check", staleEntriesCheck);
 
-        sous.config.contribute(entriesContributor(warnOnce));
+        sous.config.contribute(entriesContributor(sous, warnOnce));
         sous.config.contribute(filesContributor(sous, warnOnce));
 
         sous.services.add("overrides", (config, ctx) => createOverridesService({ config, env: ctx.env, project: ctx.project, services: ctx.services, entities: ctx.entities }), {
@@ -144,10 +145,12 @@ export const overridesPlugin: PluginDefinition = definePlugin({
 
 /**
  * `overrides.entries`: reads `global.config.jsonc` and adds its entries to the config under
- * `overrides` (law L8), so everything that acts on them reads the config. In the first run of the
- * build with no harness it also reports what reading the env overrides warned about.
+ * `overrides` (law L8), so everything that acts on them reads the config. What reading the file left
+ * out (an unknown key, an entry this Sous cannot read) goes to `formats.ignored`, which says so
+ * after the command as for any file the user wrote. In the first run of the build with no harness
+ * it also reports what reading the env overrides warned about.
  */
-function entriesContributor(warnOnce: (config: ConfigBuilder, message: string) => void): ContributorDefinition {
+function entriesContributor(sous: Sous, warnOnce: (config: ConfigBuilder, message: string) => void): ContributorDefinition {
     return {
         id: ENTRIES_CONTRIBUTOR,
         contribute(config) {
@@ -156,6 +159,10 @@ function entriesContributor(warnOnce: (config: ConfigBuilder, message: string) =
             }
 
             const read = readGlobalOverrides(globalConfigPath(config.env));
+
+            if (read.ignored.length > 0 && sous.services.has("formats.ignored")) {
+                sous.services.get("formats.ignored").record(read.ignored);
+            }
 
             if (read.config.length > 0 || read.env.length > 0) {
                 const value: OverridesConfig = { source: read.file, config: [...read.config], env: [...read.env] };

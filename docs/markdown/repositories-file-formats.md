@@ -4,18 +4,64 @@ The reference for every file and config key in the Repositories system; the page
 are listed at the end. You write the repository manifest and one recipe manifest per recipe; sous writes the
 rest: the published index, a project's lockfile, the marker on a store entry, and the links map.
 
-Every one carries `formatVersion: 1` (the repository manifest may leave it out); a future incompatible
-change raises that number, so an older sous refuses a file it would otherwise misread.
+Every one carries `formatVersion` (the repository manifest and a namespace file may leave it out). Each
+file format has a version of its own, and every one is at version 1. A format's version goes up only when an
+older sous, reading a file in the new version, would do the wrong thing by leaving out what it does not know
+(see [Content sous does not know](#content-sous-does-not-know)). An older sous then refuses the file, changes
+nothing, and names the fix:
+
+```text
+Error: The file /work/app/.sous/sous.lock.json is written in Lockfile Format Version 2, and this Sous (version 1.8.3) reads Lockfile Format Version 1 at the newest. Sous did not change the file. Run "sous upgrade" to install a newer Sous.
+```
 
 ?> Both hand-written manifests are YAML or JSON, never JavaScript: `.yaml`, `.yml`, `.json` or `.jsonc`
 (both JSON forms allow comments and trailing commas). Two in one directory is an error, not a first-match
-win. In the recipe manifest, a key sous does not know is skipped with a warning naming the key and the file,
-so a manifest written for a later sous still loads (a sous older than 1.2.0 refuses it instead); the
-repository manifest refuses one. Extension keys starting with `x-` are carried through untouched in both,
-with no warning; [the one
-sous reads](repositories-authoring.md#declare-the-variables-a-recipe-needs) is `x-intentional`. Every path
-in a manifest is checked: absolute paths, backslashes, `.` or `..` segments, empty segments and trailing
-slashes are refused.
+win. Every path in a manifest is checked: absolute paths, backslashes, `.` or `..` segments, empty segments
+and trailing slashes are refused.
+
+## Content sous does not know
+
+Every file on this page is read the same way, so that a file written for a newer sous still works in an
+older one:
+
+- **A key sous does not know is ignored**, at any depth: sous leaves it out and reads the rest of the file.
+  It is never an error. A misspelled key (`exlude:`) is ignored the same way, which is why sous reports it
+  (below), and why `sous repo release --check` fails on one.
+- **An entry sous cannot read is left out alone**, in the lists and maps whose entries stand on their own:
+  the index's `namespaces`, `recipes`, `retired`, each recipe's `versions`, and each version's `contents` and
+  `recommends`; the recipe manifest's `contents` and `recommends`; the lockfile's `repos`, `recipes` and
+  each recipe's `pins`; the links map's `links`. An entry with a value sous does not recognize, or missing a
+  field it needs, is left out, and the rest are read. Anywhere else, a value sous cannot read makes the
+  whole file unreadable, with an error naming the file and the path of the value.
+- **Keys starting with `x-` are extension keys.** Sous leaves them out like any key it does not know, and
+  never reports them. [The one sous reads](repositories-authoring.md#declare-the-variables-a-recipe-needs)
+  is `x-intentional`, which `sous repo release` reads from a variable definition.
+- **A file sous rewrites keeps what it did not recognize.** When sous writes the lockfile, the index, a
+  repository manifest's `published:` block, a store entry's marker or the links map, every key and entry it
+  left out while reading goes back where it was (an entry in a list goes back only while the rest of the
+  list is unchanged), and so do the `x-` keys.
+- **A file in a newer format version is never changed.** A newer lockfile stops `sous build`,
+  `sous update` and `sous subscription add` with the message above. A store entry whose marker is newer is
+  used read-only when its hash matches the lockfile's pin, and is never rewritten, removed or collected
+  (`sous repo gc` counts it as kept). A newer links map stops the commands that build, and
+  `sous repo link` and `sous repo unlink` refuse to write it.
+
+What sous says about what it left out depends on who can fix the file:
+
+- **A file you wrote in this project** (a manifest of one of the project's own recipes, or a repository
+  manifest inside the project): a warning on every command that reads it. The project config and its
+  `conf.d` layers are covered in [The config file](configuration.md#keys-sous-does-not-know).
+- **A file someone else published** (a subscribed recipe's manifest, a repository's manifest or index):
+  nothing in a normal run; one debug line each, shown by `--debug`.
+- **A file sous writes** (the lockfile, a store entry's marker, the links map): nothing in a normal run;
+  one debug line each.
+
+```text
+Warning: The recipe manifest at .sous/recipes/lint/sous.recipe.yaml has the key "exlude" in contents[0], which this version of Sous (1.8.3) does not know, so it was ignored. It is a typo, or a key a newer Sous reads.
+```
+
+Sous 1.7.0 and earlier read less leniently: they refuse an unknown key in every file but the recipe
+manifest (read leniently from 1.2.0) and the index (from 0.2.26).
 
 ## Refs: how anything is named
 
@@ -166,7 +212,7 @@ contents:                           # what a subscriber actually receives
 | `edits` | no | Changes to document files the recipe does not own; see [Edits](#edits) |
 | `submissions` | no | Whether this recipe takes proposed changes, winning over the repository's block; see [The submissions block](#the-submissions-block) |
 | `plugin` | no | A sous plugin the recipe ships: `bundle`, the path of one self-contained bundled file, and optionally `types`, its `.d.ts` file; see [Recipes that ship sous plugins](repositories-authoring.md#recipes-that-ship-sous-plugins) |
-| `requires` | no | `requires.plugins` maps npm sous plugin names to version ranges the recipe needs |
+| `requires` | no | What the recipe needs that is not a recipe: `requires.sous`, the range of Sous versions it works with, and `requires.plugins`, npm Sous plugin names mapped to the version ranges it needs. Ranges have their plain npm meaning, as in `depends`: `">=1.9.0"` is 1.9.0 and later, `"1.9"` is any 1.9.x, and a bare `"1.9.0"` is exactly 1.9.0. A project's sous leaves out a version whose `requires.sous` it is outside; see [When a recipe needs a newer sous](repositories-consuming.md#when-a-recipe-needs-a-newer-sous) |
 | `handlers` | no | For each purpose (`check`, `configure`, `beforeBuild`, `afterBuild`, `uninstall`, `migrate`), a list of `{ file, handler }`: a self-contained JavaScript file in the recipe and the function it exports, run in the order listed; see [Handlers](handlers.md) |
 
 ```yaml
@@ -174,6 +220,7 @@ plugin:
     bundle: plugin/index.js
     types: plugin/index.d.ts
 requires:
+    sous: ">=1.8.0"
     plugins:
         sous-plugin-claude-code: "^1.0.0"
 handlers:
@@ -192,9 +239,9 @@ into each coding tool's memories file by one line (see [Recipe memories](reposit
 each `config` file joins the subscriber's config, under the project's own files so the project wins; nothing takes `prompts` yet, and the build warns about a recipe that
 publishes them. `include` needs at least one glob, and both lists are recipe-relative.
 
-A kind no plugin registers stops a subscriber's build, naming the kind and the recipe. `sous repo release`
-refuses one when nothing the recipe names could register it (no `requires.plugins`, no `subscribes`, no
-`plugin` of its own), and warns otherwise.
+A subscriber's build fails on a contents group whose kind no plugin registers, with an error naming the kind
+and the recipe and listing the kinds registered there. `sous repo release` refuses such a kind when nothing the recipe names could
+register it (no `requires.plugins`, no `subscribes`, no `plugin` of its own), and warns otherwise.
 
 ### Kinds for Claude Code
 
@@ -477,6 +524,8 @@ subscribes. The data may also be built from the release tags; see
 | `depends`, `subscribes` | per version | The version's manifest lists, exactly as written; `[]` when empty |
 | `recommends` | per version | The version's recommendations, settled at release, in the manifest's order; `[]` when it has none, and absent on a version released before sous recorded recommendations. Each carries `key` (`namespace/recipe`, or `namespace` for a whole namespace), `range` (worked out as a dependency's is; absent for a namespace), `repo` (the identity of another repository; absent for this one), `declared` (the entry's ref exactly as written) and `reason` when the entry has one. Recommendations are not dependencies and never appear under `dependencies` |
 | `contents` | per version | What the version installs, one entry per item, ordered by kind then name; `[]` when it installs nothing, and absent on a version released before sous 1.6.0. Each carries `kind` (the content group's: `skills`, `memories`, `prompts`, `config`, or a plugin's), `name` and `hash`; see [What each version installs](#what-each-version-installs) |
+| `manifestFormatVersion` | per version | The `formatVersion` of the version's manifest; absent means 1, and a release writes it only when it is more than 1. A sous that reads an older Recipe Manifest Format leaves the version out of what it chooses from, without downloading it |
+| `requires` | per version | The version's manifest `requires` block, unchanged (`sous`, `plugins`); absent when the manifest states none, or only an empty one (`{}`, or `plugins: {}` alone). A sous outside `requires.sous` leaves the version out of what it chooses from, without downloading it |
 | `retired` | top level | Recipes the repository published and no longer lists, keyed `namespace/recipe`; absent when there are none. Each entry carries `path`, `description` and `versions` as a recipe under `recipes` does, plus `replacements`; see below |
 | `replacements` | per retired recipe | The recipes offered in its place, in order. Each carries `key` (`namespace/recipe`), `repo` (the identity of another repository; absent for this one) and `declared` (the entry exactly as `sous.repo.yaml` wrote it) |
 
@@ -520,8 +569,9 @@ recorded dependencies carries none, stays that way, and installs by resolving it
 
 **Fields this sous does not know are kept, not refused.** A later sous may add fields to the index, at any
 level, recorded variable definitions included. This one reads such an index, validates every field it
-defines as strictly as before, and ignores the rest; a release it runs carries a published version's entry
-forward with those fields intact.
+defines, ignores the rest, and leaves out alone a namespace, recipe, version, content item or recommendation
+it cannot read ([Content sous does not know](#content-sous-does-not-know)); a release it runs carries a
+published version's entry forward with those fields and entries intact.
 
 !> A sous older than 0.2.26, the first to tolerate unknown fields, refuses the whole index of any
 repository released with `declared`, `kind`, `variables`, `depends` or `subscribes` in it, the official
@@ -648,6 +698,7 @@ Machine-written, committed, and the reason a fresh clone restores with no prompt
 | `recipes.<key>.repo`, `.version`, `.hash` | The project's short name for the repository, which must appear under `repos`; the version resolved; and the hash verified against the store after every fetch |
 | `recipes.<key>.requestedBy`, `.kind` | Who holds the entry, the literal `project` or the key of a recipe that requires it (one of the project's own recipes included), and whether that holder is a `subscribes` or a `depends`. The project's own recipes have no entry of their own |
 | `recipes.<key>.pins.<holder>.version`, `.hash` | A version pinned for one holder alone, keyed by that holder's recipe key; absent when every holder uses `version` |
+| `migratedVersion` | The version of sous whose [migrations](commands.md#sous-migrate) this project last ran; every migration of a later version is pending. `sous init` sets it to the running version, and `sous migrate` (or the migrations run before a command) raises it. A lockfile without it has every migration pending |
 
 A repository appears under two names on purpose: the key is the project's own short name, which every
 message uses, while `identity` is what the store is keyed by, so two projects with different labels share
@@ -667,8 +718,8 @@ version is fetched, checked against its hash and kept in the store like the shar
   "pins": { "lib/two": { "version": "2.0.0", "hash": "sha256-9c..." } } }
 ```
 
-A lockfile with no `pins` reads exactly as it did before. A version of sous older than this field refuses a
-lockfile that carries one, naming the unknown key, because the format is strict.
+A lockfile with no `pins` reads exactly as it did before. Sous 1.7.0 and earlier refuse a lockfile with a
+key they do not know, so a lockfile with `pins` or `migratedVersion` stops a sous older than those fields.
 
 ### The override lockfile
 
@@ -791,6 +842,7 @@ projectRecipes:            # the project's own recipes; both values are the defa
 | `varMappings` | environment variable name | Binds one name to one recipe variable, written `namespace/recipe/variableName` with an optional `repo:` qualifier |
 | `projectRecipes` | fixed fields | `paths` and `exclude`: where the project's own recipes are, and which of them it leaves out; see [Your project's own recipes](project-recipes.md) |
 | `recipes.repository`, `recipes.namespaces` | fixed fields; a list | Written by sous while the config is built: the project's own `sous.repo.yaml` as `{ file, manifest }`, and each `sous.namespace.yaml` found above its own recipes as `{ file, dir, name?, description? }` |
+| `recipes.requirements` | a list | Written by sous while the config is built: one `{ recipe, version?, file, sous?, plugins? }` entry for each active recipe whose manifest states `requires`. `sous build` and `sous update` check the plugins in it before writing anything |
 
 A repository's `url` may be a URL or an absolute path to one on this machine, read by the `local` provider
 with identical trust. A hand-written entry is laid over sous's default field by field, so an entry holding

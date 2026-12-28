@@ -71,6 +71,10 @@ apply after every project layer, so they win; `sous config get <key> --layers` n
 file. Env overrides match a name only when the project's files write it as plain text, else name
 entries are skipped with a warning.
 
+Every sous on the machine reads the same `global.config.jsonc`, so a key this sous does not know is
+ignored with a warning, and an override entry it cannot read (a target `type` a newer sous added,
+say) is left out alone with a warning while the other entries still apply.
+
 An override cannot set `SOUS_HOME`, `SOUS_CONFIG`, `SOUS_DIR`, `SOUS_CONFD`, `name` or `overrides`,
 or turn the overrides plugin off: sous ignores the value and warns. Use `sous override list`
 (`--all` for every entry) to see which overrides apply and why. The full reference is
@@ -115,5 +119,8 @@ removes them with `--yes`.
   when the `sous` command hands the run to the copy of sous installed in the project.
 - `SOUS_NO_DELEGATE`: any value other than an "off" spelling keeps the run in the copy of sous
   that was invoked, instead of handing it to the copy installed in the project.
+- `SOUS_SKIP_SOUS_VERSION_CHECKS` and `SOUS_SKIP_PLUGIN_CHECKS`: any value other than an "off"
+  spelling does what `--skip-sous-version-checks` and `--skip-plugin-checks` do, with the same
+  warning. Set one only when the user asks; the fix is `sous upgrade` or `sous plugin install`.
 - `CI`: set to anything but an "off" spelling, sous never prompts, and a build moves no pinned
   version because of always-pull.

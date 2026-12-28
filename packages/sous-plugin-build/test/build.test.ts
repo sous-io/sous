@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ConfigError, IntentOutputs, type ItemList, NonInteractiveError, NotFoundError, ReportEntryStyle, scriptedPrompter, type VariableSet } from "@sous-io/sous-plugin-api";
+import { ConfigError, IntentOutputs, type ItemList, jsonSchema, NonInteractiveError, NotFoundError, ReportEntryStyle, scriptedPrompter, type VariableSet } from "@sous-io/sous-plugin-api";
 import type { CompilerPruneResult } from "@sous-io/sous-plugin-compiler/types";
 import type { BuildResult, ClearResult, CompileCommandResult } from "../src/types.js";
 import { entry, harness, plugin, target } from "./helpers.js";
@@ -21,6 +21,35 @@ describe("the build intent", () => {
         expect(h.world.compileCalls).toEqual([{ reportEnd: false }]);
         expect(h.world.pruneCalls).toEqual([{ dryRun: false }]);
         expect(result.prepared.locked.unchanged).toBe(true);
+    });
+
+    /**
+     * A plugin an active recipe requires (`recipes.requirements`), or the project's own
+     * `requires.plugins`, that is missing stops the build before anything is prepared or compiled;
+     * `--skip-plugin-checks` gets past it.
+     *
+     * recipes.requirements: [{ recipe: "tooling/lint", version: "1.4.0", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } }]
+     * sous build  // -> stops: "tooling/lint 1.4.0 requires the Sous plugin @acme/sous-plugin-lint ^2.0.0, ..."
+     */
+    it("should stop before writing anything when a required plugin is missing", async () => {
+        const keys = plugin("test-requirement-keys", (sous) => {
+            sous.entities.add("config-key", { id: "recipes", schema: jsonSchema({}) });
+            sous.entities.add("config-key", { id: "requires", schema: jsonSchema({}) });
+        });
+        const lint = { recipe: "tooling/lint", version: "1.4.0", file: "tooling/lint/sous.recipe.yaml", plugins: { "@acme/sous-plugin-lint": "^2.0.0" } };
+        const h = await harness({ world: (world) => void (world.config = { recipes: { requirements: [lint] } }), extra: [keys] });
+
+        await expect(h.run("build")).rejects.toThrow("tooling/lint 1.4.0 requires the Sous plugin @acme/sous-plugin-lint ^2.0.0, which is not installed in this project.");
+        expect(h.world.resolveCalls).toEqual([]);
+        expect(h.world.compileCalls).toEqual([]);
+
+        const skipped = await h.engine.submit({ intent: "build", input: {} }, { reporter: h.reporter, globals: { "skip-plugin-checks": true } });
+
+        expect(skipped.toPlain()).toMatchObject({ ok: true });
+
+        const project = await harness({ world: (world) => void (world.config = { requires: { plugins: { "@acme/sous-plugin-x": "^1.0.0" } } }), extra: [keys] });
+
+        await expect(project.run("build")).rejects.toThrow("This project requires the Sous plugin @acme/sous-plugin-x ^1.0.0, via test-config, which is not installed in this project.");
     });
 
     /**

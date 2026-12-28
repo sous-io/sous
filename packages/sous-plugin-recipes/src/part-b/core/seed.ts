@@ -11,6 +11,7 @@
 
 import fs from "node:fs";
 import semver from "semver";
+import { stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { IndexFile, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import type { RecipesStore, StoreKey } from "../../types.js";
 import { CORE_NAMESPACE, CORE_RECIPE_KEY, CORE_RECIPE_NAME, CORE_RECIPE_PATH, SOUS_REPO_IDENTITY, SOUS_REPO_NAME } from "../constants.js";
@@ -181,7 +182,7 @@ function writeSeedIndex(cache: IndexCacheCore, version: string, hash: StoreEntry
         },
     };
 
-    cache.writeIndex(SOUS_REPO_IDENTITY, index);
+    cache.writeIndex(SOUS_REPO_IDENTITY, index, stableJsonStringify(index));
     // No sidecar: this copy was never fetched, so the next run with a network replaces it at once.
     fs.rmSync(cache.sidecarPath(SOUS_REPO_IDENTITY), { force: true });
 

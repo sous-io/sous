@@ -15,7 +15,8 @@ written by hand may use any of the formats. A typical config, as JavaScript:
 
 ```js
 export const config = {
-  version: 1,                          // optional; must be 1 when present
+  version: 1,                          // optional; the config's format version
+  requires: { sous: ">=1.8.0" },       // optional; see "requires" below
   name: "My Project",                  // optional display name
   _env: { userHome: "HOME" },          // map config vars from env vars (top-level only)
   _vars: {
@@ -52,6 +53,57 @@ A target in your config wins over a plugin's or a recipe's target that would wri
 project that compiles its own memories file replaces the one the Claude Code plugin would build; the
 config `sous init` writes compiles none, and leaves the memories to the plugin. A project skill with the same name as a recipe skill
 replaces it too, and the build warns that the recipe's copy was not written.
+
+### `requires`: what the project needs
+
+`requires` states what the project needs to be built correctly, so that a teammate on an older sous is
+stopped instead of getting wrong output:
+
+- `requires.sous` (`string`, unset by default): a range of Sous versions, with its plain npm meaning, as in a
+  recipe's `depends`: `">=1.9.0"` is 1.9.0 and later, `"1.9"` is any 1.9.x, and a bare `"1.9.0"` is exactly
+  1.9.0 (which shuts out every later sous, so prefer `>=`).
+- `requires.plugins` (`Record<string, string>`, unset by default): npm Sous plugins by package name, each with
+  a range. `sous build` and `sous update` check them, with every active recipe's, before writing anything.
+
+```yaml
+requires:
+  sous: ">=1.9.0"
+  plugins:
+    "@acme/sous-plugin-lint": ^2.0.0
+```
+
+`requires.sous` is checked first, before the rest of the config is validated. When the running sous is outside
+it, every command stops, `sous migrate` included, except `sous upgrade`, `sous doctor`, `sous --help` and
+`sous --version`:
+
+```text
+Error: This project requires Sous >=1.9.0, via .sous/sous.config.yaml. Your current version of Sous (1.8.3) does not meet the requirement.
+Before Sous can run commands for this project, you must do one of the following:
+
+  1. Update Sous to >=1.9.0 using the `sous upgrade` command (recommended)
+  2. Disable Sous version dependency checks by adding `--skip-sous-version-checks`
+  3. Change or remove `requires.sous` in .sous/sous.config.yaml
+```
+
+When the running sous is newer than every version in the range, the first choice installs a version in it
+instead (`sous upgrade --version "<range>"`). An unmet `requires.plugins` stops `sous build` and `sous update`
+the same way, offering `sous plugin install <plugin>@<range>`, `--skip-plugin-checks`, or a change to `requires.plugins`. The
+two skip flags are described in [Commands](commands.md#flags-that-skip-requirement-checks).
+
+A `version` higher than this sous reads stops every command the same way, with a message naming
+`sous upgrade`; no flag gets past it.
+
+### Keys sous does not know
+
+A top-level key no plugin defines (a typo, a key for a plugin that is not installed or is switched off, or a
+key a newer sous reads) is left out of the built config with a warning, and the command runs:
+
+```text
+Warning: Sous ignored the config key "complation", set by .sous/sous.config.yaml, because Sous 1.8.3 does not know it. It may be a typo, it may belong to a plugin that is not installed or is switched off in this project, or it may be a key that a newer version of Sous reads.
+```
+
+`sous config validate` fails on such a key, so a typo is caught by the check. A key inside a known key is
+checked by that key's own schema, which may refuse it.
 
 ### The memories file
 
@@ -645,8 +697,9 @@ removing](commands.md#backups-before-overwriting-or-removing) for the details.
   `conf.d/500-*` through `conf.d/599-*` band is reserved for files the sous CLI itself writes.
   Sous edits those by key, so you may edit them too and your comments, key order and formatting
   survive; put a file of your own outside the band.
-- Any config problem halts sous with a `ConfigError` naming the offending file; there is no
-  warn-and-continue.
+- A config problem halts sous with a `ConfigError` naming the offending file. The one exception is a
+  top-level key sous does not know, which is left out with a warning (see
+  [Keys sous does not know](#keys-sous-does-not-know)); `sous config validate` still fails on it.
 - A path you write (in a config value, an env file, a flag such as `sous config set --file`, or the
   answer to a `path` recipe variable) may start with `~`: a lone `~` or a leading `~/` is your home
   directory (`$HOME`), so `~/notes/tasks` becomes `/home/you/notes/tasks`. `~user/...` and a `~`

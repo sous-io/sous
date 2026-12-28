@@ -335,13 +335,16 @@ export async function configGet(input: ConfigGetInput, ctx: Context): Promise<In
 }
 
 /**
- * `config.validate`: checks each config key's value against its schema, naming who set it, then
- * resolves every `${var}` the way a build does, so a cycle or a name defined nowhere shows here
- * instead of in the middle of a build. A key the config does not hold is not checked: the build
- * already filled in every default it has.
+ * `config.validate`: lists each top-level key the build ignored because no plugin defines it (the
+ * build only warns about those, so this is the strict check for typos), checks each config key's
+ * value against its schema, naming who set it, then resolves every `${var}` the way a build does,
+ * so a cycle or a name defined nowhere shows here instead of in the middle of a build. A key the
+ * config does not hold is not checked: the build already filled in every default it has.
  */
 export async function configValidate(_input: unknown, ctx: Context): Promise<IntentOutputs<ConfigValidateResult>> {
-    const issues: string[] = [];
+    const issues: string[] = ctx.config.ignoredKeys.map(
+        ({ key, setBy }) => `${key}: Not a known config key; likely a typo, or a key for a plugin that is not loaded or for a newer Sous.${setBy === undefined ? "" : ` (set by ${setBy})`}`,
+    );
 
     for (const key of ctx.entities.list("config-key") as ConfigKeyEntity[]) {
         if (!ctx.config.has(key.id)) {

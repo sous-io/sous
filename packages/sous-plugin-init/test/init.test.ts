@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ConfigError, NonInteractiveError, ReportEntryStyle, VariableSet } from "@sous-io/sous-plugin-api";
+import { ConfigError, NeedsNewerSousError, NonInteractiveError, ReportEntryStyle, VariableSet } from "@sous-io/sous-plugin-api";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { handle } from "../src/init.js";
+import { lockfileFormat } from "@sous-io/sous-plugin-formats";
 import { IGNORE_BLOCK_END, IGNORE_BLOCK_START } from "@sous-io/sous-plugin-host";
 import { MEMORIES_SOURCE_RELATIVE_PATH, STARTER_MEMORY_RELATIVE_PATH } from "../src/templates.js";
 import { fakeGitRunner, fakePnpm, initContext } from "./helpers.js";
@@ -181,6 +182,34 @@ describe("init", () => {
         await handle({ directory: other, noBuild: true }, initContext({ version: "1.4.0" }).ctx);
 
         expect(JSON.parse(fs.readFileSync(path.join(other, ".sous/sous.lock.json"), "utf8"))).toEqual({ ...pinned, migratedVersion: "1.4.0" });
+    });
+
+    /**
+     * With the real `formats.lockfile`, a lockfile already there keeps what this Sous did not
+     * recognize in it when init records the migrated version, and one in a newer format version
+     * stops init and is left unchanged.
+     *
+     * { ..., "later": 1 }      -> { ..., "later": 1, "migratedVersion": "1.4.0" }
+     * { "formatVersion": 99 }  -> NeedsNewerSousError; the file unchanged
+     */
+    it("should keep what it did not recognize in a lockfile, and never write one in a newer format version", async () => {
+        const known = path.join(tmp, "known");
+        const pinned = { formatVersion: 1, repos: {}, recipes: {}, later: 1, "x-note": "kept" };
+
+        fs.mkdirSync(path.join(known, ".sous"), { recursive: true });
+        fs.writeFileSync(path.join(known, ".sous/sous.lock.json"), JSON.stringify(pinned));
+        await handle({ directory: known, noBuild: true }, initContext({ version: "1.4.0", services: { "formats.lockfile": lockfileFormat } }).ctx);
+
+        expect(JSON.parse(fs.readFileSync(path.join(known, ".sous/sous.lock.json"), "utf8"))).toEqual({ ...pinned, migratedVersion: "1.4.0" });
+
+        const newer = path.join(tmp, "newer");
+        const text = JSON.stringify({ formatVersion: 99, repos: {}, recipes: {} });
+
+        fs.mkdirSync(path.join(newer, ".sous"), { recursive: true });
+        fs.writeFileSync(path.join(newer, ".sous/sous.lock.json"), text);
+
+        await expect(handle({ directory: newer, noBuild: true }, initContext({ version: "1.4.0", services: { "formats.lockfile": lockfileFormat } }).ctx)).rejects.toThrow(NeedsNewerSousError);
+        expect(fs.readFileSync(path.join(newer, ".sous/sous.lock.json"), "utf8")).toBe(text);
     });
 
     /** A .sous/ that already holds a primary config is refused by name and nothing is written. */

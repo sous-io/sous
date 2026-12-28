@@ -7,6 +7,9 @@ key that is not listed here. The full shape of each key (every field, type and d
 `configuration.md` in the installed sous package's `docs/markdown/` folder (the skill gives its
 path), and in the JSON Schema the package ships as `sous.config.schema.json`.
 
+A top-level key no loaded plugin defines (a typo, a switched-off plugin's key, a key a newer sous
+reads) is left out with a warning naming the key and the file; `sous config validate` fails on it.
+
 Some keys are written by sous commands into the reserved `conf.d/500-*` to `conf.d/599-*` files;
 change those through the command named, never by hand.
 
@@ -18,7 +21,14 @@ with `~`: a lone `~` or a leading `~/` is the home directory. `~user/...` is lef
 - `$schema` (`string`): a JSON Schema the file points at, for an editor's completion. Sous ignores
   it. Point it at `sous.config.schema.json` in the installed package. A plugin's key the schema
   does not know may be flagged by the editor and still be valid; `sous config validate` decides.
-- `version` (`1`): the config format version. Any other value is an error.
+- `version` (`1`): the config format version. A higher one stops every command with a message
+  naming `sous upgrade`.
+- `requires` (unset by default): what the project needs. `sous` is a range of Sous versions
+  (plain npm meaning: `">=1.9.0"`, while a bare `"1.9.0"` is exactly that version); when the
+  running sous is outside it, every command stops except `sous upgrade`, `sous doctor`,
+  `sous --help` and `sous --version`. `plugins` maps npm Sous plugin names to ranges, checked by
+  `sous build` and `sous update`. `--skip-sous-version-checks` and `--skip-plugin-checks` get past
+  them for one run, with a warning.
 - `name` (`string`): a display name for the project. Overrides with a `name` target match it, so
   an override file cannot set it.
 - `overrides`: the overrides `$SOUS_HOME/global.config.jsonc` lists (`source`, `config`, `env`),
@@ -74,9 +84,10 @@ with `~`: a lone `~` or a leading `~/` is the home directory. `~user/...` is lef
 - `recipes.memories`: `recipes.memories.first` and `recipes.memories.exclude` (globs over
   `namespace/recipe`, or `/regex/` strings) order and filter the recipe memories that memory
   targets take.
-- `recipes.contents`, `recipes.handlers`, `recipes.namespaces`, `recipes.repository`: filled in by
-  sous from the active recipes' manifests and the project's own repository files. Read them with
-  `sous config get`; do not write them.
+- `recipes.contents`, `recipes.handlers`, `recipes.namespaces`, `recipes.repository`,
+  `recipes.requirements` (what each active recipe `requires`): filled in by sous from the active
+  recipes' manifests and the project's own repository files. Read them with `sous config get`; do
+  not write them.
 - `store`: the machine-wide recipe store under the sous home. `maxBytes` (`1073741824`) is the size
   past which old entries are collected (`sous repo gc` collects on demand); `freshnessSeconds`
   (`300`) is how long a fetched repository index counts as fresh; `watchPollSeconds` (`300`) is how

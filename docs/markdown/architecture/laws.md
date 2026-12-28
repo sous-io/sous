@@ -43,8 +43,9 @@ an ADR.
 - **L8.** Declarations as config. Anything that declares what sous should do or produce (a recipe
   manifest, and every file like it added later) is added to the config as values, by a
   contributor, during config building. Other contributors respond to those values by adding more
-  config. Code that acts reads the finished config, and never reads the declaration's source
-  itself. All new code and every refactor of existing code follows this law.
+  config. Code that acts (code that changes anything outside the config) reads the finished
+  config, and never reads the declaration's source itself. All new code and every refactor of
+  existing code follows this law.
 
   > "I want us to implement a rule, or law, that all new code and all refactors of existing code
   > should follow this concept, unless it is definitely impractical (which should lead to

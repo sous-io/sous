@@ -18,21 +18,29 @@
 import { z } from "zod";
 import YAML from "yaml";
 import {
-  extensibleObject,
-  SUPPORTED_FORMAT_VERSION,
-  sortKeysDeep,
-  formatVersionSchema,
+  formatObject,
+  formatVersionField,
   namespaceNameSchema,
   parseFormat,
   recipeKeySchema,
   relativePathSchema,
   repoNameSchema,
+  restoreIgnored,
+  sortKeysDeep,
   submissionsSchema,
+  type FormatInfo,
+  type IgnoredItem,
 } from "./common.js";
-import { publishedIndexSchema, type IndexFile } from "./index-file.js";
+import { INDEX_FORMAT_VERSION, publishedIndexSchema, type IndexFile } from "./index-file.js";
+
+/** The newest repo manifest format version this Sous reads. */
+export const REPO_MANIFEST_FORMAT_VERSION = 1;
+
+/** The repo manifest's name in messages, and its version. */
+export const REPO_MANIFEST_FORMAT: FormatInfo = { label: "repo manifest", version: REPO_MANIFEST_FORMAT_VERSION };
 
 /** A namespace declaration. Namespaces group recipes and are not versioned. */
-export const repoNamespaceSchema = extensibleObject({
+export const repoNamespaceSchema = formatObject({
   /** One-line, plain-language summary of what the namespace holds. */
   description: z.string().optional(),
 });
@@ -49,7 +57,7 @@ export const repoNamespaceSchema = extensibleObject({
  *           - acme/gadget
  *           - https://github.com/other/recipes/tools/widget
  */
-export const repoRetirementSchema = extensibleObject({
+export const repoRetirementSchema = formatObject({
   /**
    * Zero or more recipes to offer in its place, each written as a `depends`
    * entry is: `namespace/recipe` in this repository, or a locator naming a
@@ -110,8 +118,8 @@ export const repoIndexSettingSchema = z.union([
  * URL segment and can be overridden, so two repos suggesting the same name
  * never collide in a project.
  */
-export const repoManifestSchema = extensibleObject({
-  formatVersion: formatVersionSchema.optional(),
+export const repoManifestSchema = formatObject({
+  formatVersion: formatVersionField(REPO_MANIFEST_FORMAT_VERSION).optional(),
   /** Suggested short name for the repo. */
   name: repoNameSchema.optional(),
   /** One-paragraph summary of the repo, shown by `sous repo list` and `sous repo search`. */
@@ -182,9 +190,10 @@ export type RepoNamespace = z.infer<typeof repoNamespaceSchema>;
  *
  * @param value - The parsed contents of the manifest file.
  * @param sourceLabel - The manifest's file path, named in error messages.
+ * @param onIgnored - Receives each key and entry left out because this Sous does not know it.
  */
-export function parseRepoManifest(value: unknown, sourceLabel: string): RepoManifest {
-  return parseFormat(repoManifestSchema, value, sourceLabel, "repo manifest");
+export function parseRepoManifest(value: unknown, sourceLabel: string, onIgnored?: (item: IgnoredItem) => void): RepoManifest {
+  return parseFormat(repoManifestSchema, value, sourceLabel, REPO_MANIFEST_FORMAT, onIgnored);
 }
 
 // --- Writing ------------------------------------------------------------------------------------
@@ -211,10 +220,16 @@ export const REPO_MANIFEST_FIELD_ORDER = [
 
 /**
  * Writes a repo manifest whole, as YAML: the header line, the hand-edited
- * fields in `REPO_MANIFEST_FIELD_ORDER`, then any extension key (`x-...`) in
- * the order it is given, then, when there is published data,
- * the generated marker and the `published:` block with its keys sorted. Any
- * comment the file held is not kept, which the header says.
+ * fields in `REPO_MANIFEST_FIELD_ORDER`, then any other key (an extension key
+ * `x-...`, or one this Sous does not know) in the order it is given, then, when
+ * there is published data, the generated marker and the `published:` block
+ * with its keys sorted. Any comment the file held is not kept, which the header
+ * says.
+ *
+ * Given the manifest as it was read (`previous`, parsed but unchecked), it
+ * first puts back what reading it left out (`restoreIgnored`): extension keys,
+ * keys a newer Sous added, and published entries this Sous cannot read. It
+ * throws `NeedsNewerSousError` when `previous` is in a newer format version.
  *
  *     # Note: Comments are systematically removed from this file.
  *     name: team-recipes
@@ -226,13 +241,20 @@ export const REPO_MANIFEST_FIELD_ORDER = [
  *
  * @param manifest - The manifest to write.
  */
-export function stringifyRepoManifest(manifest: RepoManifest & Record<`x-${string}`, unknown>): string {
+export function stringifyRepoManifest(
+  written: RepoManifest & Record<`x-${string}`, unknown>,
+  previous?: unknown,
+  sourceLabel = `the ${REPO_MANIFEST_FORMAT.label} being replaced`
+): string {
+  const manifest: Record<string, unknown> & RepoManifest =
+    previous === undefined ? written : restoreIgnored(repoManifestSchema, written, previous, sourceLabel, REPO_MANIFEST_FORMAT);
+  const ordered = REPO_MANIFEST_FIELD_ORDER as readonly string[];
   const handEdited: Record<string, unknown> = {};
   for (const field of REPO_MANIFEST_FIELD_ORDER) {
     if (manifest[field] !== undefined) handEdited[field] = manifest[field];
   }
   for (const [key, value] of Object.entries(manifest)) {
-    if (key.startsWith("x-") && value !== undefined) handEdited[key] = value;
+    if (!ordered.includes(key) && key !== "published" && value !== undefined) handEdited[key] = value;
   }
 
   const lines = [REPO_MANIFEST_HEADER, YAML.stringify(handEdited, YAML_OPTIONS).trimEnd()];
@@ -260,7 +282,7 @@ const YAML_OPTIONS = { lineWidth: 0 } as const;
 export function embeddedIndexOf(manifest: RepoManifest, fallbackName: string): IndexFile | undefined {
   if (manifest.published === undefined) return undefined;
   return {
-    formatVersion: SUPPORTED_FORMAT_VERSION,
+    formatVersion: INDEX_FORMAT_VERSION,
     name: manifest.name ?? fallbackName,
     ...manifest.published,
   } as IndexFile;

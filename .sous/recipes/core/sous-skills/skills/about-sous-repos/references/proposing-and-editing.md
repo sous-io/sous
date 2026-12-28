@@ -77,10 +77,10 @@ so. `--dry-run` prints what would change without cloning or writing anything.
 
 `sous repo unlink <repo>` drops the link and goes back to the pinned versions, then rebuilds
 (`--no-build` skips the build). Without `--update`, it reports which pins have newer versions their
-ranges allow, changing none.
+ranges allow and this sous can use, changing none.
 
-- `--update` also moves the repository's pins to the newest versions their ranges allow, as
-  `sous update` would; `--answer <name>=<value>` and `--answers-file <file>` answer the questions a
+- `--update` also moves the repository's pins to the newest versions their ranges allow and this
+  sous can use, as `sous update` would; `--answer <name>=<value>` and `--answers-file <file>` answer the questions a
   new version asks, and `--yes` answers "Update the lockfile?".
 - `--remove` deletes the checkout too, but only one sous cloned, inside the folder sous clones
   into. When the checkout holds work that exists nowhere else (uncommitted changes, unpushed

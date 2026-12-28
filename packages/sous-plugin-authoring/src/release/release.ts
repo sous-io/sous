@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, IntentOutputs, ReportEntryStyle, type Context } from "@sous-io/sous-plugin-api";
 import { parseDocument } from "@sous-io/sous-lib-documents";
-import { tagMessageWithHash } from "@sous-io/sous-plugin-formats";
+import { describeIgnoredInFile, reportIgnored, tagMessageWithHash } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { ReleasePlanEntry, ReleaseProblem, RepoReleaseInput, RepoReleaseResult } from "../types.js";
 import { listOutput, outputsOf, textOutput, toolsFrom, type AuthoringTools } from "../tools.js";
@@ -106,7 +106,10 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
         tools.commandVariables({ Repository: rootDir, Mode: describeMode(input), Scope: describeScope(scope), "Published data": describeStore(store) }),
     );
 
-    const scoping = [...validation.problems, ...scopeProblems(validation, scope)];
+    // What this Sous does not know in the files a release publishes: a warning before the question,
+    // an error under --check, which must not pass a change a newer Sous would read differently.
+    const ignoredLevel = input.check === true ? "error" : "warning";
+    const scoping = [...validation.problems, ...ignoredProblems(tools, validation, ignoredLevel), ...scopeProblems(validation, scope)];
 
     reportProblems(tools, scoping);
     stopOnErrors(scoping);
@@ -128,8 +131,11 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
         await publishPrivateDependencies(tools, input, validation, store, privateDependencies, written);
         validation = await validateRepo(tools, rootDir);
         store = publishedStoreOf(validation);
-        reportProblems(tools, validation.problems);
-        stopOnErrors(validation.problems);
+
+        const revalidated = [...validation.problems, ...ignoredProblems(tools, validation, ignoredLevel)];
+
+        reportProblems(tools, revalidated);
+        stopOnErrors(revalidated);
     }
 
     // Settled before anything is planned or written, so an unreachable repository changes nothing.
@@ -249,9 +255,12 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
 
     // The manifests changed, so everything after this works from what the files now say.
     validation = await validateRepo(tools, rootDir);
+
     // What the first check reported is not reported twice.
-    reportProblems(tools, validation.problems.filter((problem) => !scoping.some((seen) => seen.where === problem.where && seen.message === problem.message)));
-    stopOnErrors(validation.problems);
+    const rewritten = [...validation.problems, ...ignoredProblems(tools, validation, ignoredLevel)];
+
+    reportProblems(tools, rewritten.filter((problem) => !scoping.some((seen) => seen.where === problem.where && seen.message === problem.message)));
+    stopOnErrors(rewritten);
 
     const keysAfter = validation.recipes.map((recipe) => recipe.key);
 
@@ -1072,6 +1081,43 @@ function readExistingPublished(tools: AuthoringTools, store: PublishedStore, val
 
         return undefined;
     }
+}
+
+/**
+ * What reading left out because this Sous does not know it, since the last call (`formats.ignored`),
+ * as release problems at `level`: each item in the repository manifest, a namespace manifest, or
+ * the manifest of a recipe the repository publishes. Every other item taken (the lockfile, a
+ * subscribed recipe, an older tag) is reported as any command reports it, since the release took it.
+ *
+ * ```ts
+ * ignoredProblems(tools, validation, "warning");
+ * // -> [{ level: "warning", recipe: "tooling/lint", where: "tooling/lint",
+ * //       message: 'the key "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, ...' }]
+ * ```
+ */
+function ignoredProblems(tools: AuthoringTools, validation: RepoValidation, level: ReleaseProblem["level"]): ReleaseProblem[] {
+    const recipes = new Map(validation.recipes.map((recipe) => [path.resolve(recipe.manifestPath), recipe.key]));
+    const files = new Set([path.resolve(validation.manifestPath), ...validation.namespaceFiles.map((file) => path.resolve(file.file))]);
+    const problems: ReleaseProblem[] = [];
+    const others = [];
+
+    for (const item of tools.ignored.takeNew()) {
+        const file = path.isAbsolute(item.file) ? path.resolve(item.file) : undefined;
+        const recipe = file === undefined ? undefined : recipes.get(file);
+        const message = describeIgnoredInFile(item, tools.sousVersion);
+
+        if (recipe !== undefined) {
+            problems.push({ level, recipe, where: recipe, file: relative(validation.rootDir, file!), message });
+        } else if (file !== undefined && files.has(file)) {
+            problems.push({ level, where: relative(validation.rootDir, file), file: relative(validation.rootDir, file), message });
+        } else {
+            others.push(item);
+        }
+    }
+
+    reportIgnored(others, tools.reporter, { sousVersion: tools.sousVersion, root: tools.projectRoot() ?? validation.rootDir });
+
+    return problems;
 }
 
 function reportProblems(tools: AuthoringTools, problems: readonly ReleaseProblem[]): void {

@@ -5,11 +5,11 @@
  */
 
 import fs from "node:fs";
-import { jsonSchema, type ServiceReader, type Sous } from "@sous-io/sous-plugin-api";
+import { jsonSchema, NeedsNewerSousError, type ServiceReader, type Sous } from "@sous-io/sous-plugin-api";
 import { createDirectories } from "@sous-io/sous-plugin-host";
 import type { HostDirectories } from "@sous-io/sous-plugin-host/types";
 import { RECIPES_CONTENTS_KEY, RecipeContents } from "./contents.js";
-import { CONTENT_KIND, manifestsContributor, recipesContentsConfigKey, registerContentKinds, unknownKindsError } from "./manifests.js";
+import { CONTENT_KIND, manifestsContributor, recipesContentsConfigKey, recipesRequirementsConfigKey, registerContentKinds, unknownKindsError } from "./manifests.js";
 import { ActiveRecipes } from "./active.js";
 import { configKeys, DEFAULT_STORE_MAX_BYTES } from "./config-keys.js";
 import { Declarations } from "./declarations.js";
@@ -55,8 +55,10 @@ export function registerPartA(sous: Sous, partB: PartBAccess): void {
         sous.entities.add("config-key", key);
     }
 
-    // Manifests as config (law L8): each active recipe's contents and edits become config values.
+    // Manifests as config (law L8): each active recipe's contents, edits and requirements become
+    // config values.
     sous.entities.add("config-key", recipesContentsConfigKey);
+    sous.entities.add("config-key", recipesRequirementsConfigKey);
     registerContentKinds(sous);
     sous.config.contribute(manifestsContributor(sous.services, ["recipes.fetch", "recipes.project"]));
 
@@ -90,7 +92,7 @@ export function registerPartA(sous: Sous, partB: PartBAccess): void {
                 hashDirectory: (directory: string) => hash().hashDirectory(directory),
                 hashesEqual: (left: string, right: string) => hash().equal(left, right),
                 parseEntry: (value: unknown, source: string) => entries().parse(value, source),
-                stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0]) => entries().stringify(entry),
+                stringifyEntry: (entry: Parameters<ReturnType<typeof entries>["stringify"]>[0], previous?: string, source?: string) => entries().stringify(entry, previous, source),
                 warn: (message: string) => sous.reporter.warning(message),
             };
             const real = new RecipeStore({
@@ -160,7 +162,12 @@ function pinnedStoreKeys(services: ServiceReader): StoreKey[] {
 
             return identity === undefined ? [] : lockedVersions(entry).map((locked) => ({ identity, ...splitRecipeKey(key), version: locked.version }));
         });
-    } catch {
+    } catch (error) {
+        // Collecting garbage without the pins of a lockfile this Sous cannot read would evict them.
+        if (error instanceof NeedsNewerSousError) {
+            throw error;
+        }
+
         return [];
     }
 }

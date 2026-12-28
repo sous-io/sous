@@ -100,7 +100,7 @@ function describeChange(change: { key: string; from?: string; to?: string; holde
 async function lockfileTheSubscriptionsMake(ctx: Context) {
     const lock = ctx.services.get("recipes.lock");
     const before = lock.read();
-    const result = await ctx.services.get("recipes.resolver").resolveSubscriptions({ ...lock.held(before), quiet: true, download: true });
+    const result = await ctx.services.get("recipes.resolver").resolveSubscriptions({ ...lock.held(before), quiet: true, download: true, checks: ctx });
     const after = lock.fromResolved(result.resolved, before);
 
     return { lock, before, after, result, diff: lock.diff(before, after) };

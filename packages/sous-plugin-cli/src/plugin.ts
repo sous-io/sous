@@ -1,5 +1,16 @@
 import os from "node:os";
-import { definePlugin, IntentOutput, IntentOutputs, jsonSchema, LOG_LEVELS, TextBlock, VariableSet, type PluginDefinition } from "@sous-io/sous-plugin-api";
+import {
+    definePlugin,
+    IntentOutput,
+    IntentOutputs,
+    jsonSchema,
+    LOG_LEVELS,
+    SKIP_PLUGIN_CHECKS_FLAG,
+    SKIP_SOUS_VERSION_CHECKS_FLAG,
+    TextBlock,
+    VariableSet,
+    type PluginDefinition,
+} from "@sous-io/sous-plugin-api";
 import { CommandTree, type CommandPicks } from "./command-tree.js";
 import { viewError } from "./errors.js";
 import { commandLineNeedsConfig, commandLinePlan, runCommandLine } from "./front-end.js";
@@ -49,6 +60,7 @@ export const BUILT_IN_GLOBAL_ARGUMENTS: readonly CliGlobalArgumentEntity[] = [
     },
     {
         id: "debug",
+        aliases: ["verbose"],
         schema: jsonSchema<boolean>({ type: "boolean", default: false }),
         description: "Show every message, debug ones included (the same as --log-level debug).",
     },
@@ -72,6 +84,16 @@ export const BUILT_IN_GLOBAL_ARGUMENTS: readonly CliGlobalArgumentEntity[] = [
         id: "non-interactive",
         schema: jsonSchema<boolean>({ type: "boolean", default: false }),
         description: "Never ask a question; fail with the flag that answers it instead.",
+    },
+    {
+        id: SKIP_SOUS_VERSION_CHECKS_FLAG,
+        schema: jsonSchema<boolean>({ type: "boolean", default: false }),
+        description: "Run even when this version of Sous does not meet the Sous version the project or its recipes require.",
+    },
+    {
+        id: SKIP_PLUGIN_CHECKS_FLAG,
+        schema: jsonSchema<boolean>({ type: "boolean", default: false }),
+        description: "Run even when a Sous plugin the project or its recipes require is missing or outside the required range.",
     },
 ];
 

@@ -74,12 +74,23 @@ describe("parseStoreEntry()", () => {
   });
 
   /**
-   * The marker is machine-written, so an unknown key is a bug.
+   * A key a newer Sous wrote is left out and reported, and a rewrite given the
+   * marker's text keeps it.
+   *
+   * stringifyStoreEntry(parseStoreEntry(withKey), JSON.stringify(withKey));  // -> still holds 'verified'
    */
-  it("should reject an unknown key", () => {
-    const message = expectRejectMessage({ ...validEntry(), verified: true });
-    expect(message).toContain(`Invalid store entry marker at ${SOURCE}:`);
-    expect(message).toContain("unknown key 'verified'");
+  it("should drop an unknown key, report it, and keep it on a rewrite", () => {
+    const withKey = { ...validEntry(), verified: true };
+    const ignored: unknown[] = [];
+    const entry = parseStoreEntry(withKey, SOURCE, (item) => ignored.push(item));
+    expect(entry).toEqual(validEntry());
+    expect(ignored).toEqual([{ path: "verified", kind: "key", reason: "this version of Sous does not know the key 'verified'" }]);
+    expect(JSON.parse(stringifyStoreEntry(entry, JSON.stringify(withKey)))).toEqual(withKey);
+  });
+
+  /** A marker in a newer format version names the store entry marker format in its message. */
+  it("should refuse a newer format version", () => {
+    expect(() => parseStoreEntry({ ...validEntry(), formatVersion: 4 }, SOURCE)).toThrow("Store Entry Marker Format Version 4");
   });
 
   /**

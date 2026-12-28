@@ -35,6 +35,7 @@ import type { DefinedVariable } from "@sous-io/sous-plugin-recipe-answers/types"
 import type {
     ActiveRecipeEntity,
     CachedIndex,
+    HeldBackVersion,
     IndexReadFailure,
     LockDiff,
     RecipesLock,
@@ -77,6 +78,10 @@ export interface World {
     published: Record<string, { repo: string; version: string; namespace: string; requestedBy?: string[]; pins?: Record<string, string> }>;
     /** The keys every resolve reports as unreadable: their manifests could not be read. */
     unreadable: string[];
+    /** What every resolve reports it held back, because this Sous cannot use a newer version. */
+    heldBack?: HeldBackVersion[];
+    /** An error every resolve throws instead of resolving. */
+    resolveError?: unknown;
     restoreCalls: Array<{ keys?: readonly string[] }>;
     restoreReport: RestoreReport;
     /** What `recipes.lock` says its repositories retired. */
@@ -285,7 +290,14 @@ export function standIns(world: World): PluginDefinition[] {
         }
 
         const resolve = async (options: ResolveOptions = {}) => {
-            world.resolveCalls.push(options);
+            // The run's switches (`checks`) are the chain's whole ctx; tests look at whether one was passed.
+            const { checks, ...recorded } = options;
+
+            world.resolveCalls.push({ ...recorded, ...(checks === undefined ? {} : { checks: "passed" as never }) });
+
+            if (world.resolveError !== undefined) {
+                throw world.resolveError;
+            }
 
             const resolved = Object.entries(world.published).map(([key, published]) => ({
                 key,
@@ -299,7 +311,7 @@ export function standIns(world: World): PluginDefinition[] {
                     : { pins: Object.entries(published.pins).map(([holder, version]) => ({ holder, version: options.keepPins?.[key]?.[holder] ?? version })) }),
             })) as unknown as ResolvedRecipe[];
 
-            return { resolved, missingRepos: [], unreadable: [...world.unreadable], cycles: [] };
+            return { resolved, missingRepos: [], unreadable: [...world.unreadable], cycles: [], ...(world.heldBack === undefined ? {} : { heldBack: world.heldBack }) };
         };
 
         sous.services.add("recipes.changes", () => ({

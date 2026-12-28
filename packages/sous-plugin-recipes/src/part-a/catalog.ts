@@ -20,6 +20,7 @@ import { isInline } from "./contents.js";
 import type { NamespaceCoverage, NamespaceDetail, NamespaceListing, NamespaceSource, RecipeDetail, RecipeListing, RecipeRecommendationListing, VersionStatus } from "../types.js";
 import type { DependencySource } from "./declarations.js";
 import { compareBytewise } from "./util.js";
+import { whyUnusable, type SousVersionFacts, type UsabilityFacts } from "../part-b/resolver/usability.js";
 
 /** One trusted repository whose index sous has. */
 export interface CatalogRepo {
@@ -58,6 +59,8 @@ export interface CatalogInputs {
     /** The repositories, in the order a one-word ref searches them: the built-in first, then config order. */
     readonly repos: readonly CatalogRepo[];
     readonly lock: Lockfile;
+    /** The running Sous's version and whether its version checks are skipped: a recipe's latest version is the newest this Sous can use. */
+    readonly usability: SousVersionFacts;
     /** The subscription keys the project declares. */
     readonly subscriptions: readonly string[];
     /** Linked repositories, by short name, with the checkout's path. */
@@ -458,10 +461,10 @@ function coverageOf(namespace: string, repo: CatalogRepo, subscriptions: Set<str
 }
 
 /** One recipe's row: what the index publishes, what the lockfile pins, whether the project subscribes. */
-export function recipeListing(key: string, repo: CatalogRepo, inputs: Pick<CatalogInputs, "lock" | "linked">, subscriptions: ReadonlySet<string>): RecipeListing {
+export function recipeListing(key: string, repo: CatalogRepo, inputs: Pick<CatalogInputs, "lock" | "linked" | "usability">, subscriptions: ReadonlySet<string>): RecipeListing {
     const entry = repo.index.recipes[key]!;
     const { namespace, name } = splitRecipeKey(key);
-    const latest = latestVersion(entry.versions);
+    const latest = latestVersion(entry.versions, inputs.usability);
     // Two repositories can publish one key, so the row claims the pin only for the repository it came from.
     const locked = inputs.lock.recipes[key];
     const pinned = locked !== undefined && locked.repo === repo.name ? locked.version : undefined;
@@ -484,9 +487,17 @@ export function recipeListing(key: string, repo: CatalogRepo, inputs: Pick<Catal
     };
 }
 
-/** The highest published version; prereleases count only when nothing else is published. */
-export function latestVersion(versions: Readonly<Record<string, { prerelease?: boolean }>>): string | undefined {
-    const all = Object.keys(versions).filter((version) => semver.valid(version, { loose: true }) !== null);
+/**
+ * The highest published version this Sous can use (`whyUnusable`); prereleases count only when no
+ * other usable version is published.
+ *
+ * ```ts
+ * latestVersion({ "1.3.2": {}, "1.4.0": { requires: { sous: ">=1.9.0" } } }, { sousVersion: "1.8.3", skipSousVersionChecks: false });
+ * // -> "1.3.2"
+ * ```
+ */
+export function latestVersion(versions: Readonly<Record<string, { prerelease?: boolean } & UsabilityFacts>>, usability: SousVersionFacts): string | undefined {
+    const all = Object.keys(versions).filter((version) => semver.valid(version, { loose: true }) !== null && whyUnusable(versions[version], usability) === undefined);
     const stable = all.filter((version) => versions[version]?.prerelease !== true);
 
     return semver.maxSatisfying(stable.length > 0 ? stable : all, "*", { includePrerelease: true, loose: true }) ?? undefined;

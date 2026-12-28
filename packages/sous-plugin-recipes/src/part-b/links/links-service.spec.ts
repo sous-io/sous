@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isSousErrorOfKind } from "@sous-io/sous-plugin-api";
+import { isSousErrorOfKind, NeedsNewerSousError } from "@sous-io/sous-plugin-api";
 import { linksMapFormat } from "@sous-io/sous-plugin-formats";
 import { createGitignore, IGNORE_BLOCK_START } from "@sous-io/sous-plugin-host";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -119,5 +119,46 @@ describe("describeLinkedRepos()", () => {
         expect(lines).toContain("acme -> /x");
         expect(lines.indexOf("acme -> /x")).toBeLessThan(lines.indexOf("zed -> /z"));
         expect(lines.at(-1)).toContain("sous repo unlink");
+    });
+});
+
+describe("LinksFiles and a map it cannot fully read", () => {
+    /** A links map in a format version newer than this Sous reads. */
+    const NEWER = `${JSON.stringify({ formatVersion: 99, links: {}, later: true })}\n`;
+
+    /**
+     * A map in a newer format version stops every read with `NeedsNewerSousError` naming the file,
+     * and linking or unlinking never writes it.
+     *
+     * .sous/sous.links.json: { "formatVersion": 99, ... }
+     * links.set("acme", ...)  // throws NeedsNewerSousError; the file is unchanged
+     */
+    it("should refuse to read or write a map in a newer format version, leaving it unchanged", async () => {
+        const file = path.join(sousDir, "sous.links.json");
+
+        fs.writeFileSync(file, NEWER);
+
+        expect(() => links.all()).toThrow(NeedsNewerSousError);
+        expect(() => links.read("project")).toThrow(/Links Map Format Version 99/);
+        await expect(links.set("acme", { path: "/x", origin: "path" }, "project")).rejects.toThrow(NeedsNewerSousError);
+        await expect(links.remove("acme", "project")).rejects.toThrow(NeedsNewerSousError);
+        expect(fs.readFileSync(file, "utf8")).toBe(NEWER);
+    });
+
+    /**
+     * What this Sous did not recognize in a map (a key at the top, a key inside a link, an `x-`
+     * key) is written back when linking or unlinking rewrites it.
+     */
+    it("should keep what it did not recognize in a map when it rewrites it", async () => {
+        await links.set("acme", { path: "/x", origin: "path" }, "global");
+
+        const written = JSON.parse(fs.readFileSync(globalFile, "utf8")) as { links: Record<string, Record<string, unknown>> };
+
+        fs.writeFileSync(globalFile, JSON.stringify({ ...written, later: 1, "x-note": "kept", links: { acme: { ...written.links.acme, later: "kept" } } }));
+
+        await links.set("other", { path: "/y", origin: "clone" }, "global");
+        await links.remove("other", "global");
+
+        expect(JSON.parse(fs.readFileSync(globalFile, "utf8"))).toMatchObject({ later: 1, "x-note": "kept", links: { acme: { path: "/x", later: "kept" } } });
     });
 });

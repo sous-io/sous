@@ -6,7 +6,7 @@
  * other locked recipe is skipped, with one sentence saying why, and keeps its pins.
  */
 
-import type { BuiltConfig, ServiceReader } from "@sous-io/sous-plugin-api";
+import { NeedsNewerSousError, type BuiltConfig, type ServiceReader } from "@sous-io/sous-plugin-api";
 import type { ContentKind, Lockfile, VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import type { ActiveRecipeContent, ActiveRecipeEntity, RecipesActive, ReplacedRecipe, SkippedRecipe, StillBuiltRecipe } from "../types.js";
 import { replacedByProject } from "../part-b/fetch/fetch-contributor.js";
@@ -154,10 +154,15 @@ export class ActiveRecipes implements RecipesActive {
         return this.list().flatMap((recipe) => (recipe.manifest.variables ?? []).map((definition) => ({ recipe, definition })));
     }
 
+    /** The project's lockfile; an empty one when it cannot be read, except one in a newer format version, which stops. */
     private lockfile(): Lockfile {
         try {
             return this.services.get("recipes.lock").read();
-        } catch {
+        } catch (error) {
+            if (error instanceof NeedsNewerSousError) {
+                throw error;
+            }
+
             return emptyLockfile();
         }
     }

@@ -376,6 +376,7 @@ async function relock(ctx: Context, current: Lockfile, field: VersionSettingFiel
             ...(dryRun ? {} : { download: true }),
             ...(unheld.length > 0 && !dryRun ? { latest: true } : {}),
             quiet: true,
+            checks: ctx,
         });
 
         if (resolved.unreadable.length > 0) {

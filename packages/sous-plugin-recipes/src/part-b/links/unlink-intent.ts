@@ -15,6 +15,7 @@ import { trustedRepos } from "../lock/lock-service.js";
 import { lockedVersions } from "../lock/lockfile-ops.js";
 import { declaredRange, intersectRanges, recordedRange } from "../resolver/ranges.js";
 import { plainSubscriptionKey } from "../lock/reachable.js";
+import { sousVersionFacts } from "../resolver/usability.js";
 import type { PartBRuntime } from "../runtime.js";
 import { messageOf } from "../support.js";
 import { hasNoUnsavedWork, unsavedWork, type UnsavedWork } from "./checkout.js";
@@ -247,6 +248,7 @@ async function newerVersions(name: string, ctx: Context): Promise<UnlinkPublishe
         const refs = ctx.services.get("refs.resolver");
         const parse = (written: string) => refs.resolveSync({ input: written, from: "manifest", lookups: false, refusedIsEmpty: true }).refs;
         const versions = ctx.services.has("recipes.versions") ? ctx.services.get("recipes.versions") : undefined;
+        const usability = sousVersionFacts(ctx.engine, ctx);
         // The project's own range setting for a recipe: the most specific of the recipe, its namespace and the repository.
         const projectRange = (recipe: string): string => versions?.range(recipe, { lockfile, repo: name }).value ?? "*";
         const lookup = {
@@ -268,7 +270,7 @@ async function newerVersions(name: string, ctx: Context): Promise<UnlinkPublishe
             for (const locked of lockedVersions(entry)) {
                 const holders = locked.holder === undefined ? entry.requestedBy.filter((holder) => entry.pins?.[holder] === undefined) : [locked.holder];
                 const range = withProjectRange(effectiveRangeForHolders(key, holders, lookup), projectRange(key));
-                const found = range === undefined ? undefined : findNewerInRange({ index, key, lockedVersion: locked.version, range });
+                const found = range === undefined ? undefined : findNewerInRange({ index, key, lockedVersion: locked.version, range, usability });
 
                 if (found !== undefined) {
                     newer.push({ key: found.key, from: found.from, to: found.to, ...(locked.holder === undefined ? {} : { holder: locked.holder }) });

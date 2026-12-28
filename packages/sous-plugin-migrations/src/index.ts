@@ -189,8 +189,9 @@ export const migrationsPlugin: PluginDefinition = definePlugin({
             summary: "Run the migrations from newer versions of sous that this project has not run",
             input: runInput,
             requiresProject: true,
-            // A migration may be what makes the config load again (an option a newer sous removed).
-            toleratesConfigErrors: true,
+            // A migration may be what makes the config load again (an option a newer sous removed),
+            // but never runs on a project that needs a newer Sous: it could undo what that one did.
+            toleratesConfigErrors: "unless-newer-sous-needed",
             cli: {
                 command: ["migrate"],
                 // The name before `sous migrate`; `sous upgrade` runs it in the new copy, which may be a version without `migrate`.

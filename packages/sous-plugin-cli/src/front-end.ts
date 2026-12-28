@@ -1,4 +1,21 @@
-import { type EngineHandle, type Environment, indicatesEnabled, IntentOutput, IntentOutputs, isLogLevel, isSousErrorOfKind, LogLevel, SousError, TextBlock, type Reporter, type RunPlan, type SubmitOptions } from "@sous-io/sous-plugin-api";
+import {
+    type EngineHandle,
+    type Environment,
+    indicatesEnabled,
+    IntentOutput,
+    IntentOutputs,
+    isLogLevel,
+    isSousErrorOfKind,
+    LogLevel,
+    SousError,
+    skipsPluginChecks,
+    skipsSousVersionChecks,
+    TextBlock,
+    toleratesConfigError,
+    type Reporter,
+    type RunPlan,
+    type SubmitOptions,
+} from "@sous-io/sous-plugin-api";
 import type { Command, CommandTree } from "./command-tree.js";
 import { COMPLETE_COMMAND } from "./completion.js";
 import { describeError, errorForDisplay } from "./errors.js";
@@ -54,10 +71,21 @@ export async function runCommandLine(engine: EngineHandle, argv: readonly string
             reporter.warning(warning);
         }
 
-        // A config that failed to build stops every command except an intent that can run
-        // without it (`sous upgrade`), as it did before the front end started.
-        if (engine.configError !== undefined && !(line.kind === "run" && engine.intents.get(line.command.intent)?.definition.toleratesConfigErrors === true)) {
+        // As a problem entry it opens with `Warning: `, as the other warnings do, not the `WARNING:` banner.
+        for (const warning of skippedChecksWarnings({ env, globals: line.globals })) {
+            reporter.problem(warning);
+        }
+
+        // A config that failed to build stops every command except help, the version, and an intent
+        // that can run despite the error (`sous upgrade`), as it did before the front end started.
+        if (engine.configError !== undefined && !runsDespiteConfigError(engine, line)) {
             throw engine.configError;
+        }
+
+        // Help and the version run despite it, so it is reported beside them (an intent that
+        // tolerates it is told by the engine).
+        if (engine.configError !== undefined && (line.kind === "help" || line.kind === "version")) {
+            reporter.problem("The config could not be built, so this shows what was built before the error.", { cause: describeError(engine.configError).summary });
         }
 
         // Help shown next to an error goes to standard error, so it is painted for that stream.
@@ -143,6 +171,37 @@ export async function runCommandLine(engine: EngineHandle, argv: readonly string
     }
 }
 
+/** The warning `--skip-sous-version-checks` (or `SOUS_SKIP_SOUS_VERSION_CHECKS`) prints once per run. */
+export const SKIP_SOUS_VERSION_CHECKS_WARNING =
+    "--skip-sous-version-checks is on. Sous is not checking whether this version of Sous meets the project's or its recipes' requirements, which can produce wrong output or damage the project's Sous files.";
+
+/** The warning `--skip-plugin-checks` (or `SOUS_SKIP_PLUGIN_CHECKS`) prints once per run. */
+export const SKIP_PLUGIN_CHECKS_WARNING =
+    "--skip-plugin-checks is on. Sous is not checking whether the Sous plugins that recipes require are installed, so parts of those recipes may fail or be left out.";
+
+/**
+ * The warnings for the requirement checks this run skips, one fixed line each, whether or not
+ * anything was unmet.
+ *
+ * ```ts
+ * skippedChecksWarnings({ env: {}, globals: { "skip-plugin-checks": true } });  // -> [SKIP_PLUGIN_CHECKS_WARNING]
+ * ```
+ */
+export function skippedChecksWarnings(from: { env: Environment; globals: Readonly<Record<string, unknown>> }): string[] {
+    return [...(skipsSousVersionChecks(from) ? [SKIP_SOUS_VERSION_CHECKS_WARNING] : []), ...(skipsPluginChecks(from) ? [SKIP_PLUGIN_CHECKS_WARNING] : [])];
+}
+
+/** Whether a line runs despite a config that failed to build: help, the version, and an intent that tolerates the error. */
+function runsDespiteConfigError(engine: EngineHandle, line: ReturnType<typeof parseLine>): boolean {
+    if (line.kind === "help" || line.kind === "version") {
+        return true;
+    }
+
+    const definition = line.kind === "run" ? engine.intents.get(line.command.intent)?.definition : undefined;
+
+    return definition !== undefined && toleratesConfigError(definition, engine.configError);
+}
+
 /**
  * Whether a command line needs the built config: not when it asks for help or the version, or runs
  * an intent that declares `runsWithoutConfig` (shell completion). A line that does not parse
@@ -166,13 +225,14 @@ export function commandLineNeedsConfig(engine: EngineHandle, argv: readonly stri
 
 /**
  * What a command line will run, read before the config is built: the intent of a command, no intent
- * for help or the version, and `undefined` for a line that does not parse yet (a command only a
+ * for help or the version, each with the global arguments' values (so the build honors
+ * `--skip-sous-version-checks`), and `undefined` for a line that does not parse yet (a command only a
  * later plugin adds, say), so the config build cannot hold anything back for it.
  *
  * ```ts
- * commandLinePlan(engine, ["repo", "list"]);        // { intent: <the repo.list definition> }
- * commandLinePlan(engine, ["build", "--dry-run"]);  // { intent: <the build definition>, dryRun: true }
- * commandLinePlan(engine, ["--help"]);              // { intent: undefined }
+ * commandLinePlan(engine, ["repo", "list"]);        // { intent: <the repo.list definition>, globals: { ... }, input: {} }
+ * commandLinePlan(engine, ["build", "--dry-run"]);  // { intent: <the build definition>, dryRun: true, globals: { ... }, input: { dryRun: true } }
+ * commandLinePlan(engine, ["--help"]);              // { intent: undefined, globals: { ... } }
  * commandLinePlan(engine, ["acme", "deploy"]);      // undefined
  * ```
  */
@@ -184,11 +244,11 @@ export function commandLinePlan(engine: EngineHandle, argv: readonly string[]): 
     switch (line.kind) {
         case "help":
         case "version":
-            return { intent: undefined };
+            return { intent: undefined, globals: line.globals };
         case "run": {
             const definition = engine.intents.get(line.command.intent)?.definition;
 
-            return definition === undefined ? undefined : { intent: definition, ...(line.input.dryRun === true ? { dryRun: true } : {}) };
+            return definition === undefined ? undefined : { intent: definition, ...(line.input.dryRun === true ? { dryRun: true } : {}), globals: line.globals, input: line.input };
         }
         default:
             return undefined;

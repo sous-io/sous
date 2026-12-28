@@ -29,12 +29,15 @@ import {
   REPO_MANIFEST_BASENAME,
   SOUS_DIRNAME,
 } from "./formats/common.js";
-import { parseRecipeManifest, type DependencyRefChecker } from "./formats/recipe-manifest.js";
-import { parseRepoManifest } from "./formats/repo-manifest.js";
-import { parseNamespaceManifest } from "./formats/namespace-manifest.js";
+import type { IgnoredItem } from "./formats/common.js";
+import { parseRecipeManifest, RECIPE_MANIFEST_LABEL, type DependencyRefChecker } from "./formats/recipe-manifest.js";
+import { parseRepoManifest, REPO_MANIFEST_FORMAT } from "./formats/repo-manifest.js";
+import { NAMESPACE_MANIFEST_FORMAT, parseNamespaceManifest } from "./formats/namespace-manifest.js";
+import { inFile } from "./ignored.js";
 import { findManifest, isFileOnDisk, type FileProbe } from "./find-manifest.js";
 import { locateRepoManifest } from "./repo-location.js";
 import type {
+  FormatsIgnored,
   FormatsManifests,
   FoundManifest,
   ManifestKind,
@@ -237,12 +240,14 @@ function missingRecipeManifestMessage(recipeDir: string): string {
 export interface ManifestsDeps {
   /** Checks a `depends`, `subscribes` or `recommends` ref; see `DependencyRefChecker`. */
   checkRef?: DependencyRefChecker;
+  /** Where what reading a manifest left out is recorded too (`formats.ignored`). */
+  ignored?: () => FormatsIgnored;
 }
 
 /**
  * Builds `formats.manifests`: finds, reads and checks manifest files on disk.
  *
- * @param deps - The dependency ref checker, when refs are available.
+ * @param deps - The dependency ref checker, when refs are available, and the record of what was left out.
  */
 export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
   const label = (kind: ManifestKind) => `${kind} manifest`;
@@ -256,23 +261,29 @@ export function createManifests(deps: ManifestsDeps = {}): FormatsManifests {
   async function read<T>(
     directory: string,
     kind: ManifestKind,
-    parse: (value: unknown, source: string, onWarning: (message: string) => void) => T
+    format: string,
+    parse: (value: unknown, source: string, onIgnored: (item: IgnoredItem) => void) => T
   ): Promise<FoundManifest<T> | undefined> {
     const file = find(directory, kind);
     if (file === undefined) return undefined;
-    const warnings: string[] = [];
-    const manifest = parse(await readManifestFile(file), file, (message) => warnings.push(message));
-    return warnings.length > 0 ? { path: file, manifest, warnings } : { path: file, manifest };
+    const ignored: ReturnType<typeof inFile>[] = [];
+    const manifest = parse(await readManifestFile(file), file, (item) => ignored.push(inFile(item, file, format)));
+    if (ignored.length > 0) deps.ignored?.().record(ignored);
+    return { path: file, manifest, ignored };
   }
 
   const readRecipe = (directory: string) =>
-    read(directory, "recipe", (value, source, onWarning) =>
-      parseRecipeManifest(value, source, deps.checkRef, onWarning) as RecipeManifest
+    read(directory, "recipe", RECIPE_MANIFEST_LABEL, (value, source, onIgnored) =>
+      parseRecipeManifest(value, source, deps.checkRef, onIgnored) as RecipeManifest
     );
   const readRepo = (directory: string) =>
-    read(directory, "repo", (value, source) => parseRepoManifest(value, source) as unknown as RepoManifest);
+    read(directory, "repo", REPO_MANIFEST_FORMAT.label, (value, source, onIgnored) =>
+      parseRepoManifest(value, source, onIgnored) as unknown as RepoManifest
+    );
   const readNamespace = (directory: string) =>
-    read(directory, "namespace", (value, source) => parseNamespaceManifest(value, source) as NamespaceManifest);
+    read(directory, "namespace", NAMESPACE_MANIFEST_FORMAT.label, (value, source, onIgnored) =>
+      parseNamespaceManifest(value, source, onIgnored) as NamespaceManifest
+    );
 
   async function require_<T>(
     directory: string,
