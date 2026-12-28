@@ -1,6 +1,6 @@
 {
   "name": "@sous-io/sous-lib-override-flags",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "The override flags (--for-everyone, --for-me, --for-me-everywhere, --for-this-checkout) that every command writing config or env values takes, and where a write for each goes.",
   "type": "module",
   "license": "Apache-2.0",
