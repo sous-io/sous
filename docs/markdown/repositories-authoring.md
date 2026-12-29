@@ -239,6 +239,261 @@ never loaded). See
 [Subscribe to a recipe](repositories-consuming.md#subscribe-to-a-recipe). How a plugin is written is in
 [the `@sous-io/sous-plugin-api` README](https://github.com/sous-io/sous/blob/main/packages/sous-plugin-api/README.md).
 
+## Copy files from elsewhere in the repository
+
+`copies` lets a recipe ship files that live outside its own folder, anywhere in the same repository, with no
+second copy kept by hand. Two common uses:
+
+- a skill that carries the project's `docs/` folder as reference files, so an agent reads the same docs people do;
+- several recipes that share one partial, kept once in the repository.
+
+A repository holding a project's docs and one recipe that ships them inside a skill:
+
+```text
+docs/guides/install.md
+docs/adrs/0001-use-postgres.md
+recipes/widget/api-docs/sous.recipe.yaml
+recipes/widget/api-docs/skills/about-widget-api/SKILL.tpl.md
+```
+
+```yaml
+# recipes/widget/api-docs/sous.recipe.yaml
+formatVersion: 1
+namespace: widget
+name: api-docs
+version: 1.0.0
+requires:
+  sous: ">=1.8.0"
+copies:
+  - include:
+      - docs/**/*.md
+    exclude:
+      - docs/adrs/**
+    destination: skills/about-widget-api/references/project-docs
+    verbatim: true
+contents:
+  - kind: skills
+    include:
+      - skills/**/*
+```
+
+The copy brings `docs/guides/install.md` into the recipe as
+`skills/about-widget-api/references/project-docs/guides/install.md`, and leaves the decision records out. From
+then on the copied file is an ordinary file of the recipe at that path, so the `skills` group publishes it with
+the rest of the skill. A subscriber's project gets `.claude/skills/about-widget-api/references/project-docs/guides/install.md`.
+
+Write `copies` above `contents`, as here: the order means nothing to sous, but it reads as what happens, files
+copied in first and then published. The example manifest `sous repo init` writes holds a copy like this one,
+commented out, to start from.
+
+### The settings of a copy
+
+`copies` is a list; each entry is one copy:
+
+- `include` (`string[]`, required, at least one): glob patterns naming the files to copy. Patterns match dot
+  files and dot folders like any other name (`docs/**` matches `docs/.config/x.md`).
+- `exclude` (`string[] = []`): glob patterns for files the copy leaves out. An excluded file is never copied,
+  hashed, downloaded or cached.
+- `relativeTo` (`"repo" | "recipe" = "repo"`): where `include` and `exclude` start.
+  - `repo`: the repository's root, the folder holding `sous.repo.yaml` (for one of a project's own recipes, the
+    project root). A pattern may not start with `..`.
+  - `recipe`: the recipe's own folder. A pattern may start with `..` segments (`../../docs/**/*.md`), and only
+    there: `..` anywhere else in a pattern is refused, and so is a pattern that climbs above the repository's root.
+- `destination` (`string`, required): the folder inside the recipe the files land in. A plain relative path:
+  no glob characters, no `.` or `..` segments, no leading or trailing slash.
+- `verbatim` (`boolean = false`): how sous treats the copied files.
+  - `false`: exactly like the recipe's own files. A file with `.tpl.` in its name is rendered and loses `.tpl.`;
+    any other text file is read for include lines.
+  - `true`: each file is written byte for byte under its own name, `.tpl.` included, and never read for include
+    lines. Use it for docs, which may hold `{{`, `@` or `.tpl.` names that mean something else there. A template
+    that includes a `verbatim: true` file gets its text exactly as written.
+- `modifyPath` (optional): changes where each file lands below `destination`; see below.
+
+A copy holds plain values only. Every subscriber must fetch the same files, so an expression (`$if`, `$expr`,
+`$file`) anywhere in `copies` refuses the whole manifest:
+
+```text
+copies[0]: holds an expression ('$if'); 'copies' takes plain values only, because every subscriber must fetch the same files
+```
+
+A copy with any other problem (a missing `destination`, a `relativeTo` of `project`) is left out alone, with the
+reason, the way any entry sous cannot read is ([Content sous does not know](repositories-file-formats.md#content-sous-does-not-know));
+the other copies still apply. `sous repo release --check` fails on it.
+
+### Where a copied file lands
+
+Without `modifyPath`, a file keeps its path below the fixed part of the first `include` pattern that matches it,
+the same rule `contents` uses: `docs/**/*.md` keeps `guides/install.md` of `docs/guides/install.md`, a pattern
+with no fixed part (`**/*.md`) keeps the whole path, and a pattern with no wildcard (`docs/install.md`) keeps the
+file's name. The file lands at `<destination>/<that path>`.
+
+`modifyPath` replaces that rule. It is applied to the file's whole path from where the patterns start (the
+repository's root for `relativeTo: repo`; the recipe's folder for `relativeTo: recipe`, so
+`../../docs/guides/install.md`), and the result goes under `destination`. It takes four forms. In each example
+below, the copy has `include: [docs/**/*.md]` and `destination: references`.
+
+1. **A string** is removed from the start of the path, and only there:
+
+   ```yaml
+   modifyPath: docs/
+   ```
+
+   `docs/guides/install.md` lands at `references/guides/install.md`. A path that does not start with the string
+   is left as it is.
+
+2. **A regular expression**, written as a string between slashes with optional flags, JavaScript syntax. Its
+   match is removed: the first match, or every match with `g`.
+
+   ```yaml
+   modifyPath: /-draft/g
+   ```
+
+   `docs/guides/install-draft.md` lands at `references/docs/guides/install.md`. The path still starts with
+   `docs/`, because `modifyPath` works on the whole path.
+
+3. **An object** `{ find, replace }`: `find` is a string (matched only at the start) or a regular expression, as
+   above, and `replace` (`string = ""`) goes in its place. With a regular expression, `replace` may use captured
+   groups (`$1`).
+
+   ```yaml
+   modifyPath:
+     find: '/^docs\/(\w+)\//'
+     replace: "$1-"
+   ```
+
+   `docs/guides/install.md` lands at `references/guides-install.md`.
+
+4. **A list** of any of those, applied in order, each on the result of the one before:
+
+   ```yaml
+   modifyPath:
+     - docs/
+     - find: '/-draft(\.md)$/'
+       replace: "$1"
+   ```
+
+   `docs/guides/install-draft.md` lands at `references/guides/install.md`.
+
+Write a regular expression in single quotes in YAML, so its backslashes stay as they are. A result that is
+empty, starts with `/` or holds a `..` segment is refused, naming the file:
+
+```text
+The file 'docs/install.md' of core/example copies[0] would land at '' under 'references', which is empty.
+  Change the copy's 'modifyPath' so every file it copies keeps a relative path with no '..' segment.
+```
+
+### Rules to know
+
+- **`contents` still decides what subscribers receive.** A copy only puts files into the recipe; a copied file
+  reaches a subscriber only when a `contents` group matches its landing path, and as that group's kind. A copied
+  file no group matches is still fetched with the recipe, and the recipe's templates can include it. To share a
+  partial, copy it into a folder no `contents` group covers and include it:
+
+  ```yaml
+  copies:
+    - include:
+        - shared/partials/review-rules.md
+      destination: _partials
+  contents:
+    - kind: skills
+      include:
+        - skills/**/*
+  ```
+
+  ```markdown
+  @~review/checklist/_partials/review-rules.md
+  ```
+
+  A copied file can be a memory, a `config` layer or a skill, and a `$file` in the recipe's `contents` or `edits`
+  can name one by its landing path.
+- **Only files git tracks are copied.** An untracked or ignored file under a copied folder is never shipped. A
+  working copy that is not a git checkout takes every file on disk instead. `.git` folders and the
+  repository's `sous.index.json` are never copied.
+- **A copied file wins over the recipe's own file** at the same path, and a later copy in the list wins over an
+  earlier one (which also settles two files `modifyPath` sends to one path). To keep the recipe's own file, add
+  its path to the copy's `exclude`. `sous repo release --check` lists every such path with both files, and every
+  build warns about each one:
+
+  ```text
+  Warning: In the recipe core/example, the copied file 'notes/install.md' (copies[1]) replaces the recipe's own file 'skills/example/install.md'.
+  ```
+
+- **A copy's `exclude` keeps a file from ever reaching subscribers.** It is not in the recipe at all. A
+  `contents` group's `exclude` only keeps a file from being installed: the file is still in the recipe, and a
+  template can still include it.
+- **A copy stays inside its repository.** A pattern that climbs above the repository's root, and a matched file
+  whose real path is outside it, are refused at release and at build, naming the recipe and the path. A symbolic
+  link among the matched files is refused too, and so is a file reached through a linked folder; name the real
+  file or folder in the patterns instead:
+
+  ```text
+  The recipe core/example copies 'docs/link.md', which is a symbolic link.
+  ```
+
+- **A copied file cannot be a handler or a plugin bundle.** `handlers` and `plugin` are looked up in the
+  recipe's own folder only.
+- **An edit to a copied file is a change to the recipe**, even when nothing in the recipe's folder changed, so it
+  needs a version raise like any other change. A docs folder that several recipes copy raises every one of them:
+  `sous repo release --bump patch` raises each recipe whose copied files changed, and `--check` refuses a
+  published version whose copied files changed since its tag:
+
+  ```text
+  version 0.1.0 was already published as the tag 'core/example@0.1.0', and a file its copies bring in from elsewhere in this repository has changed since. A published version never changes: bump the version in this manifest, or with 'sous repo release --bump patch'.
+  ```
+
+  A release also refuses to run while a copied file has uncommitted changes, listing it as
+  `docs/install.md (copied into core/example)`.
+- **Older versions of Sous build the recipe without the copied files.** Sous 1.2.0 to 1.7.1 do not know
+  `copies`, leave it out, and build the recipe as if it had none: a skill arrives without its reference files,
+  a partial include fails. Set `requires.sous` to `">=1.8.0"`, as the example does, when the recipe needs them
+  ([Require a version of sous](#require-a-version-of-sous)). Sous 1.7.1 then leaves that version out, takes the
+  newest version of the recipe it can use, and says so; Sous 1.2.0 to 1.7.0 do not read `requires` and build
+  the recipe without its copied files either way. A Sous older than 1.2.0 refuses the manifest.
+
+### Telling the agent the copied docs are there
+
+A skill loads only what its `SKILL.md` names, so say where the copied docs are and when to read them. In a
+`SKILL.tpl.md`, `{{ sousOutputDir }}` is the folder the compiled `SKILL.md` is written to, so the path is right in
+every project and for every coding tool:
+
+```markdown
+The Widget API's own documentation is in `{{ sousOutputDir }}/references/project-docs/`, one file per
+page of the project's `docs/` folder. Read `guides/install.md` there before changing the installer.
+Links inside those files point at the project's repository layout, so a link to a file outside `docs/`
+may not resolve here; search the folder for the page instead.
+```
+
+Links inside copied docs work only when their target was copied too, at the same relative place.
+
+### What `--check` lists
+
+`sous repo release --check` lists, for every recipe that has copies: the files each copy ships, with their count
+and total size and where each lands; every path where two files land, with the file that wins; every copied file
+no `contents` group publishes (a plain listing, not a problem); and a note when `requires.sous` admits a Sous
+older than 1.8.0. From a release test:
+
+```text
+The copy copies[0] of core/example ships 1 file (8 bytes) into skills/example/references:
+- docs/guides/usage.md, landing at skills/example/references/guides/usage.md
+
+In core/example, two files land at the same path. The file that replaces the other is the one shipped:
+- In the recipe core/example, two copied files land at 'skills/example/references/install.md': 'notes/install.md' (copies[1]) replaces 'docs/install.md' (copies[0]).
+
+No contents entry of core/example publishes these copied files. They are still fetched with the recipe, and its templates can include them:
+- copies[2]: partials/install.md (its only file)
+
+core/example uses 'copies', and its requires.sous does not limit it to Sous 1.8.0 or later. Sous versions before 1.8.0 drop 'copies' and build this recipe without the copied files. If the recipe needs them, require Sous 1.8.0 in its manifest with requires: { sous: ">=1.8.0" }.
+```
+
+A copy whose patterns match nothing says so: `The copy copies[0] of core/example ships no files into references:
+its patterns match no file git tracks.` The same report is the `copies` field of `--check --json`; see
+[`sous repo release`](commands.md#sous-repo-release).
+
+A release records each version's copies in the published data: the patterns, relative to the repository's root,
+and a hash of the copied files, and, in the tag message, a `Sous-Copies-Hash:` line. A subscriber downloads the
+copied files from the same tag and checks them against that hash. The formats are in
+[`sous.index.json`](repositories-file-formats.md#sousindexjson).
+
 ## Require a version of sous
 
 `requires.sous` names the Sous versions a recipe works with. A subscriber's sous outside the range leaves
