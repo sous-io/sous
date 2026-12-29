@@ -4,13 +4,14 @@
  * build downloads nothing; with the recipe in the store but its `+copies` entry deleted, the next
  * build downloads only the copies; with everything cached and the repository gone, a build still
  * has them; and `sous repo gc` keeps the `+copies` entry of a pinned version. Proven for a
- * repository with an index file and for a tags-only one.
+ * repository with an index file and for a tags-only one, and for a tags-only version tagged by hand.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CopiesWorld, INSTALLED_WAYS, readTextTree, skillDir, storeEntry, type RepoSpec } from "../utils/copies-ways.js";
+import { CopiesWorld, INSTALLED_WAYS, flat, readTextTree, skillDir, storeEntry, tagMessage, type RepoSpec } from "../utils/copies-ways.js";
+import { git } from "../utils/git-repo.js";
 
 /** Per-test budget: each one boots the real CLI up to ten times. */
 const CLI_TIMEOUT = 240_000;
@@ -113,6 +114,37 @@ describe("restoring an installed recipe's copied files", () => {
       world.sousOk(setup.project, setup.home, "build", "--rebuild");
 
       expect(readTextTree(skillDir(setup.project, "example"))).toEqual(BUILT);
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * A tag made by hand carries neither `Sous-Hash:` nor `Sous-Copies-Hash:`. A fresh clone's first
+   * build reads the tags while its config is built, hashes the copies from a checkout of the tag,
+   * and builds the recipe with them, warning nothing.
+   *
+   * git tag -f -a tooling/example@1.0.0 -m "Release tooling/example 1.0.0"
+   * fresh clone, empty SOUS_HOME: sous build   // -> references/guide.md, no "built without them"
+   */
+  it(
+    "should build a fresh clone of a tags-only version tagged by hand with its copied files",
+    () => {
+      const home = world.dir("home");
+      const repo = world.repository(SPEC, "tags");
+      world.sousOk(repo, home, "repo", "release", "--yes");
+
+      const tag = "tooling/example@1.0.0";
+      git(repo, "tag", "--force", "--annotate", tag, "--message", "Release tooling/example 1.0.0", `${tag}^{commit}`);
+      expect(tagMessage(repo, tag)).not.toContain("Sous-");
+
+      const project = world.subscriber(repo, home, ["tooling/example"], false);
+      world.sousOk(project, home, "build");
+      const clone = freshClone(project);
+
+      const built = world.sousOk(clone, world.dir("home"), "build");
+
+      expect(readTextTree(skillDir(clone, "example"))).toEqual(BUILT);
+      expect(flat(built.stderr)).not.toContain("built without them");
     },
     CLI_TIMEOUT
   );

@@ -30,8 +30,8 @@
  * config is built. A build made while the config is being built (the `recipes.fetch` contributor)
  * leaves the dependencies out and says so (`complete: false`); the caller hands that index to the one
  * read that asked, and keeps nothing of it but the tag entries, which a later build completes. That
- * index still records the copies of each new tag whose message carries `Sous-Copies-Hash`, so a
- * recipe restored then gets its copied files.
+ * index still records each version's copies, from `Sous-Copies-Hash` or hashed by hand at the tag,
+ * so a recipe restored then gets its copied files.
  */
 
 import fs from "node:fs";
@@ -274,21 +274,26 @@ export class TagsIndexBuilder {
         const factsOf = () => (factsRead ??= tagFacts(tools, gitDir));
         const byHand = new Map<string, HashByHand>();
         const copyProblems = new Map<string, string>();
-        // A build that cannot describe versions still knows their copies from the tag messages, and a
-        // restore during the config build needs them; they go in this build's index only, never the cache.
+        // A build that cannot describe versions still knows their copies, from the tag message or hashed
+        // by hand, and a restore during the config build needs them; they go in this build's index
+        // only, never the cache, which keeps the tag undescribed for a complete build.
         const undescribedCopies = new Map<string, IndexCopies>();
-        const copiesFromMessage = async (name: string, tagged: PublishedRecipe): Promise<void> => {
+        const copiesOfUndescribed = async (name: string, commit: string, tagged: PublishedRecipe): Promise<void> => {
             if ((tagged.manifest.copies ?? []).length === 0) {
                 return;
             }
 
             try {
+                const sources = copySourcesOf(tagged);
                 const message = (await factsOf()).get(name)?.message;
                 const hash = message === undefined ? undefined : tools.tags.parseCopiesHash(message);
 
                 if (hash !== undefined) {
-                    undescribedCopies.set(name, { hash, sources: copySourcesOf(tagged) });
+                    undescribedCopies.set(name, { hash, sources });
+                    return;
                 }
+
+                byHand.set(name, { ...(byHand.get(name) ?? { name, commit }), copies: tagged, undescribed: true });
             } catch {
                 // A pattern that climbs out is reported by the complete build, which leaves the version out.
             }
@@ -332,7 +337,7 @@ export class TagsIndexBuilder {
             }
 
             if (!describes) {
-                await copiesFromMessage(name, tagged);
+                await copiesOfUndescribed(name, commit, tagged);
                 return undefined;
             }
 
@@ -389,7 +394,7 @@ export class TagsIndexBuilder {
             const { tagged } = taggedAt(tag.commit, tag.key);
 
             if (tagged !== undefined) {
-                await copiesFromMessage(name, tagged);
+                await copiesOfUndescribed(name, tag.commit, tagged);
             }
         }
 
@@ -397,7 +402,7 @@ export class TagsIndexBuilder {
             tags[name] = leftOut(tags[name]!, reason);
         }
 
-        await this.hashByHand(tools, gitDir, [...byHand.values()].filter((one) => !copyProblems.has(one.name)), tags, fetchObjects);
+        await this.hashByHand(tools, gitDir, [...byHand.values()].filter((one) => !copyProblems.has(one.name)), tags, undescribedCopies, fetchObjects);
 
         this.writeCache(target.identity, { formatVersion: 1, loaded: [...loaded].sort(), tags: sortKeys(tags), settled: sortKeys(Object.fromEntries(settled)) });
 
@@ -624,9 +629,17 @@ export class TagsIndexBuilder {
      * copies (no `Sous-Copies-Hash`), or both. The files are fetched in one request, each tag's
      * checked out once into a temporary directory (the recipe folder, and the folders its copies'
      * patterns start in), and hashed as release hashes them; the copies are listed by
-     * `recipes.copies`, which refuses a symbolic link. A tag that cannot be hashed is left out.
+     * `recipes.copies`, which refuses a symbolic link. A tag that cannot be hashed is left out. The
+     * copies of a tag this build does not describe go in `undescribedCopies`, not in its entry.
      */
-    private async hashByHand(tools: PublishedTools, gitDir: string, work: readonly HashByHand[], tags: Record<string, CachedTag>, fetchObjects: (objects: readonly string[]) => Promise<void>): Promise<void> {
+    private async hashByHand(
+        tools: PublishedTools,
+        gitDir: string,
+        work: readonly HashByHand[],
+        tags: Record<string, CachedTag>,
+        undescribedCopies: Map<string, IndexCopies>,
+        fetchObjects: (objects: readonly string[]) => Promise<void>,
+    ): Promise<void> {
         if (work.length === 0) {
             return;
         }
@@ -674,9 +687,14 @@ export class TagsIndexBuilder {
                     reading = "copies";
 
                     const copies = await describeCopies(tools, { root: tree, tracked: false }, one.copies);
-                    const kept = tags[one.name]!;
 
-                    tags[one.name] = { ...kept, described: { ...kept.described, copies: copies ?? null } };
+                    if (one.undescribed !== true) {
+                        const kept = tags[one.name]!;
+
+                        tags[one.name] = { ...kept, described: { ...kept.described, copies: copies ?? null } };
+                    } else if (copies !== undefined) {
+                        undescribedCopies.set(one.name, copies);
+                    }
                 }
             } catch (error) {
                 tags[one.name] = leftOut(
@@ -740,6 +758,8 @@ interface HashByHand {
     readonly folder?: string;
     /** The recipe at the tag, when its copies need hashing (no `Sous-Copies-Hash`). */
     readonly copies?: PublishedRecipe;
+    /** True when this build does not describe the tag, so its copies are not kept in its entry. */
+    readonly undescribed?: boolean;
 }
 
 /** Whether a kept tag was described by a sous that predates its description, or contents (ADR 0052). */

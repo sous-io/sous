@@ -255,6 +255,57 @@ describe("TagsIndexBuilder copies", () => {
     });
 
     /**
+     * A build that cannot describe versions yet hashes by hand the copies of a tag made by hand (no
+     * message, so neither hash line), from the same one checkout as its folder, and records them in
+     * its index only: the kept tag stays undescribed, with the folder hash kept, so a later complete
+     * build describes it and records the same copies.
+     *
+     * git tag acme/widget@1.0.0; build({ withoutRefs: true })
+     * // -> versions["1.0.0"].copies == describeCopies(working tree); cache described -> undefined
+     * build()   // -> the same copies, now in the cache
+     */
+    it("should hash by hand the copies of a tag made by hand in an index built before versions can be described", async () => {
+        writeRepository();
+        tag("acme/widget@1.0.0");
+
+        const index = await build({ withoutRefs: true });
+        const version = index.recipes["acme/widget"]!.versions["1.0.0"]!;
+
+        expect(version.hash).toBe(await folderHash("widget"));
+        expect(version.copies).toEqual(await workingCopies());
+        expect(version.dependencies).toBeUndefined();
+        expect(checkouts()).toHaveLength(1);
+        expect(checkouts()[0]!.slice(checkouts()[0]!.indexOf("--") + 1)).toEqual(["recipes/widget", "docs"]);
+        expect(cache().tags["acme/widget@1.0.0"]!.described).toBeUndefined();
+        expect(cache().tags["acme/widget@1.0.0"]!.hash).toBe(await folderHash("widget"));
+
+        const complete = await build();
+
+        expect(complete.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toEqual(await workingCopies());
+        expect(cache().tags["acme/widget@1.0.0"]!.described?.copies).toEqual(await workingCopies());
+    });
+
+    /**
+     * A second build that cannot describe versions, finding the tag kept undescribed, hashes its
+     * copies by hand again, checking out only the copies' folders, since the folder hash is kept.
+     *
+     * build({ withoutRefs: true }) twice   ->   the second: one checkout of docs; the same copies
+     */
+    it("should hash by hand again the copies of a kept undescribed tag in the next build that cannot describe it", async () => {
+        writeRepository();
+        tag("acme/widget@1.0.0", { hash: await folderHash("widget") });
+        await build({ withoutRefs: true });
+        calls.length = 0;
+
+        const again = await build({ withoutRefs: true });
+
+        expect(again.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toEqual(await workingCopies());
+        expect(checkouts()).toHaveLength(1);
+        expect(checkouts()[0]!.slice(checkouts()[0]!.indexOf("--") + 1)).toEqual(["docs"]);
+        expect(cache().tags["acme/widget@1.0.0"]!.described).toBeUndefined();
+    });
+
+    /**
      * A tag with `Sous-Hash` but no `Sous-Copies-Hash` whose manifest has copies is hashed by hand:
      * the folders the copies start in are fetched and checked out (not the recipe folder, whose
      * hash the message carries), and the copies hash equals the one the working tree gives.
