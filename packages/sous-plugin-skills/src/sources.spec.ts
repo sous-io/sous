@@ -97,6 +97,40 @@ describe("findSkills()", () => {
     });
 
     /**
+     * A file a verbatim copy brought in (`verbatim: true` on its `recipes.contents` file) is listed
+     * like any other, and the skill carries it by absolute path, so its target keeps its name.
+     *
+     * files: [{ path: "skills/w/references/x.tpl.md", source: "/r/docs/x.tpl.md", verbatim: true }]
+     * // -> { name: "w", files: ["references/x.tpl.md"], verbatim: Set { "<recipe>/skills/w/references/x.tpl.md" } }
+     */
+    it("should carry the files of a verbatim copy", () => {
+        const base = path.join(recipeDir, "skills");
+        const copied = path.join(base, "w", "references", "x.tpl.md");
+        const own = path.join(base, "w", "SKILL.md");
+        const entry = { recipe: "workflow/task-files", dir: recipeDir, kind: "skills", include: ["skills/**"] };
+        const { skills } = findSkillsIn({
+            contents: [
+                {
+                    recipe: "workflow/task-files",
+                    kind: "skills",
+                    entry,
+                    files: [
+                        { path: "skills/w/SKILL.md", file: own, base },
+                        { path: "skills/w/references/x.tpl.md", file: copied, base, source: "/r/docs/x.tpl.md", verbatim: true },
+                    ],
+                },
+            ],
+            recipes: [{ id: "workflow/task-files", repo: "fixtures" }],
+            include: [],
+            project: undefined,
+        });
+
+        expect(skills[0]?.files).toEqual(["SKILL.md", "references/x.tpl.md"]);
+        expect([...(skills[0]?.verbatim ?? [])]).toEqual([copied]);
+        expect(skills[0]?.inline).toBeUndefined();
+    });
+
+    /**
      * findSkills should find nothing in a recipe held only as a build dependency: it is fetched and
      * addressable, but its files never enter the project's output.
      *

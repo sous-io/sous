@@ -100,6 +100,8 @@ function compilationTarget(
         id: `skills/${where}/${fromBase}`,
         entryPoint,
         globBase: skill.base,
+        // A verbatim copy's file keeps its name, `.tpl.` included.
+        ...(skill.verbatim?.has(entryPoint) === true ? { verbatim: true } : {}),
         origin: {
             plugin,
             ...(skill.recipe === undefined ? {} : { recipe: skill.recipe }),
