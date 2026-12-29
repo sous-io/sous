@@ -135,7 +135,7 @@ Error: The content of github.com/acme/recipes:workflow/sat@1.2.0 does not match 
   Expected: sha256-...
   Actual:   sha256-...
   Nothing was written to the store. Either the upstream files changed under a published version,
-  or the download was corrupted.
+  or the download was damaged.
 ```
 
 A version is immutable: the lockfile pins each recipe's content hash, and a restore verifies what
@@ -147,8 +147,8 @@ lockfile. A related message appears when the store already holds that version wi
 Error: The store already holds github.com/acme/recipes:workflow/sat@1.2.0 with different content.
   Stored:   sha256-...
   Incoming: sha256-...
-  A published version is immutable, so sous will not overwrite it. Remove the entry deliberately
-  if the upstream version was genuinely republished.
+  A published version never changes, so sous will not overwrite it. Remove the entry on purpose
+  if the version was really published again.
 ```
 
 A recipe that [copies files](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) from
@@ -244,10 +244,17 @@ Commit the file, then release again. A file git does not track is never copied, 
 copied folder does not stop a release.
 
 An edit to a copied file changes every recipe that copies it, so each one needs a version raise. Without one,
-`--check` and `--ci` refuse it:
+`--check` refuses it:
 
 ```text
 version 0.1.0 was already published as the tag 'core/example@0.1.0', and a file its copies bring in from elsewhere in this repository has changed since. A published version never changes: bump the version in this manifest, or with 'sous repo release --bump patch'.
+```
+
+and `--ci` (or `--no-bump`), which raises no versions, refuses it naming both the recipe's own files and the
+copied ones, since either could have changed:
+
+```text
+version 0.1.0 is already published as the tag 'core/example@0.1.0', and this recipe's files, or the files its copies bring in from elsewhere in this repository, have changed since it. Raise the version in this manifest; a published version never changes.
 ```
 
 Raise the version of each recipe it names, or run `sous repo release --bump patch`.

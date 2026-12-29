@@ -749,7 +749,8 @@ recipe, the version and why:
 
 - the plugin for the repository's host predates copied files, or no installed plugin reads the repository:
   update or install the host's plugin, then build again;
-- no index cached on this machine lists the recipe: run `sous repo list --latest` while online, then build again;
+- no index on this machine lists the recipe, and none could be read (the build is offline): run
+  `sous repo list --latest` while online, then build again;
 - the version was released by a Sous older than 1.8.0, which recorded no copied files: its maintainers release it
   again with a newer Sous; nothing on your side changes.
 

@@ -730,7 +730,8 @@ would write for the same repository.
   by hand without that line has its recipe folder fetched and hashed once, and the hash is kept.
 - A version whose manifest has `copies` gets its `copies` entry from the same tag: the hash from the
   `Sous-Copies-Hash: sha256-...` line a release writes under `Sous-Hash`, the patterns from the manifest. A tag
-  without that line has its copied files checked out and hashed once. A version whose copied files cannot be
+  without that line (one made by hand, or by Sous 1.7.x) has its copied files checked out at the tag and hashed,
+  so the version builds with its copied files. A version whose copied files cannot be
   listed at its tag is left out of the index, as one whose folder cannot be hashed is.
 - Each recipe's folder, description and namespace come from the manifests at `HEAD`. A recipe `HEAD` no
   longer lists is retired, with the replacements its `sous.repo.yaml` names.
@@ -739,7 +740,9 @@ would write for the same repository.
 
 A fresh machine that downloads a pinned recipe while the config is still being built reads the tags
 without each version's dependencies; that read serves the download only and is never cached, and the
-next read completes it from the local copy without fetching again. Measured with 50 recipes and 500
+next read completes it from the local copy without fetching again. It still records each version's
+`copies`, from the tag's `Sous-Copies-Hash:` line or, without one, hashed from a checkout of the tag, so a
+fresh clone's first build has the copied files. Measured with 50 recipes and 500
 tags, a first read takes about 3 seconds and a read from the local copy about a tenth of a second.
 
 ## `.sous/sous.lock.json`

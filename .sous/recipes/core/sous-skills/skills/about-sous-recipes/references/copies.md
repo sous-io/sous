@@ -156,9 +156,20 @@ core/example uses 'copies', and its requires.sous does not limit it to Sous 1.8.
 Read it as: the first block is what subscribers will get from each copy (check the landing paths); the second
 means a file is shadowed (exclude the loser if that is wrong); the third is fine for partials, and a mistake for
 anything meant to be installed (widen `contents`); the note means older subscribers build without the files
-(add `requires.sous` if they need them). `The copy copies[0] of core/example ships no files into references: its
-patterns match no file git tracks.` means the patterns are wrong, or the files are not committed.
+(add `requires.sous` if they need them); it is the only message about older Sous versions, and a `requires.sous`
+admitting only 1.8.0 or later removes it. `The copy copies[0] of core/example ships no files into references: its
+patterns match no file git tracks.` means the patterns are wrong, or the files are not committed;
+`... ships no files into references: a later copy replaces every file it matches, as listed below.` means every
+file it matches is shadowed by a later copy (see the second block).
+
+Without a version raise, `--check` refuses a published version whose copied files changed
+(`... a file its copies bring in from elsewhere in this repository has changed since.`), and `--ci` or
+`--no-bump` refuses it with `... this recipe's files, or the files its copies bring in from elsewhere in this
+repository, have changed since it.`
 
 A release records the copies' patterns (relative to the repository's root) and a hash of the copied files in
 the version's index entry, and a `Sous-Copies-Hash:` line in its tag; a subscriber downloads exactly those files
-from that tag. The fields are in `repository-files.md` of `about-sous-repos`.
+from that tag. In a tags-only repository (`index: tags`), a version whose tag has no `Sous-Copies-Hash:` line
+(a tag made by hand, or by Sous 1.7.x) gets its copies hashed from a checkout of the tag, so it still builds
+with its copied files, on a fresh clone's first build too. The fields are in `repository-files.md` of
+`about-sous-repos`.

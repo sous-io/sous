@@ -443,6 +443,9 @@ The file 'docs/install.md' of core/example copies[0] would land at '' under 'ref
   version 0.1.0 was already published as the tag 'core/example@0.1.0', and a file its copies bring in from elsewhere in this repository has changed since. A published version never changes: bump the version in this manifest, or with 'sous repo release --bump patch'.
   ```
 
+  `--ci` and `--no-bump`, which raise no versions, refuse it too, saying `and this recipe's files, or the files
+  its copies bring in from elsewhere in this repository, have changed since it.`
+
   A release also refuses to run while a copied file has uncommitted changes, listing it as
   `docs/install.md (copied into core/example)`.
 - **Older versions of Sous build the recipe without the copied files.** Sous 1.2.0 to 1.7.1 do not know
@@ -487,13 +490,19 @@ No contents entry of core/example publishes these copied files. They are still f
 core/example uses 'copies', and its requires.sous does not limit it to Sous 1.8.0 or later. Sous versions before 1.8.0 drop 'copies' and build this recipe without the copied files. If the recipe needs them, require Sous 1.8.0 in its manifest with requires: { sous: ">=1.8.0" }.
 ```
 
-A copy whose patterns match nothing says so: `The copy copies[0] of core/example ships no files into references:
-its patterns match no file git tracks.` The same report is the `copies` field of `--check --json`; see
+A copy that ships no files says why: `The copy copies[0] of core/example ships no files into references: its
+patterns match no file git tracks.`, or, when every file it matches is replaced by a later copy's file at the same
+path, `... ships no files into references: a later copy replaces every file it matches, as listed below.`, above
+the list of paths where two files land. The note about older Sous versions is the only message `--check` prints
+about them for a recipe with copies, and a `requires.sous` that admits only Sous 1.8.0 or later removes it. The
+same report is the `copies` field of `--check --json`; see
 [`sous repo release`](commands.md#sous-repo-release).
 
 A release records each version's copies in the published data: the patterns, relative to the repository's root,
 and a hash of the copied files, and, in the tag message, a `Sous-Copies-Hash:` line. A subscriber downloads the
-copied files from the same tag and checks them against that hash. The formats are in
+copied files from the same tag and checks them against that hash. In a repository that publishes through its
+tags alone, a version whose tag has no `Sous-Copies-Hash:` line (a tag made by hand, or by Sous 1.7.x) gets its
+copies hashed from a checkout of the tag, so it still builds with its copied files. The formats are in
 [`sous.index.json`](repositories-file-formats.md#sousindexjson).
 
 ## Require a version of sous
