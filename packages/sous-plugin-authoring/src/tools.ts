@@ -13,6 +13,7 @@ import type {
     FormatsManifests,
     FormatsRecipeHash,
     FormatsRepoLocation,
+    FormatsTags,
     IndexFile,
     RecipeManifest,
     RepoManifestFormat,
@@ -36,6 +37,8 @@ export interface AuthoringTools {
     readonly repoLocation: FormatsRepoLocation;
     readonly indexFile: WritableFormatParser<IndexFile>;
     readonly hash: FormatsRecipeHash;
+    /** Release tag names and the hash lines of a tag's message (`formats.tags`). */
+    readonly tags: FormatsTags;
     readonly refs: RefsResolver;
     readonly format: RefsFormat;
     readonly locations: RefsLocations;
@@ -106,6 +109,7 @@ export function toolsFrom(ctx: Context): AuthoringTools {
     const repoLocation = lazy(() => services.get("formats.repo-location"));
     const indexFile = lazy(() => services.get("formats.index-file"));
     const hash = lazy(() => services.get("formats.recipe-hash"));
+    const tags = lazy(() => services.get("formats.tags"));
     const refs = lazy(() => services.get("refs.resolver"));
     const format = lazy(() => services.get("refs.format"));
     const locations = lazy(() => services.get("refs.locations"));
@@ -136,6 +140,9 @@ export function toolsFrom(ctx: Context): AuthoringTools {
         },
         get hash() {
             return hash();
+        },
+        get tags() {
+            return tags();
         },
         get refs() {
             return refs();

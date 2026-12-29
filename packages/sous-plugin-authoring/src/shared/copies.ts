@@ -6,7 +6,6 @@
  * that has no copies.
  */
 
-import { parseCopiesHashTrailer } from "@sous-io/sous-plugin-formats";
 import type { IndexCopies, RecipeCopy } from "@sous-io/sous-plugin-formats/types";
 import type { CopiesListing, PublishedRecipe } from "@sous-io/sous-plugin-recipes/types";
 import type { AuthoringTools } from "../tools.js";
@@ -52,13 +51,13 @@ export async function workingCopies(tools: Pick<AuthoringTools, "published">, ro
  *
  * @throws ConfigError, from `recipes.published` `copiesOf`, when the copied files at the tag cannot be listed.
  */
-export async function taggedCopiesHash(tools: Pick<AuthoringTools, "published">, git: RepoGit, tag: string, recipe: RecipeWithCopies): Promise<string | undefined> {
+export async function taggedCopiesHash(tools: Pick<AuthoringTools, "published" | "tags">, git: RepoGit, tag: string, recipe: RecipeWithCopies): Promise<string | undefined> {
     if (!hasCopies(recipe)) {
         return undefined;
     }
 
     const message = await git.tagMessage(tag);
-    const recorded = message === undefined ? undefined : parseCopiesHashTrailer(message);
+    const recorded = message === undefined ? undefined : tools.tags.parseCopiesHash(message);
 
     if (recorded !== undefined) {
         return recorded;

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { hostGlobs, toGlobPattern } from "./globs.js";
+import { hostGlobs, isMatch, toGlobPattern } from "./globs.js";
 
 describe("staticBase()", () => {
     /** The static prefix before the first glob segment is the base (ported from inferGlobBase). */
@@ -59,6 +59,17 @@ describe("isMatch()", () => {
         expect(hostGlobs.isMatch(".hidden", "*", { dot: true })).toBe(true);
         expect(hostGlobs.isMatch("README", "readme")).toBe(false);
         expect(hostGlobs.isMatch("README", "readme", { nocase: true })).toBe(true);
+    });
+
+    /**
+     * The pure `isMatch` export is the service's own matching, for code with no service context.
+     *
+     * isMatch("docs/.hidden/x.md", "docs/**", { dot: true });  // -> true
+     */
+    it("should be the service's matching as a pure export", () => {
+        expect(hostGlobs.isMatch).toBe(isMatch);
+        expect(isMatch("docs/.hidden/x.md", "docs/**", { dot: true })).toBe(true);
+        expect(isMatch("docs/.hidden/x.md", "docs/**")).toBe(false);
     });
 });
 

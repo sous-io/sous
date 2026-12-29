@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, IntentOutputs, ReportEntryStyle, type Context } from "@sous-io/sous-plugin-api";
 import { parseDocument } from "@sous-io/sous-lib-documents";
-import { describeIgnoredInFile, reportIgnored, tagMessageWithHash } from "@sous-io/sous-plugin-formats";
+import { describeIgnoredInFile, reportIgnored } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { ReleasePlanEntry, ReleaseProblem, RepoReleaseInput, RepoReleaseResult } from "../types.js";
 import { listOutput, outputsOf, textOutput, toolsFrom, type AuthoringTools } from "../tools.js";
@@ -326,7 +326,7 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
             const version = rebuilt.index.recipes[release.key]?.versions[release.to];
             const subject = `Release ${release.key} version ${release.to}`;
 
-            await git.createAnnotatedTag(release.tag, version === undefined ? subject : tagMessageWithHash(subject, version.hash, version.copies?.hash));
+            await git.createAnnotatedTag(release.tag, version === undefined ? subject : tools.tags.messageWithHash(subject, version.hash, version.copies?.hash));
             tagged.push(release.tag);
             reporter.detail(`Created the tag ${release.tag}.`);
         }

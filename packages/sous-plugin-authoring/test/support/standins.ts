@@ -744,6 +744,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         repoLocation,
         indexFile: indexFileParser,
         hash: recipeHash,
+        tags: recipeTags,
         refs,
         format: refsFormat,
         locations: refsLocations(() => hosts),

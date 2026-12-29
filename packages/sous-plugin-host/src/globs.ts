@@ -44,6 +44,22 @@ export function staticBase(pattern: string): string {
     return staticParts.join("/") || "/";
 }
 
+/**
+ * Whether a path matches a pattern, or any of several: the matching `host.globs` does, as a pure
+ * function for code that has no service context. `\` in the path is read as a separator.
+ *
+ * ```ts
+ * isMatch("docs/guides/install.md", "docs/**");           // true
+ * isMatch("docs/.hidden/x.md", "docs/**", { dot: true });  // true
+ * ```
+ */
+export function isMatch(candidate: string, pattern: string | readonly string[], options: GlobMatchOptions = {}): boolean {
+    const matcher = { dot: options.dot ?? false, nocase: options.nocase ?? false };
+    const posix = toGlobPattern(candidate);
+
+    return toList(pattern).some((single) => minimatch(posix, single, matcher));
+}
+
 /** Compares two strings by their UTF-8 bytes, so the order is the same on every machine. */
 export function compareBytewise(left: string, right: string): number {
     return Buffer.compare(Buffer.from(left), Buffer.from(right));
@@ -136,13 +152,7 @@ export const hostGlobs: HostGlobs = {
         return finish(globSync(toList(patterns), globOptions(options)), options);
     },
 
-    isMatch(candidate, pattern, options: GlobMatchOptions = {}) {
-        const matcher = { dot: options.dot ?? false, nocase: options.nocase ?? false };
-
-        const posix = toGlobPattern(candidate);
-
-        return toList(pattern).some((single) => minimatch(posix, single, matcher));
-    },
+    isMatch,
 
     hasGlob,
     staticBase,

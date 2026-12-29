@@ -10,9 +10,8 @@
 
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { compileRegexSpelling, hasGlob, hostGlobs, staticBase } from "@sous-io/sous-plugin-host";
+import { compareBytewise, compileRegexSpelling, hasGlob, isMatch, staticBase } from "@sous-io/sous-plugin-host";
 import { leadingParentCount, relativePathProblem } from "./formats/common.js";
-import { bytewiseCompare } from "./recipe-hash.js";
 import type { CopyGitPaths, CopySource, PathModification, RecipeCopy } from "./types.js";
 
 /** What names a copy in messages when the caller gives no label. */
@@ -94,7 +93,7 @@ export function modifyPath(relativePath: string, steps: readonly PathModificatio
  * @param repoFile - The file's repository path, posix, relative.
  */
 export function copySourceMatches(source: { include: readonly string[]; exclude?: readonly string[] }, repoFile: string): boolean {
-    const matches = (pattern: string) => hostGlobs.isMatch(repoFile, pattern, MATCH_OPTIONS);
+    const matches = (pattern: string) => isMatch(repoFile, pattern, MATCH_OPTIONS);
 
     return source.include.some(matches) && !(source.exclude ?? []).some(matches);
 }
@@ -195,7 +194,7 @@ function relativeFrom(start: readonly string[], repoFile: string): string {
 
 /** The file's path below the static base of the first include pattern that matches it. */
 function belowBase(repoFile: string, include: readonly string[], label: string): string {
-    const pattern = include.find((candidate) => hostGlobs.isMatch(repoFile, candidate, MATCH_OPTIONS));
+    const pattern = include.find((candidate) => isMatch(repoFile, candidate, MATCH_OPTIONS));
 
     if (pattern === undefined) {
         throw new ConfigError(`The file '${repoFile}' is not matched by any include pattern of ${label}.`);
@@ -270,8 +269,8 @@ export function copyGitPaths(sources: readonly CopySource[]): CopyGitPaths {
     }
 
     return {
-        sparseFolders: wholeTree ? undefined : [...folders].sort(bytewiseCompare),
-        pathspecs: everything ? [] : [...pathspecs].sort(bytewiseCompare),
+        sparseFolders: wholeTree ? undefined : [...folders].sort(compareBytewise),
+        pathspecs: everything ? [] : [...pathspecs].sort(compareBytewise),
     };
 }
 

@@ -77,7 +77,7 @@ async function collectFiles(dir: string, prefix = ""): Promise<string[]> {
 }
 
 /** Orders two relative paths bytewise, so the ordering never depends on a locale. */
-export function bytewiseCompare(a: string, b: string): number {
+function bytewiseCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
