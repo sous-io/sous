@@ -17,6 +17,9 @@ import type { CopySource, PathModification, RecipeCopy } from "./types.js";
 /** What names a copy in messages when the caller gives no label. */
 const DEFAULT_LABEL = "a copy";
 
+/** How a copy's patterns match a path: dotted names like any other. */
+const MATCH_OPTIONS = { dot: true } as const;
+
 /**
  * A copy's patterns as repository-relative patterns, in the order written: as they are for
  * `relativeTo: repo`; joined to the recipe's path, with their leading `..` segments resolved, for
@@ -74,6 +77,25 @@ export function compileModifyPath(steps: readonly PathModification[], label = DE
  */
 export function modifyPath(relativePath: string, steps: readonly PathModification[], label = DEFAULT_LABEL): string {
     return compileModifyPath(steps, label)(relativePath);
+}
+
+/**
+ * Whether a repository file belongs to one copy source: some `include` pattern matches it and no
+ * `exclude` pattern does. Dotted names match like any other (`docs/.config/x.md` is matched by
+ * `docs/**`). This is the one matching rule for a copy's files, wherever they are listed.
+ *
+ * ```ts
+ * copySourceMatches({ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }, "docs/guides/install.md");  // -> true
+ * copySourceMatches({ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }, "docs/adrs/0001.md");       // -> false
+ * ```
+ *
+ * @param source - The source's repository-relative patterns, as the index records them.
+ * @param repoFile - The file's repository path, posix, relative.
+ */
+export function copySourceMatches(source: { include: readonly string[]; exclude?: readonly string[] }, repoFile: string): boolean {
+    const matches = (pattern: string) => hostGlobs.isMatch(repoFile, pattern, MATCH_OPTIONS);
+
+    return source.include.some(matches) && !(source.exclude ?? []).some(matches);
 }
 
 /**
@@ -169,7 +191,7 @@ function relativeFrom(start: readonly string[], repoFile: string): string {
 
 /** The file's path below the static base of the first include pattern that matches it. */
 function belowBase(repoFile: string, include: readonly string[], label: string): string {
-    const pattern = include.find((candidate) => hostGlobs.isMatch(repoFile, candidate, { dot: true }));
+    const pattern = include.find((candidate) => hostGlobs.isMatch(repoFile, candidate, MATCH_OPTIONS));
 
     if (pattern === undefined) {
         throw new ConfigError(`The file '${repoFile}' is not matched by any include pattern of ${label}.`);

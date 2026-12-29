@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileModifyPath, copyLanding, copySourceOf, modifyPath } from "./copy-paths.js";
+import { compileModifyPath, copyLanding, copySourceMatches, copySourceOf, modifyPath } from "./copy-paths.js";
 import { isConfigError } from "../test/errors.js";
 import type { RecipeCopy } from "./types.js";
 
@@ -253,6 +253,65 @@ describe("compileModifyPath()", () => {
 
     expect([sticky("ab"), sticky("ab"), sticky("ab")]).toEqual(["b", "b", "b"]);
     expect([global("a-draft-draft"), global("a-draft-draft")]).toEqual(["a", "a"]);
+  });
+});
+
+describe("copySourceMatches()", () => {
+  /**
+   * A file matches a source when some include pattern matches it, in nested
+   * folders too.
+   *
+   * copySourceMatches({ include: ["docs/**\/*"] }, "docs/guides/install.md");  // -> true
+   */
+  it("should match a file that an include pattern names, at any depth", () => {
+    expect(copySourceMatches({ include: ["docs/**/*"] }, "docs/guides/deep/install.md")).toBe(true);
+    expect(copySourceMatches({ include: ["notes/*.md", "docs/**/*"] }, "docs/x.md")).toBe(true);
+  });
+
+  /**
+   * A file no include pattern names is not matched.
+   *
+   * copySourceMatches({ include: ["docs/**\/*"] }, "src/index.ts");  // -> false
+   */
+  it("should not match a file that no include pattern names", () => {
+    expect(copySourceMatches({ include: ["docs/**/*"] }, "src/index.ts")).toBe(false);
+    expect(copySourceMatches({ include: ["docs/*.md"] }, "docs/guides/install.md")).toBe(false);
+  });
+
+  /**
+   * An exclude pattern wins over an include pattern.
+   *
+   * copySourceMatches({ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }, "docs/adrs/0001.md");  // -> false
+   */
+  it("should not match a file that an exclude pattern names", () => {
+    const source = { include: ["docs/**/*"], exclude: ["docs/adrs/**"] };
+
+    expect(copySourceMatches(source, "docs/adrs/0001.md")).toBe(false);
+    expect(copySourceMatches(source, "docs/guides/install.md")).toBe(true);
+  });
+
+  /**
+   * Dotted names match like any other, in include and exclude alike.
+   *
+   * copySourceMatches({ include: ["docs/**"] }, "docs/.hidden/x.md");  // -> true
+   */
+  it("should match dotted names like any other", () => {
+    expect(copySourceMatches({ include: ["docs/**"] }, "docs/.hidden/x.md")).toBe(true);
+    expect(copySourceMatches({ include: ["docs/**"], exclude: ["**/.*"] }, "docs/.env")).toBe(false);
+  });
+
+  /**
+   * A pattern with no wildcard matches exactly that file, and a root-based
+   * pattern matches across the whole repository.
+   *
+   * copySourceMatches({ include: ["README.md"] }, "README.md");     // -> true
+   * copySourceMatches({ include: ["**\/*.md"] }, "a/b/c.md");      // -> true
+   */
+  it("should match a plain path exactly and a root-based pattern anywhere", () => {
+    expect(copySourceMatches({ include: ["README.md"] }, "README.md")).toBe(true);
+    expect(copySourceMatches({ include: ["README.md"] }, "docs/README.md")).toBe(false);
+    expect(copySourceMatches({ include: ["**/*.md"] }, "a/b/c.md")).toBe(true);
+    expect(copySourceMatches({ include: ["**/*.md"] }, "top.md")).toBe(true);
   });
 });
 
