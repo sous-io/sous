@@ -439,7 +439,7 @@ describe("what --check lists about copies", () => {
         expect(copiesText()).toContain(
             "No contents entry of core/example publishes these copied files. They are still fetched with the recipe, and its templates can include them:",
         );
-        expect(copiesText()).toContain("copies[0]: none of its 1 file");
+        expect(copiesText()).toContain("copies[0]: partials/install.md (its only file)");
         expect(result.copies![0]!.copies[0]!.unpublished).toBe(true);
         expect(reporter.at("warning").join("\n")).not.toContain("No contents entry");
         expect(result.ok).toBe(true);

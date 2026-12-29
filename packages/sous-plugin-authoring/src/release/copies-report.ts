@@ -117,11 +117,11 @@ function collisionsOutput(report: ReleaseCopiesReport): IntentOutput[] {
 
 function unpublishedOutput(report: ReleaseCopiesReport): IntentOutput[] {
     const items = report.copies.flatMap((copy) => {
-        if (copy.unpublished) {
-            return [`copies[${copy.index}]: none of its ${describeCount(copy.files.length, "file")}`];
+        if (copy.unpublishedFiles.length === 0) {
+            return [];
         }
 
-        return copy.unpublishedFiles.length === 0 ? [] : [`copies[${copy.index}]: ${copy.unpublishedFiles.join(", ")}`];
+        return [`copies[${copy.index}]: ${copy.unpublishedFiles.join(", ")}${copy.unpublished ? ` (${copy.files.length === 1 ? "its only file" : "every file of this copy"})` : ""}`];
     });
 
     if (items.length === 0) {
