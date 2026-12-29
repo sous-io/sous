@@ -9,13 +9,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createGitRunner } from "@sous-io/sous-plugin-git";
+import { createGitCheckouts, createGitRunner } from "@sous-io/sous-plugin-git";
+import { RecipeCopiesService, trackedFilesThroughGit } from "@sous-io/sous-plugin-recipes";
 import { BufferedReporter, definePlugin, NotFoundError } from "@sous-io/sous-plugin-api";
 import type { BuiltConfig, Environment, PluginDefinition, ProjectInfo, SousSchema } from "@sous-io/sous-plugin-api";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
-import { createProcesses, expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
+import { createProcesses, expandHome, homeDirectory, hostGlobs } from "@sous-io/sous-plugin-host";
 import type { HostHttp, HostProcesses, HostSousHome, HttpRequest, HttpResponse, ProcessOptions, ProcessResult } from "@sous-io/sous-plugin-host/types";
-import type { RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome, RepositoryReadRequest, RepositoryToken } from "@sous-io/sous-plugin-recipes/types";
+import type { RecipesCopies, RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome, RepositoryReadRequest, RepositoryToken } from "@sous-io/sous-plugin-recipes/types";
 import packageJson from "../package.json" with { type: "json" };
 
 /** One recorded HTTP response. */
@@ -366,6 +367,20 @@ export function realGitRunner(): GitRunner {
     const env = testGitEnvironment();
 
     return createGitRunner({ processes: createProcesses({ env }), env });
+}
+
+/**
+ * The real `recipes.copies` service (from sous-plugin-recipes, over the real `host.globs` and the
+ * real git), which the repository hosts list copied files through.
+ *
+ * ```ts
+ * const ctx = hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } });
+ * ```
+ */
+export function realRecipeCopies(git: GitRunner = realGitRunner()): RecipesCopies {
+    const services = { has: () => true, get: (name: string) => (name === "git.runner" ? git : createGitCheckouts()) };
+
+    return new RecipeCopiesService({ globs: hostGlobs, trackedFiles: trackedFilesThroughGit(services as never) });
 }
 
 /** A git repository a test built, with a way to commit more and tag. */

@@ -363,6 +363,66 @@ describe("RecipeCopiesService", () => {
         });
     });
 
+    describe("listSources()", () => {
+        /**
+         * Every file one of the sources matches, once each, bytewise by repository path, each source
+         * applying its own exclude; only tracked files in a git checkout.
+         *
+         * listSources({ sources: [{ include: ["docs/**"], exclude: ["docs/adrs/**"] }, { include: ["shared/*.md", "docs/a.md"] }] })
+         * // -> docs/a.md, docs/b.md, shared/p.md
+         */
+        it("should list every file the sources match once, bytewise", () => {
+            const root = gitRepo({ "docs/a.md": "a", "docs/b.md": "b", "docs/adrs/1.md": "1", "shared/p.md": "p", "shared/q.txt": "q" });
+
+            write(root, { "docs/untracked.md": "u" });
+
+            const files = service().listSources({
+                root,
+                sources: [{ include: ["docs/**"], exclude: ["docs/adrs/**"] }, { include: ["shared/*.md", "docs/a.md"] }],
+                tracked: true,
+            });
+
+            expect(files).toEqual([
+                { repoPath: "docs/a.md", source: path.join(root, "docs/a.md") },
+                { repoPath: "docs/b.md", source: path.join(root, "docs/b.md") },
+                { repoPath: "shared/p.md", source: path.join(root, "shared/p.md") },
+            ]);
+        });
+
+        /**
+         * A symbolic link is refused by default (a release, a build), naming the recipe when known,
+         * and left out with `links: "leave-out"` (a fetch).
+         *
+         * docs/link.md -> a.md
+         * // refuse: throws "A recipe copies 'docs/link.md', which is a symbolic link."
+         * // leave-out: -> [docs/a.md]
+         */
+        it("should refuse a symbolic link, or leave it out when asked", () => {
+            const root = tempRoot();
+
+            write(root, { "docs/a.md": "a" });
+            fs.symlinkSync("a.md", path.join(root, "docs/link.md"));
+
+            const one = { root, sources: [{ include: ["docs/*"] }], tracked: false };
+
+            expect(() => service().listSources(one)).toThrow("A recipe copies 'docs/link.md', which is a symbolic link.");
+            expect(() => service().listSources({ ...one, recipe: "acme/widget" })).toThrow("The recipe acme/widget copies 'docs/link.md', which is a symbolic link.");
+            expect(service().listSources({ ...one, links: "leave-out" }).map((file) => file.repoPath)).toEqual(["docs/a.md"]);
+        });
+
+        /** Files reached through a linked folder are left out too with `links: "leave-out"`. */
+        it("should leave out a file reached through a linked folder when asked", () => {
+            const root = tempRoot();
+
+            write(root, { "real/a.md": "a", "docs/b.md": "b" });
+            fs.symlinkSync(path.join(root, "real"), path.join(root, "docs/linked"));
+
+            const files = service().listSources({ root, sources: [{ include: ["docs/**"] }], tracked: false, links: "leave-out" });
+
+            expect(files.map((file) => file.repoPath)).toEqual(["docs/b.md"]);
+        });
+    });
+
     describe("hashInput()", () => {
         /**
          * The hash covers every matched file at its repository path, collision losers too, once each, bytewise.

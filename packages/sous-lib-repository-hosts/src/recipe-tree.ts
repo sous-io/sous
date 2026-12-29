@@ -5,14 +5,21 @@
  * sparse folder for each place its sources start.
  */
 
-import { copyFile, cp, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { Environment } from "@sous-io/sous-plugin-api";
-import { copySourceMatches } from "@sous-io/sous-plugin-formats";
 import type { CopySource } from "@sous-io/sous-plugin-formats/types";
 import { hasGlob, staticBase } from "@sous-io/sous-plugin-host";
-import type { RecipeDownloadAttempt, RecipeDownloadProblem, RecipeTreeFetched, RepositoryHostContext, RepositoryToken } from "@sous-io/sous-plugin-recipes/types";
+import type {
+    CopySourceFile,
+    RecipeDownloadAttempt,
+    RecipeDownloadProblem,
+    RecipesCopies,
+    RecipeTreeFetched,
+    RepositoryHostContext,
+    RepositoryToken,
+} from "@sous-io/sous-plugin-recipes/types";
 import type {} from "@sous-io/sous-plugin-git/types";
 import { firstLine } from "./http-strategy.js";
 
@@ -121,8 +128,9 @@ export async function fetchRecipeTree(request: RecipeTreeRequest, ctx: Repositor
 /**
  * Fetches the files a recipe version copies from elsewhere in its repository, at its tag, into
  * `destination`, each at its repository path: one shallow clone, sparse to the folders the sources
- * start in, then only the files a source matches (`copySourceMatches`) are kept. Never the root's
- * `sous.index.json`, a `.git` folder or a symbolic link. Returns the URL that cloned.
+ * start in, then only the files `recipes.copies` lists for the sources (`listSources`) are kept.
+ * Never the root's `sous.index.json`, a `.git` folder or a symbolic link (left out, so the hash
+ * check refuses a damaged set). Returns the URL that cloned.
  *
  * ```ts
  * await fetchCopiedFiles({
@@ -133,89 +141,72 @@ export async function fetchRecipeTree(request: RecipeTreeRequest, ctx: Repositor
  * }, ctx);
  * // destination/docs/guides/install.md, but no destination/docs/adrs/
  * ```
+ *
+ * @throws ConfigError when `ctx` has no `recipes.copies` service (sous-plugin-recipes, which is
+ *   what asks a host for copied files).
  */
 export async function fetchCopiedFiles(request: CopiedFilesRequest, ctx: RepositoryHostContext): Promise<RecipeTreeFetched> {
     const failure = `Could not fetch the files the recipe copies from its repository at the tag '${request.tag}'.`;
+    const copies = recipesCopies(ctx);
 
     return withCheckout(request, copySparseFolders(request.sources), request.destination, ctx, failure, async (checkout) => {
         await rm(request.destination, { recursive: true, force: true });
-        await copyMatchedFiles(checkout, request.destination, request.sources);
+        await copyListedFiles(copies.listSources({ root: checkout, sources: request.sources, tracked: false, links: "leave-out" }), request.destination);
     });
 }
 
 /**
  * Copies the files a recipe copies from a repository's working tree, for a repository with no tag
- * to clone: every file one of `sources` matches, at its path relative to `root`. Only files git
- * tracks when `root` is in a git checkout; every file on disk when it is not.
+ * to clone: every file `recipes.copies` lists for `sources`, at its path relative to `root`. Only
+ * files git tracks when `root` is in a git checkout; every file on disk when it is not. A symbolic
+ * link is left out, as at a fetch from a tag.
  *
  * ```ts
  * await copyWorkingTreeFiles("/home/me/recipes", [{ include: ["docs/**\/*"] }], "/tmp/out", ctx);
  * // /tmp/out/docs/install.md, but not an untracked /home/me/recipes/docs/draft.md
  * ```
+ *
+ * @throws ConfigError when `ctx` has no `recipes.copies` service.
  */
 export async function copyWorkingTreeFiles(root: string, sources: readonly CopySource[], destination: string, ctx: RepositoryHostContext): Promise<void> {
-    const git = ctx.services.get("git.runner");
-    const tracked = (await git.root(root)) === undefined ? undefined : new Set((await git.run(["ls-files", "-z"], { cwd: root })).stdout.split("\0").filter((file) => file.length > 0));
+    const files = recipesCopies(ctx).listSources({ root, sources, tracked: true, links: "leave-out" });
 
     await rm(destination, { recursive: true, force: true });
-    await copyMatchedFiles(root, destination, sources, tracked);
+    await copyListedFiles(files, destination);
 }
 
 /**
- * Copies every file under `root` that one of `sources` matches into `destination`, at its path
- * relative to `root`. Never the root's `sous.index.json`, a `.git` folder or a symbolic link. With
- * `only`, a file must also be one of those paths (posix, relative): the files git tracks. Returns
- * the paths copied, in bytewise order.
+ * Copies listed files into `destination`, each at its repository path. Returns the paths copied,
+ * in the order given.
  *
  * ```ts
- * await copyMatchedFiles("/repo", "/tmp/out", [{ include: ["docs/**\/*"] }]);
- * // -> ["docs/a.md", "docs/guides/install.md"]
+ * await copyListedFiles([{ repoPath: "docs/a.md", source: "/repo/docs/a.md" }], "/tmp/out");  // -> ["docs/a.md"]
  * ```
  */
-export async function copyMatchedFiles(root: string, destination: string, sources: readonly CopySource[], only?: ReadonlySet<string>): Promise<string[]> {
-    const copied: string[] = [];
-
+export async function copyListedFiles(files: readonly CopySourceFile[], destination: string): Promise<string[]> {
     await mkdir(destination, { recursive: true });
 
-    for (const file of await listFiles(root)) {
-        if (file === INDEX_FILE_NAME || (only !== undefined && !only.has(file)) || !sources.some((source) => copySourceMatches(source, file))) {
-            continue;
-        }
-
-        const target = path.join(destination, ...file.split("/"));
+    for (const file of files) {
+        const target = path.join(destination, ...file.repoPath.split("/"));
 
         await mkdir(path.dirname(target), { recursive: true });
-        await copyFile(path.join(root, ...file.split("/")), target);
-        copied.push(file);
+        await copyFile(file.source, target);
     }
 
-    return copied;
+    return files.map((file) => file.repoPath);
 }
 
-/** The repository's index file, which a copy never takes from the root. */
-const INDEX_FILE_NAME = "sous.index.json";
+/**
+ * The `recipes.copies` service, the one owner of which files copy sources match. sous-plugin-recipes
+ * registers it and is the only caller of a host's `fetchCopiedFiles`, so it is always there when a
+ * host is asked for copied files.
+ */
+function recipesCopies(ctx: RepositoryHostContext): RecipesCopies {
+    if (!ctx.services.has("recipes.copies")) {
+        throw new ConfigError("Sous cannot list the files a recipe copies from its repository without the recipes.copies service of @sous-io/sous-plugin-recipes.");
+    }
 
-/** The folder git keeps a repository in, which a copy never takes from. */
-const GIT_DIR = ".git";
-
-/** Every regular file under a folder, posix and relative, in bytewise order; `.git` folders and symbolic links left out. */
-async function listFiles(root: string): Promise<string[]> {
-    const files: string[] = [];
-    const walk = async (dir: string, prefix: string): Promise<void> => {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
-            const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-
-            if (entry.isDirectory() && entry.name !== GIT_DIR) {
-                await walk(path.join(dir, entry.name), relative);
-            } else if (entry.isFile()) {
-                files.push(relative);
-            }
-        }
-    };
-
-    await walk(root, "");
-
-    return files.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    return ctx.services.get("recipes.copies");
 }
 
 /**

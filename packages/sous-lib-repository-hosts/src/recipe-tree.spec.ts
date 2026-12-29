@@ -7,7 +7,7 @@ import type { GitCloneOptions } from "@sous-io/sous-plugin-git/types";
 import { pathToFileURL } from "node:url";
 import {
     cloneAttempt,
-    copyMatchedFiles,
+    copyListedFiles,
     copyRecipeTree,
     copySparseFolders,
     copyWorkingTreeFiles,
@@ -16,7 +16,7 @@ import {
     RecipeDownloadError,
     tokenEnvironment,
 } from "./recipe-tree.js";
-import { fakeGit, gitRepository, hostContext, realGitRunner } from "./testing.js";
+import { fakeGit, gitRepository, hostContext, realGitRunner, realRecipeCopies } from "./testing.js";
 
 let root: string;
 
@@ -330,7 +330,7 @@ describe("fetchCopiedFiles()", () => {
     async function fetchFrom(sources: Parameters<typeof fetchCopiedFiles>[0]["sources"], tag = "widget/api@1.0.0"): Promise<{ destination: string; files: string[] }> {
         const destination = path.join(root, "store", "copies");
 
-        await fetchCopiedFiles({ urls: [pathToFileURL(path.join(root, "origin")).href], tag, sources, destination }, hostContext({ services: { "git.runner": realGitRunner() } }));
+        await fetchCopiedFiles({ urls: [pathToFileURL(path.join(root, "origin")).href], tag, sources, destination }, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
 
         return { destination, files: await filesUnder(destination) };
     }
@@ -372,7 +372,7 @@ describe("fetchCopiedFiles()", () => {
                 sources: [{ include: ["docs/**/*"], exclude: ["docs/adrs/**", "**/.*/**"] }, { include: ["shared/partials/*.md"] }],
                 destination,
             },
-            hostContext({ services: { "git.runner": counting } }),
+            hostContext({ services: { "git.runner": counting, "recipes.copies": realRecipeCopies() } }),
         );
 
         expect(await filesUnder(destination)).toEqual(["docs/guides/deep/setup.md", "docs/install.md", "shared/partials/intro.md"]);
@@ -437,28 +437,28 @@ describe("fetchCopiedFiles()", () => {
     });
 });
 
-describe("copyMatchedFiles()", () => {
+describe("copyListedFiles()", () => {
     /**
-     * Copies what a source matches, limited to `only` when given, leaving out the root's index
-     * file, `.git` folders and links, and returns the paths copied in bytewise order.
+     * Copies each listed file to its repository path under the destination, and returns the paths
+     * in the order given.
      *
-     * copyMatchedFiles(src, out, [{ include: ["**"] }], new Set(["a.md"]));  // -> ["a.md"]
+     * copyListedFiles([{ repoPath: "docs/a.md", source: "/tree/docs/a.md" }], out);  // -> ["docs/a.md"]
      */
-    it("should copy only matched, listed, regular files", async () => {
+    it("should copy each listed file to its repository path", async () => {
         const source = path.join(root, "tree");
 
-        await mkdir(path.join(source, ".git"), { recursive: true });
-        await mkdir(path.join(source, "docs"), { recursive: true });
-        await writeFile(path.join(source, ".git", "config"), "x");
-        await writeFile(path.join(source, "sous.index.json"), "{}");
-        await writeFile(path.join(source, "docs", "sous.index.json"), "{}");
-        await writeFile(path.join(source, "docs", "a.md"), "a");
-        await writeFile(path.join(source, "docs", "B.md"), "b");
-        await symlink("a.md", path.join(source, "docs", "link.md"));
+        await mkdir(path.join(source, "deep"), { recursive: true });
+        await writeFile(path.join(source, "deep", "a.md"), "a");
+        await writeFile(path.join(source, "b.md"), "b");
 
-        expect(await copyMatchedFiles(source, path.join(root, "all"), [{ include: ["**"] }])).toEqual(["docs/B.md", "docs/a.md", "docs/sous.index.json"]);
-        expect(await copyMatchedFiles(source, path.join(root, "only"), [{ include: ["**"] }], new Set(["docs/a.md"]))).toEqual(["docs/a.md"]);
-        expect(await filesUnder(path.join(root, "only"))).toEqual(["docs/a.md"]);
+        const listed = [
+            { repoPath: "docs/a.md", source: path.join(source, "deep", "a.md") },
+            { repoPath: "b.md", source: path.join(source, "b.md") },
+        ];
+
+        expect(await copyListedFiles(listed, path.join(root, "out"))).toEqual(["docs/a.md", "b.md"]);
+        expect(await filesUnder(path.join(root, "out"))).toEqual(["b.md", "docs/a.md"]);
+        expect(await readFile(path.join(root, "out", "docs", "a.md"), "utf8")).toBe("a");
     });
 });
 
@@ -474,7 +474,7 @@ describe("copyWorkingTreeFiles()", () => {
 
         const destination = path.join(root, "out");
 
-        await copyWorkingTreeFiles(path.join(root, "origin"), [{ include: ["docs/*.md"] }], destination, hostContext({ services: { "git.runner": realGitRunner() } }));
+        await copyWorkingTreeFiles(path.join(root, "origin"), [{ include: ["docs/*.md"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
 
         expect(await filesUnder(destination)).toEqual(["docs/install.md"]);
     });
@@ -493,8 +493,40 @@ describe("copyWorkingTreeFiles()", () => {
 
         const destination = path.join(root, "out");
 
-        await copyWorkingTreeFiles(plain, [{ include: ["docs/**"] }], destination, hostContext({ services: { "git.runner": realGitRunner() } }));
+        await copyWorkingTreeFiles(plain, [{ include: ["docs/**"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
 
         expect(await filesUnder(destination)).toEqual(["docs/a.md", "docs/b.md"]);
+    });
+
+    /**
+     * The listing is recipes.copies' own (the one rule for which files a copy takes): the root's
+     * index file, a `.git` folder and a symbolic link are left out, a nested `sous.index.json` is
+     * not, and a link is left out rather than refused, as at a fetch.
+     *
+     * // plain folder: sous.index.json, .git/config, docs/link.md -> docs/a.md left out; docs/sous.index.json kept
+     */
+    it("should leave out what recipes.copies never lists, and links, without refusing them", async () => {
+        const plain = path.join(root, "plain");
+
+        await mkdir(path.join(plain, ".git"), { recursive: true });
+        await mkdir(path.join(plain, "docs"), { recursive: true });
+        await writeFile(path.join(plain, ".git", "config"), "x");
+        await writeFile(path.join(plain, "sous.index.json"), "{}");
+        await writeFile(path.join(plain, "docs", "sous.index.json"), "{}");
+        await writeFile(path.join(plain, "docs", "a.md"), "a");
+        await symlink("a.md", path.join(plain, "docs", "link.md"));
+
+        const destination = path.join(root, "out");
+
+        await copyWorkingTreeFiles(plain, [{ include: ["**"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
+
+        expect(await filesUnder(destination)).toEqual(["docs/a.md", "docs/sous.index.json"]);
+    });
+
+    /** Without the recipes.copies service (sous-plugin-recipes), nothing can be listed, and the error says so. */
+    it("should refuse to copy without the recipes.copies service", async () => {
+        await expect(copyWorkingTreeFiles(root, [{ include: ["**"] }], path.join(root, "out"), hostContext({ services: { "git.runner": realGitRunner() } }))).rejects.toThrow(
+            "without the recipes.copies service of @sous-io/sous-plugin-recipes",
+        );
     });
 });

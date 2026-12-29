@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitCloneOptions } from "@sous-io/sous-plugin-git/types";
-import { fakeGit, gitRepository, hostContext, readWith, realGitRunner } from "@sous-io/sous-lib-repository-hosts/testing";
+import { fakeGit, gitRepository, hostContext, readWith, realGitRunner, realRecipeCopies } from "@sous-io/sous-lib-repository-hosts/testing";
 import { createLocalHost } from "./host.js";
 import { identityOwnerPath } from "./paths.js";
 
@@ -194,7 +194,7 @@ describe("fetchCopiedFiles on the local host", () => {
 
         const destination = path.join(root, "out");
 
-        await host.fetchCopiedFiles!(host.canonicalize(repo.dir), "w/a@1.0.0", [{ include: ["docs/**"] }], destination, hostContext({ services: { "git.runner": realGitRunner() } }));
+        await host.fetchCopiedFiles!(host.canonicalize(repo.dir), "w/a@1.0.0", [{ include: ["docs/**"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
 
         expect(await filesUnder(destination)).toEqual(["docs/install.md"]);
         expect(await readFile(path.join(destination, "docs", "install.md"), "utf8")).toBe("tagged");
@@ -214,7 +214,7 @@ describe("fetchCopiedFiles on the local host", () => {
 
         const destination = path.join(root, "out");
 
-        await host.fetchCopiedFiles!(host.canonicalize(repo.dir), "w/a@2.0.0", [{ include: ["docs/**", "*.json"] }], destination, hostContext({ services: { "git.runner": realGitRunner() } }));
+        await host.fetchCopiedFiles!(host.canonicalize(repo.dir), "w/a@2.0.0", [{ include: ["docs/**", "*.json"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
 
         expect(await filesUnder(destination)).toEqual(["docs/install.md"]);
     });
@@ -231,7 +231,7 @@ describe("fetchCopiedFiles on the local host", () => {
 
         const destination = path.join(root, "out");
 
-        await host.fetchCopiedFiles!(host.canonicalize(root), "t", [{ include: ["docs/*.md"], exclude: ["docs/skip.md"] }], destination, hostContext({ services: { "git.runner": noGit() } }));
+        await host.fetchCopiedFiles!(host.canonicalize(root), "t", [{ include: ["docs/*.md"], exclude: ["docs/skip.md"] }], destination, hostContext({ services: { "git.runner": noGit(), "recipes.copies": realRecipeCopies() } }));
 
         expect(await filesUnder(destination)).toEqual(["docs/a.md"]);
     });
