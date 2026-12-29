@@ -73,7 +73,8 @@ evicted.
 ## Recipes Built Without Their Copied Files
 
 A build that cannot have a recipe's copied files still builds the recipe, without them, and warns
-once per version (`Warning: recipes.copy-warnings: The recipe <recipe> <version> ...`). What each
+once per version, under a `WARNING:` heading
+(`recipes.copy-warnings: The recipe <recipe> <version> ...`). What each
 warning means, and what to do:
 
 - `... but the repository host <host> cannot download them (its plugin is older than Sous 1.8.0)`:

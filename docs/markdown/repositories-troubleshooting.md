@@ -158,12 +158,14 @@ fix is the same.
 
 ## A recipe built without its copied files
 
-A build warns, once for each recipe version, when a recipe's manifest has `copies` but the copied files cannot be
-had on this machine. The recipe is still built, without them: a skill arrives without its reference files, and a
-template that includes a copied file fails. Each warning says why:
+A build warns, once for each recipe version, when a recipe's manifest has `copies` but the copied files cannot
+be had on this machine (each warning under a `WARNING:` heading, wrapped to the terminal's width). The recipe is
+still built, without them: a skill arrives without its reference files, and a line that includes a copied file
+fails the build. Each warning says why:
 
 ```text
-Warning: recipes.copy-warnings: The recipe acme/a 1.2.0 copies files from elsewhere in its repository, but the repository host gitlab cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides gitlab to a version made for Sous 1.8.0 or later, then build again.
+   WARNING:
+  recipes.copy-warnings: The recipe acme/a 1.2.0 copies files from elsewhere in its repository, but the repository host gitlab cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides gitlab to a version made for Sous 1.8.0 or later, then build again.
 ```
 
 The plugin that reads the repository's host predates copied files. Update it (`sous plugin show` lists the
@@ -171,7 +173,8 @@ plugins loaded), then build again. When no installed plugin reads the repository
 `no repository host plugin installed here reads its repository`; install the plugin for that host.
 
 ```text
-Warning: recipes.copy-warnings: The recipe acme/c 1.2.0 copies files from elsewhere in its repository, but no copy of its repository's index on this machine lists the recipe, and Sous needs it to know which files to download, so the recipe is built without them. Run 'sous repo list --latest' while online to read the index again, then build again.
+   WARNING:
+  recipes.copy-warnings: The recipe acme/c 1.2.0 copies files from elsewhere in its repository, but no copy of its repository's index on this machine lists the recipe, and Sous needs it to know which files to download, so the recipe is built without them. Run 'sous repo list --latest' while online to read the index again, then build again.
 ```
 
 The index says which files to download and their hash, and this machine has no copy of an index that lists the
@@ -180,7 +183,8 @@ recipe: a build fully offline, before the repository's index was ever read here,
 cached index lists the recipe but not this version.
 
 ```text
-Warning: recipes.copy-warnings: The recipe acme/e 1.2.0 declares copies, but it was released by a version of Sous older than 1.8.0, which recorded no copied files, so it is built without them. Releasing the recipe again with Sous 1.8.0 or later records them.
+   WARNING:
+  recipes.copy-warnings: The recipe acme/e 1.2.0 declares copies, but it was released by a version of Sous older than 1.8.0, which recorded no copied files, so it is built without them. Releasing the recipe again with Sous 1.8.0 or later records them.
 ```
 
 The version was released before Sous recorded copied files, so the index has nothing to download. Its
@@ -194,8 +198,9 @@ store; the next `sous build` downloads them.
 ## A copied file that replaces another
 
 ```text
-Warning: recipes.copy-warnings: In the recipe core/example, the copied file 'notes/install.md' (copies[1]) replaces the recipe's own file 'skills/example/install.md'.
-Warning: recipes.copy-warnings: In the recipe core/example, two copied files land at 'skills/example/install.md': 'notes/install.md' (copies[1]) replaces 'docs/install.md' (copies[0]).
+   WARNING:
+  recipes.copy-warnings: In the recipe core/example, the copied file 'notes/install.md' (copies[1]) replaces the recipe's own file 'skills/example/install.md'.
+  recipes.copy-warnings: In the recipe core/example, two copied files land at 'skills/example/install.md': 'notes/install.md' (copies[1]) replaces 'docs/install.md' (copies[0]).
 ```
 
 Two files land at one path in the recipe, and the named one wins: a copied file over the recipe's own file, and

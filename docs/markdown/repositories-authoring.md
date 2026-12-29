@@ -415,7 +415,9 @@ The file 'docs/install.md' of core/example copies[0] would land at '' under 'ref
   build warns about each one:
 
   ```text
-  Warning: recipes.copy-warnings: In the recipe core/example, the copied file 'notes/install.md' (copies[1]) replaces the recipe's own file 'skills/example/install.md'.
+     WARNING:
+    recipes.copy-warnings: In the recipe tooling/example, the copied file 'docs/install.md'
+      (copies[0]) replaces the recipe's own file 'skills/example/install.md'.
   ```
 
 - **A copy's `exclude` keeps a file from ever reaching subscribers.** It is not in the recipe at all. A
