@@ -646,6 +646,20 @@ export interface RecipesContents {
      * the config, only the recipe's own files and inline content.
      */
     files(entry: RecipeContentsEntry, config?: ContentsConfig): RecipeContentFile[];
+    /**
+     * Only the copied files among one entry's files: those the entry's recipe copies in
+     * (`recipes.copies`) whose landing paths its `include` patterns match, and not its `exclude`,
+     * in the order of the `include` list, bytewise within a pattern. `dot` (`boolean = true`) says
+     * whether a pattern matches a dot name, as `files` always does; a reader that lists the
+     * recipe's own files with a glob of its own passes the glob's setting, so a copied file is
+     * matched by the same rule.
+     *
+     * ```ts
+     * contents.copiedFiles(entry, config, { dot: false });
+     * // -> [{ path: "config/b.yaml", file: "<recipe>/config/b.yaml", base: "<recipe>/config", source: "/r/shared/b.yaml", verbatim: false }]
+     * ```
+     */
+    copiedFiles(entry: RecipeContentsEntry, config: ContentsConfig, options?: { readonly dot?: boolean }): RecipeContentFile[];
     /** The entries of one kind, each with its files: `entries` then `files`, copied files included. */
     of(config: ContentsConfig, kind: ContentKind): ActiveRecipeContent[];
 }

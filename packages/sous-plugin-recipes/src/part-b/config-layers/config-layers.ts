@@ -125,13 +125,17 @@ export function plainContentsEntries(recipes: readonly ActiveRecipeEntity[]): Re
 
 /**
  * Every config layer the `config` entries of `recipes.contents` name, by recipe key then path, and
- * warnings. An inline layer (`{ $inline, path }`) is read by its path's extension.
+ * warnings. An inline layer (`{ $inline, path }`) is read by its path's extension. A recipe's own
+ * layers are what `match` finds (dot names left out, a link whose target cannot be read warned
+ * about); a layer a copy brings in (`copied`) is named by its path in the recipe and read from its
+ * real file, and replaces the recipe's own layer at that path.
  */
 export function readRecipeConfigLayers(
     entries: readonly RecipeContentsEntry[],
     io: {
-        /** One entry's files, copied files included: `recipes.contents` `files(entry, config)`. */
-        readonly files: (entry: RecipeContentsEntry) => readonly RecipeContentFile[];
+        readonly match: (patterns: readonly string[], cwd: string, ignore: readonly string[]) => string[];
+        /** The copied files among one entry's files: `recipes.contents` `copiedFiles(entry, config, { dot: false })`. Default: none. */
+        readonly copied?: (entry: RecipeContentsEntry) => readonly RecipeContentFile[];
         readonly parse: (text: string, fileName: string) => unknown;
         readonly extraKeys?: readonly string[];
     },
@@ -156,6 +160,8 @@ export function readRecipeConfigLayers(
         const copied = new Map<string, string>();
 
         for (const content of byRecipe.get(recipeId)!) {
+            const patterns = content.include.filter((item): item is string => typeof item === "string");
+
             for (const item of content.include) {
                 if (isInline(item)) {
                     const file = path.normalize(path.join(content.dir, item.path));
@@ -165,13 +171,15 @@ export function readRecipeConfigLayers(
                 }
             }
 
-            const files = content.include.some((item) => typeof item === "string") ? io.files(content).filter((one) => one.content === undefined) : [];
+            const landed = patterns.length === 0 ? [] : (io.copied?.(content) ?? []);
 
-            for (const { file, source } of files) {
-                if (source !== undefined) {
-                    copied.set(path.normalize(file), source);
-                }
+            for (const { file, source } of landed) {
+                copied.set(path.normalize(file), source!);
+            }
 
+            const own = patterns.length === 0 ? [] : io.match(patterns, content.dir, content.exclude ?? []).filter((file) => !copied.has(path.normalize(file)));
+
+            for (const file of [...own, ...landed.map((one) => one.file)]) {
                 const extension = path.extname(file).toLowerCase();
 
                 if ((RECIPE_LAYER_EXECUTABLE_EXTENSIONS as readonly string[]).includes(extension)) {
@@ -233,8 +241,10 @@ export function configLayersContributor(runtime: PartBRuntime): ContributorDefin
 
             const manifests = runtime.services.get("formats.manifests");
             const extraKeys = config.options<RecipesPluginOptions>()?.configLayers?.allowedKeys ?? [];
+            const globs = runtime.services.get("host.globs");
             const { layers, warnings } = readRecipeConfigLayers(entries, {
-                files: (entry) => contents.files(entry, config),
+                match: (patterns, cwd, ignore) => globs.matchSync(patterns, { cwd, ignore, absolute: true }),
+                copied: (entry) => contents.copiedFiles(entry, config, { dot: false }),
                 parse: (text, file) => manifests.parseText(text, file),
                 extraKeys,
             });

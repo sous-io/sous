@@ -82,11 +82,8 @@ function active(dir: string, id: string, contents: ActiveRecipeEntity["manifest"
     return { id, namespace, name, repo: "acme", identity: "fake.test/acme", version: "1.0.0", hash: "sha256-0", kind, requestedBy: ["project"], dir, source: "store", manifest: { formatVersion: 1, namespace, name, version: "1.0.0", contents } };
 }
 
-/** The recipe's own files, as the `recipes.contents` service lists them. */
-const contents = new RecipeContents({ get: () => hostGlobs } as unknown as ConstructorParameters<typeof RecipeContents>[0]);
-
 const io = {
-    files: (entry: RecipeContentsEntry) => contents.files(entry),
+    match: (patterns: readonly string[], cwd: string, ignore: readonly string[]) => hostGlobs.matchSync(patterns, { cwd, ignore, absolute: true }),
     parse: (text: string, file: string) => parseManifestText(text, file),
 };
 
@@ -145,6 +142,56 @@ describe("readRecipeConfigLayers()", () => {
     });
 });
 
+describe("readRecipeConfigLayers() for a recipe without copies", () => {
+    /**
+     * A layer in a dot folder, or with a dot name, is not a layer: the include patterns leave dot
+     * names out.
+     *
+     * config/* with config/.hidden.yaml and config/.d/x.yaml // -> only config/a.yaml
+     */
+    it("should leave out layers with dot names and in dot folders", () => {
+        const dir = writeRecipe(path.join(tempDir(), "a"), { namespace: "acme", name: "a", version: "1.0.0" }, { "config/a.yaml": "_vars: {}\n", "config/.hidden.yaml": "_vars: {}\n", "config/.d/x.yaml": "_vars: {}\n" });
+        const { layers } = readLayers([active(dir, "acme/a", [{ kind: "config", include: ["config/**/*"] }])], io);
+
+        expect(layers.map((layer) => path.relative(dir, layer.path))).toEqual([path.join("config", "a.yaml")]);
+    });
+
+    /**
+     * A link whose target is not a file (here, nothing at all) is still a layer the include names,
+     * so reading it gives the "could not read" warning rather than skipping it silently.
+     *
+     * config/gone.yaml -> a path with nothing there // -> warning "... could not read ... (config/gone.yaml)"
+     */
+    it("should warn about a layer that is a link to no file", () => {
+        const dir = writeRecipe(path.join(tempDir(), "a"), { namespace: "acme", name: "a", version: "1.0.0" }, { "config/a.yaml": "_vars: {}\n" });
+
+        fs.symlinkSync(path.join(dir, "missing.yaml"), path.join(dir, "config", "gone.yaml"));
+
+        const { layers, warnings } = readLayers([active(dir, "acme/a", [{ kind: "config", include: ["config/*"] }])], io);
+
+        expect(layers.map((layer) => path.basename(layer.path))).toEqual(["a.yaml"]);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain("could not read");
+        expect(warnings[0]).toContain(path.join(dir, "config", "gone.yaml"));
+    });
+
+    /**
+     * The program-code warning lists the files in the order the include patterns' glob gives
+     * them, pattern by pattern as the glob reads them all at once, not sorted again.
+     *
+     * include: ["config/z/*", "config/a/*"] // -> the order `match` returns
+     */
+    it("should list refused program code in the order the glob gives it", () => {
+        const dir = writeRecipe(path.join(tempDir(), "a"), { namespace: "acme", name: "a", version: "1.0.0" }, { "config/z/run.js": "", "config/a/run.ts": "", "config/a/b.mjs": "" });
+        const patterns = ["config/z/*", "config/a/*"];
+        const order = io.match(patterns, dir, []);
+        const { warnings } = readLayers([active(dir, "acme/a", [{ kind: "config", include: patterns }])], io);
+
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain(`refused to load them: ${order.join(", ")}.`);
+    });
+});
+
 describe("readRecipeConfigLayers() with copied files", () => {
     /**
      * A layer a copy brings in is named by its path in the recipe and read from its real file, and
@@ -167,7 +214,7 @@ describe("readRecipeConfigLayers() with copied files", () => {
         const built = { get: (key: string) => values[key] };
         const copies = new RecipeCopiesService({ globs: hostGlobs, trackedFiles: () => undefined });
         const withCopies = new RecipeContents({ get: (name: string) => (name === "recipes.copies" ? copies : hostGlobs) } as never);
-        const { layers } = readRecipeConfigLayers(entries, { ...io, files: (entry) => withCopies.files(entry, built) });
+        const { layers } = readRecipeConfigLayers(entries, { ...io, copied: (entry) => withCopies.copiedFiles(entry, built, { dot: false }) });
 
         expect(layers.map((layer) => [path.relative(dir, layer.path), layer.config])).toEqual([
             [path.join("config", "a.yaml"), { _vars: { own: 1 } }],

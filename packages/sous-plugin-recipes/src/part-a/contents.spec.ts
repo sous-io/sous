@@ -155,6 +155,28 @@ describe("recipes.contents with copied files", () => {
         expect(service.files(entry, config).map((file) => [file.path, file.source !== undefined])).toEqual([["skills/w/references/install.md", true]]);
     });
 
+    /**
+     * copiedFiles gives only the copied files among an entry's files, and with `dot: false` a
+     * pattern does not match a dot name, as a glob that leaves dot names out would not.
+     *
+     * copiedFiles(entry, config, { dot: false }) // -> install.md and guide.tpl.md, never a copied .hidden.md
+     */
+    it("should give only the copied files of an entry, matching dot names only when asked", () => {
+        const { root, dir, service, config, entry } = setUp(["skills/w/references/*"]);
+
+        fs.writeFileSync(path.join(root, "docs/.hidden.md"), "");
+
+        expect(service.copiedFiles(entry, config).map((file) => file.path)).toEqual([
+            "skills/w/references/.hidden.md",
+            "skills/w/references/guide.tpl.md",
+            "skills/w/references/install.md",
+        ]);
+        expect(service.copiedFiles(entry, config, { dot: false })).toEqual([
+            { path: "skills/w/references/guide.tpl.md", file: path.join(dir, "skills/w/references/guide.tpl.md"), base: path.join(dir, "skills/w/references"), source: path.join(root, "docs/guide.tpl.md"), verbatim: true },
+            { path: "skills/w/references/install.md", file: path.join(dir, "skills/w/references/install.md"), base: path.join(dir, "skills/w/references"), source: path.join(root, "docs/install.md"), verbatim: true },
+        ]);
+    });
+
     /** Without the config, only the recipe's own files are listed. */
     it("should list only the recipe's own files without the config", () => {
         const { service, entry } = setUp(["skills/**"]);

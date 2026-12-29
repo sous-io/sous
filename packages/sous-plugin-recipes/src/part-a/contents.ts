@@ -81,7 +81,7 @@ export class RecipeContents implements RecipesContents {
 
     files(entry: RecipeContentsEntry, config?: ContentsConfig): RecipeContentFile[] {
         const globs = this.services.get("host.globs");
-        const copied = config === undefined ? [] : this.copiedFiles(config, entry);
+        const copied = config === undefined ? [] : this.copiedFilesOf(config, entry);
         const seen = new Set<string>();
         const files: RecipeContentFile[] = [];
 
@@ -123,8 +123,33 @@ export class RecipeContents implements RecipesContents {
         return files;
     }
 
+    copiedFiles(entry: RecipeContentsEntry, config: ContentsConfig, options: { readonly dot?: boolean } = {}): RecipeContentFile[] {
+        const globs = this.services.get("host.globs");
+        const copied = this.copiedFilesOf(config, entry);
+        const match = { dot: options.dot ?? true };
+        const files = new Map<string, RecipeContentFile>();
+
+        for (const include of entry.include) {
+            if (isInline(include)) {
+                continue;
+            }
+
+            const staticBase = globs.hasGlob(include) ? globs.staticBase(include) : path.posix.dirname(include);
+            const base = path.join(entry.dir, staticBase === "/" ? "." : staticBase);
+            const landed = copied.filter((file) => globs.isMatch(file.path, include, match) && !(entry.exclude ?? []).some((pattern) => globs.isMatch(file.path, pattern, match)));
+
+            for (const file of [...landed].sort((left, right) => globs.compareBytewise(left.path, right.path))) {
+                if (!files.has(file.path)) {
+                    files.set(file.path, { path: file.path, file: path.join(entry.dir, file.path), base, source: file.source, verbatim: file.verbatim });
+                }
+            }
+        }
+
+        return [...files.values()];
+    }
+
     /** The files the recipe's copies bring in; nothing is read when the config has no `recipes.copies` entry. */
-    private copiedFiles(config: ContentsConfig, entry: RecipeContentsEntry): readonly CopiedFile[] {
+    private copiedFilesOf(config: ContentsConfig, entry: RecipeContentsEntry): readonly CopiedFile[] {
         const value = readConfig(config, RECIPES_COPIES_KEY);
 
         if (!Array.isArray(value) || value.length === 0) {
