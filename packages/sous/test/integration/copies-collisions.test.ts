@@ -1,7 +1,7 @@
 /**
  * Two files at one path inside a recipe: a copied file replaces the recipe's own file, and of two
- * copies the one listed later wins. A build from a working copy warns with both sources, and
- * `sous repo release --check` lists the path with both sources. Proven for every way a project
+ * copies the one listed later wins. A build from a working copy warns with both sources, a build of
+ * an installed recipe does not, and `sous repo release --check` lists the path with both sources. Proven for every way a project
  * uses a recipe (see `test/utils/copies-ways.ts`).
  */
 
@@ -68,6 +68,24 @@ describe("two files landing at one path", () => {
 
       expect(flat(setup.built.stderr)).toContain(OVER_OWN);
       expect(flat(setup.built.stderr)).toContain(LATER_COPY);
+    },
+    CLI_TIMEOUT
+  );
+
+  /**
+   * A subscriber's build of an installed recipe says nothing about its collisions: they are the
+   * recipe author's to fix, and `sous repo release --check` listed them.
+   *
+   * sous build   (the recipe installed from a repository)
+   * // -> no "replaces" line on stderr
+   */
+  it.each(INSTALLED_WAYS)(
+    "should not warn about paths where two files land in an installed recipe (%s)",
+    (way) => {
+      const setup = world.setUp(way, SPEC);
+
+      expect(flat(setup.built.stderr)).not.toContain(OVER_OWN);
+      expect(flat(setup.built.stderr)).not.toContain(LATER_COPY);
     },
     CLI_TIMEOUT
   );

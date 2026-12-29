@@ -91,7 +91,9 @@ warning means, and what to do:
   tags-only repository's version uses a copy feature of a later Sous; update Sous, then build
   again.
 - `In the recipe <recipe>, the copied file '<path>' (copies[<n>]) replaces the recipe's own file
-  '<path>'.` (or `two copied files land at`): the recipe author's to fix, with a copy's `exclude`.
+  '<path>'.` (or `two copied files land at`): printed only by a build that reads the recipe from a
+  working copy (the project's own recipe, or a linked one); the recipe author's to fix, with a
+  copy's `exclude`. A subscriber's build of an installed recipe does not print it.
 
 A command that downloads nothing (`sous repo list`) says nothing about missing copied files. A Sous
 older than 1.8.0 builds such a recipe without its copied files and says nothing. The MCP server

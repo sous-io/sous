@@ -742,7 +742,9 @@ A recipe may [copy files](repositories-authoring.md#copy-files-from-elsewhere-in
 in its repository, such as the project's docs inside a skill. A restore downloads those files too, from the same
 tag as the recipe, checks them against the hash the repository's index records for them, and keeps them in the
 store beside the recipe. Nothing about them is written to your lockfile. The build then treats them as files of
-the recipe, so they land wherever the recipe's `contents` put them.
+the recipe, so they land wherever the recipe's `contents` put them. Where a copied file replaces another file of
+the recipe, your build says nothing: that is the recipe author's to fix, and their `sous repo release --check`
+lists it.
 
 When the copied files cannot be had, the recipe is still built, without them, and the build warns, naming the
 recipe, the version and why:

@@ -216,7 +216,9 @@ store; the next `sous build` downloads them.
 
 Two files land at one path in the recipe, and the named one wins: a copied file over the recipe's own file, and
 a later copy over an earlier one. It is the recipe author's to fix, by adding the losing path to a copy's
-`exclude`, or changing a `destination` or `modifyPath`. `sous repo release --check` lists the same paths.
+`exclude`, or changing a `destination` or `modifyPath`. Only a build that reads the recipe from a working copy
+(a project's own recipe, or a linked one) prints it; a subscriber's build of an installed recipe does not.
+`sous repo release --check` lists the same paths.
 
 ## A copy that is refused
 

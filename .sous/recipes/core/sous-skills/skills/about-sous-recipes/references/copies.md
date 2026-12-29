@@ -104,8 +104,9 @@ holds a backslash is refused too (Windows reads it as a separator).
   not a git checkout takes every file on disk). `.git` folders and the repository's `sous.index.json` are never
   copied.
 - **A copied file wins over the recipe's own file** at the same path; a later copy wins over an earlier one. To
-  keep the recipe's own file, add its path to the copy's `exclude`. Builds warn about each such path, and
-  `sous repo release --check` lists them.
+  keep the recipe's own file, add its path to the copy's `exclude`. `sous repo release --check` lists each such
+  path, and a build from a working copy (the project's own recipe, or a linked one) warns about it; a
+  subscriber's build of an installed recipe does not.
 - **A copy's `exclude` keeps a file out of the recipe entirely.** A `contents` group's `exclude` only keeps a file
   from being installed; it stays includable.
 - **Plain values only.** An expression (`$if`, `$expr`, `$file`) anywhere in `copies` refuses the whole manifest.

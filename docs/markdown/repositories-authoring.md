@@ -412,8 +412,9 @@ The file 'docs/install.md' of core/example copies[0] would land at '' under 'ref
   repository's `sous.index.json` are never copied.
 - **A copied file wins over the recipe's own file** at the same path, and a later copy in the list wins over an
   earlier one (which also settles two files `modifyPath` sends to one path). To keep the recipe's own file, add
-  its path to the copy's `exclude`. `sous repo release --check` lists every such path with both files, and every
-  build warns about each one:
+  its path to the copy's `exclude`. `sous repo release --check` lists every such path with both files, and a
+  build that reads the recipe from a working copy (a project's own recipe, or one linked with `sous repo link`)
+  warns about each one. A subscriber's build of the installed recipe does not, since only the author can fix it:
 
   ```text
      WARNING:

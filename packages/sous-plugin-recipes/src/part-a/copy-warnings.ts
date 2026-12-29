@@ -1,7 +1,8 @@
 /**
  * The `recipes.copy-warnings` contributor: a build warns, through the reporter the command layer
  * supplies (`config.warn`), about the problems `recipes.copies` reports as data that change what is
- * built: two files at one landing path (with both sources), and an installed recipe built without
+ * built: two files at one landing path (with both sources), only for a recipe read from a working
+ * copy (a project's own recipe or a linked one), whose author can act on it; and an installed recipe built without
  * its copied files, with the reason (an older Sous released it, its host cannot download them, no
  * index on this machine lists it). Copied files no `contents` entry publishes are not a warning,
  * and neither are copied files a command that downloads nothing left in the repository: only a
@@ -34,9 +35,15 @@ export function copyWarningsContributor(services: Pick<ServiceReader, "get">): C
             }
 
             const copies = services.get("recipes.copies");
+            const fromWorkingCopies = new Set(
+                copies
+                    .entries(config)
+                    .filter((entry) => entry.tracked)
+                    .map((entry) => entry.recipe),
+            );
 
             for (const problem of copies.problems(config)) {
-                if (isWarning(problem)) {
+                if (isWarning(problem, fromWorkingCopies)) {
                     config.warn(problem.message);
                 }
             }
@@ -44,7 +51,15 @@ export function copyWarningsContributor(services: Pick<ServiceReader, "get">): C
     };
 }
 
-/** Whether a build warns about a problem with copies. */
-function isWarning(problem: CopyProblem): boolean {
+/**
+ * Whether a build warns about a problem with copies. A collision in an installed recipe is its
+ * author's to fix, and `sous repo release --check` already listed it, so a subscriber's build says
+ * nothing about it.
+ */
+function isWarning(problem: CopyProblem, fromWorkingCopies: ReadonlySet<string>): boolean {
+    if (problem.kind === "collision") {
+        return fromWorkingCopies.has(problem.recipe);
+    }
+
     return problem.kind !== "unmatched" && !(problem.kind === "copies-unavailable" && problem.unavailable.reason === "not-downloaded");
 }
