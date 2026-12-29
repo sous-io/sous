@@ -62,8 +62,34 @@ Then it asks "Stop trusting '<name>'?" (`--yes` answers) and rebuilds (`--no-bui
 Every recipe version a project fetches is kept in a machine-wide store shared by every project.
 The files a version copies from elsewhere in its repository (its manifest's `copies`) are a second
 entry beside it, `<version>+copies`, which `sous repo gc` keeps whenever it keeps the version.
+A build downloads them from the version's tag and checks them against the index's hash; nothing
+about them goes in the lockfile.
 `sous repo gc` evicts the least recently used versions until the store fits its size cap (the
 config key `store.maxBytes`, 1 GiB by default), never one this project's lockfile pins and never
 one a newer sous wrote (it counts as kept), and removes what an interrupted download left behind. An evicted version is downloaded again by the next build
 that needs it. `--max-bytes <n>` collects down to another cap; `--dry-run` prints what would be
 evicted.
+
+## Recipes Built Without Their Copied Files
+
+A build that cannot have a recipe's copied files still builds the recipe, without them, and warns
+once per version (`Warning: recipes.copy-warnings: The recipe <recipe> <version> ...`). What each
+warning means, and what to do:
+
+- `... but the repository host <host> cannot download them (its plugin is older than Sous 1.8.0)`:
+  update the plugin for that host; `... no repository host plugin installed here reads its
+  repository`: install it.
+- `... no copy of its repository's index on this machine lists the recipe, and Sous needs it to
+  know which files to download`: run `sous repo list --latest` while online, then build again.
+  This is the one offline limit: with no cached index listing the recipe, the copied files cannot
+  be used.
+- `... declares copies, but it was released by a version of Sous older than 1.8.0, which recorded
+  no copied files`: the repository's maintainers release it again with Sous 1.8.0 or later; the
+  project changes nothing.
+- `In the recipe <recipe>, the copied file '<path>' (copies[<n>]) replaces the recipe's own file
+  '<path>'.` (or `two copied files land at`): the recipe author's to fix, with a copy's `exclude`.
+
+A command that downloads nothing (`sous repo list`) says nothing about missing copied files. A Sous
+older than 1.8.0 builds such a recipe without its copied files and says nothing. The MCP server
+(`sous mcp`) sees a copied file added or removed only after its config is rebuilt (restart it);
+edits to a copied file's text are seen at once.

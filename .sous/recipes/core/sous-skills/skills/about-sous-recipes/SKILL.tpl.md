@@ -71,6 +71,11 @@ contents:
   kinds plugins add, such as `claude-code-agent`), `include` globs and optional `exclude` globs,
   relative to the recipe folder. The subscribing project decides where skills land. A recipe that
   only bundles others may leave `contents` out.
+- `copies` (Sous 1.8.0 or later) brings files from elsewhere in the recipe's repository into the
+  recipe, such as the project's `docs/` as a skill's reference files, or one partial several
+  recipes share; `contents` still decides what is published. YOU MUST read
+  [references/copies.md](references/copies.md) before writing or changing a `copies` entry, or
+  diagnosing a warning about copied files.
 - `requires.sous` names the Sous versions the recipe works with, as a range with plain npm
   meaning (`">=1.9.0"`, never a bare `"1.9.0"`, which means exactly that version). Set it when the
   recipe would do the wrong thing on an older sous; the manifest reference says when.

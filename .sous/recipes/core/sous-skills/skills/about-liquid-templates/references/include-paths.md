@@ -39,6 +39,14 @@ may address every recipe the project's lockfile pins, whatever brought it in. An
 is an error naming what was missing, so a reference can never quietly pick up a recipe
 nobody asked for.
 
+A file a recipe brings in from elsewhere in its repository through its manifest's `copies` is
+addressed by the path it lands at inside the recipe, as if it were in the recipe's folder, by a
+recipe reference or a relative path: a copy whose `destination` is `_partials` makes
+`@~review/checklist/_partials/review-rules.md` reach it. A copied file marked `verbatim: true` is
+included exactly as written (its frontmatter too), never rendered and never searched for include
+lines; any other copied file is treated like the recipe's own (`.tpl.` renders). The
+`about-sous-recipes` skill's `copies.md` covers copies.
+
 Built-in names are reserved, begin with `#` (names sous or a plugin registers), and are consulted
 before recipe namespaces:
 

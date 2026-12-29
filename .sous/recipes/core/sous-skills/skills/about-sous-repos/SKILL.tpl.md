@@ -74,7 +74,9 @@ each new version and commits the published data.
 
 So a change to a recipe MUST raise that recipe's version in the pull request itself, by editing
 `version` in its `sous.recipe.yaml`: after the merge, `--ci` refuses a recipe whose files changed
-while its version stayed the same. A contributor NEVER runs `sous repo release` on a proposal
+while its version stayed the same. A file a recipe's `copies` take from elsewhere in the repository (a docs
+page shipped in a skill) counts as part of every recipe that copies it, so a change to it alone
+raises each of those recipes' versions. A contributor NEVER runs `sous repo release` on a proposal
 branch (`--check` and `--dry-run` excepted), because it commits the published data and
 `sous repo submit` refuses a change that edits it.
 
