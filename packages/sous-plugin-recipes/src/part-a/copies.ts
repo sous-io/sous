@@ -244,7 +244,7 @@ export class RecipeCopiesService implements RecipesCopies {
      */
     private candidates(input: CopiesListInput, compiled: readonly CompiledCopy[]): string[] {
         const includes = compiled.flatMap((one) => one.source.include);
-        const tracked = input.tracked ? this.deps.trackedFiles(input.root, pathspecs(includes, this.deps.globs)) : undefined;
+        const tracked = input.tracked ? this.deps.trackedFiles(input.root, copyPathspecs(includes, this.deps.globs)) : undefined;
         const found =
             tracked ??
             this.deps.globs.matchSync(includes, { cwd: input.root, dot: true, followSymlinks: false, ignore: [".git/**", "**/.git/**"] });
@@ -307,10 +307,16 @@ function compileCopy(copy: RecipeCopy, index: number, input: CopiesListInput): C
 }
 
 /**
- * The paths git is asked about: each include pattern's static folder (a pattern naming one file,
- * that file). `[]`, meaning everything, when a pattern starts with a wildcard.
+ * The paths git is asked about for a set of include patterns (repository-relative): each pattern's
+ * static folder (a pattern naming one file, that file), bytewise. `[]`, meaning everything, when a
+ * pattern starts with a wildcard. The tags index checks these paths out to hash a tag's copies.
+ *
+ * ```ts
+ * copyPathspecs(["docs/**\/*", "shared/layer.yaml"], hostGlobs);  // -> ["docs", "shared/layer.yaml"]
+ * copyPathspecs(["**\/*.md"], hostGlobs);                          // -> []
+ * ```
  */
-function pathspecs(includes: readonly string[], globs: CopiesDeps["globs"]): string[] {
+export function copyPathspecs(includes: readonly string[], globs: Pick<HostGlobs, "hasGlob" | "staticBase">): string[] {
     const bases = includes.map((pattern) => (globs.hasGlob(pattern) ? globs.staticBase(pattern) : pattern));
 
     return bases.some((base) => base === "/" || base === "." || base === "") ? [] : [...new Set(bases)].sort(compareBytewise);

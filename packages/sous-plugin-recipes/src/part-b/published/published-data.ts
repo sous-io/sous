@@ -4,7 +4,7 @@
  */
 
 import type { Reporter } from "@sous-io/sous-plugin-api";
-import type { IndexContentItem, IndexFile, IndexReplacement, VariableDefinition } from "@sous-io/sous-plugin-formats/types";
+import type { IndexContentItem, IndexCopies, IndexFile, IndexReplacement, VariableDefinition } from "@sous-io/sous-plugin-formats/types";
 import type { RefLocation, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type {
     DeclaredDependencies,
@@ -15,6 +15,7 @@ import type {
     PublishedRepo,
     ReadSnapshotOptions,
     RecipesPublished,
+    RepositoryFiles,
     RepoSnapshot,
     SettledDependency,
     SettledRecommendation,
@@ -36,6 +37,7 @@ import {
 import { needsSettling, readIndexThroughHost, settleDependencyLocations } from "./settle.js";
 import { compareVariables } from "./changes.js";
 import { describeContents } from "./contents.js";
+import { describeCopies } from "./copies-of.js";
 import { readRepoSnapshot } from "./snapshot.js";
 import type { PublishedTools } from "./tools.js";
 import { gitTreeReader, workingTreeReader } from "./tree-reader.js";
@@ -102,6 +104,10 @@ export class PublishedData implements RecipesPublished {
         }
 
         return describeContents(this.tools.globs, recipe.manifest, await reader.objectIds(recipe.path));
+    }
+
+    copiesOf(files: RepositoryFiles, recipe: PublishedRecipe): Promise<IndexCopies | undefined> {
+        return describeCopies(this.tools, files, recipe);
     }
 
     compareVariables(before: readonly VariableDefinition[], after: readonly VariableDefinition[]): VariableDefinitionChange[] {

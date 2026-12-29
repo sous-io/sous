@@ -1,7 +1,7 @@
 /**
  * Stand-ins for the owners the published-data code works through: a ref parser for the forms the
  * tests write (the same forms sous-plugin-authoring's stand-ins parse), the ref format, and the
- * repository hosts a test names. The formats and the git runner are the real ones.
+ * repository hosts a test names. The formats, the git runner and `recipes.copies` are the real ones.
  */
 
 import { spawnSync } from "node:child_process";
@@ -21,8 +21,9 @@ import {
     repoManifestCandidates,
     repoManifestFormat,
 } from "@sous-io/sous-plugin-formats";
-import { createGitRunner } from "@sous-io/sous-plugin-git";
+import { createGitCheckouts, createGitRunner } from "@sous-io/sous-plugin-git";
 import { createProcesses, hostGlobs } from "@sous-io/sous-plugin-host";
+import { RecipeCopiesService, trackedFilesThroughGit } from "../../src/part-a/copies.js";
 import { RecipeFinder } from "../../src/part-b/project/finder.js";
 import type { NamedRef, NamespaceRef, RecipeRef, RefLocation, RefsFormat, RefsResolver, RepoRef, SousRef } from "@sous-io/sous-plugin-refs/types";
 import type { PublishedTools } from "../../src/part-b/published/tools.js";
@@ -233,6 +234,9 @@ export function testTools(options: TestToolsOptions = {}): PublishedTools {
         kinds: () => ["repository-host"],
     };
     const reporter = new BufferedReporter();
+    const git = createGitRunner({ processes: createProcesses({ env: process.env }), env: process.env });
+    const gitServices = { "git.runner": git, "git.checkouts": createGitCheckouts() } as Record<string, unknown>;
+    const trackedFiles = trackedFilesThroughGit({ get: ((name: string) => gitServices[name]) as never, has: (name: string) => name in gitServices });
 
     return {
         refs: refsResolver(options.known),
@@ -250,8 +254,9 @@ export function testTools(options: TestToolsOptions = {}): PublishedTools {
         recipeManifest: createRecipeManifestFormat(),
         hash: recipeHash,
         tags: recipeTags,
-        git: createGitRunner({ processes: createProcesses({ env: process.env }), env: process.env }),
+        git,
         finder: new RecipeFinder({ manifests: createManifests(), recipeManifest: createRecipeManifestFormat(), namespaceManifest: namespaceManifestFormat, globs: hostGlobs }),
+        copies: new RecipeCopiesService({ globs: hostGlobs, trackedFiles }),
         globs: hostGlobs,
         entities,
         hostContext: () => ({ reporter }) as never,
