@@ -244,7 +244,7 @@ export function patternBase(pattern: string): string {
  * copyGitPaths([{ include: ["**\/*.md"] }]);  // -> { sparseFolders: undefined, pathspecs: [] }
  * ```
  */
-export function copyGitPaths(sources: readonly Pick<CopySource, "include">[]): CopyGitPaths {
+export function copyGitPaths(sources: readonly CopySource[]): CopyGitPaths {
     const folders = new Set<string>();
     const pathspecs = new Set<string>();
     let wholeTree = false;
