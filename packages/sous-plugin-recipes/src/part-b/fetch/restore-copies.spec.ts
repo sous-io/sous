@@ -25,6 +25,8 @@ const TAG = `${KEY}@${VERSION}`;
 const RECIPE_PATH = "recipes/acme/widget";
 const SOURCES: CopySource[] = [{ include: ["docs/**"], exclude: ["docs/adrs/**"] }];
 const context = { reporter: nullReporter } as unknown as RepositoryHostContext;
+const MANIFEST_WITHOUT_COPIES = "formatVersion: 1\nnamespace: acme\nname: widget\nversion: 1.2.0\ncontents: []\n";
+const MANIFEST_WITH_COPIES = `${MANIFEST_WITHOUT_COPIES}copies:\n  - include: [docs/**]\n    exclude: [docs/adrs/**]\n    destination: references\n`;
 
 let dir: string;
 /** The repository the host serves, as its tag holds it. */
@@ -37,6 +39,8 @@ let cache: IndexCacheCore;
 let calls: string[];
 /** When true, every read and download fails as with no network. */
 let offline: boolean;
+/** How many times the host was asked to read a file of the repository (its index among them). */
+let reads: number;
 
 /** Writes a file under a folder, making its parents. */
 function write(root: string, relative: string, text: string): void {
@@ -93,12 +97,15 @@ function host(published: () => IndexFile, options: { copies?: boolean } = {}): R
             {
                 id: "http",
                 label: "HTTP",
-                read: async (request: { path: string }) =>
-                    offline
+                read: async (request: { path: string }) => {
+                    reads += 1;
+
+                    return offline
                         ? { ok: false, reason: "Could not resolve host: github.com" }
                         : request.path === "sous.index.json"
                           ? { ok: true, text: JSON.stringify(published()), ref: "HEAD" }
-                          : { ok: false, reason: `404: ${request.path}`, status: 404 },
+                          : { ok: false, reason: `404: ${request.path}`, status: 404 };
+                },
             },
         ],
         fetchRecipeTree: async (_repository: unknown, recipePath: string, tag: string, destination: string) => {
@@ -157,7 +164,8 @@ beforeEach(async () => {
     repo = path.join(dir, "repo");
     calls = [];
     offline = false;
-    write(repo, `${RECIPE_PATH}/sous.recipe.yaml`, "formatVersion: 1\nnamespace: acme\nname: widget\nversion: 1.2.0\ncontents: []\n");
+    reads = 0;
+    write(repo, `${RECIPE_PATH}/sous.recipe.yaml`, MANIFEST_WITH_COPIES);
     write(repo, `${RECIPE_PATH}/SKILL.md`, "# widget");
     write(repo, "docs/install.md", "install");
     write(repo, "docs/guides/setup.md", "setup");
@@ -402,6 +410,68 @@ describe("ensureInStore() and copied files", () => {
 
         expect(asked).toEqual([IDENTITY]);
         expect(again.copies?.downloaded).toBe(false);
+    });
+});
+
+describe("ensureInStore() for a recipe in the store whose manifest has no copies", () => {
+    /** Puts the recipe, with a manifest that has no `copies`, straight into the store, as a seeded copy is. */
+    async function seedWithoutCopies(): Promise<void> {
+        write(repo, `${RECIPE_PATH}/sous.recipe.yaml`, MANIFEST_WITHOUT_COPIES);
+        recipeHash = await hashDirectory(path.join(repo, RECIPE_PATH));
+        const source = path.join(dir, "recipe-copy");
+
+        fs.cpSync(path.join(repo, RECIPE_PATH), source, { recursive: true });
+        await store.put(recipeKey, source, recipeHash as never);
+    }
+
+    /**
+     * A store hit of a recipe whose manifest has no `copies` reads no index, cached or upstream,
+     * and asks the host nothing, as before Sous 1.8.0: the result is the store entry alone.
+     *
+     * // 1.2.0 in the store, no cached index, online
+     * ensureInStore(...)  // -> { entry, dir, downloaded: false }; no index read, no host call
+     */
+    it("should read no index and ask the host nothing", async () => {
+        await seedWithoutCopies();
+        const asked: string[] = [];
+
+        const ensured = await ensureInStore(pinned(), { ...deps(host(() => index())), cachedIndex: (identity) => (asked.push(identity), undefined) });
+        const withoutCachedIndex = await ensureInStore(pinned(), deps(host(() => index())));
+
+        expect(ensured).toEqual({ entry: expect.objectContaining({ version: VERSION }), dir: store.entryDir(recipeKey), downloaded: false });
+        expect(withoutCachedIndex).toEqual(ensured);
+        expect(asked).toEqual([]);
+        expect(reads).toBe(0);
+        expect(calls).toEqual([]);
+    });
+
+    /**
+     * Offline, the same store hit returns at once, with no reason about copied files, since the
+     * recipe has none.
+     *
+     * // offline: ensureInStore(...)  // -> no copiesUnavailable
+     */
+    it("should report nothing about copied files offline", async () => {
+        await seedWithoutCopies();
+        offline = true;
+
+        const ensured = await ensureInStore(pinned(), deps(host(() => index())));
+
+        expect(ensured.copiesUnavailable).toBeUndefined();
+        expect(reads).toBe(0);
+    });
+
+    /**
+     * Finding copied files without downloading reads no index for such a recipe either.
+     *
+     * findCopiesInStore(target, { store, cache, cachedIndex })  // -> {}; cachedIndex never asked
+     */
+    it("should read no index when finding its copied files", async () => {
+        await seedWithoutCopies();
+        const asked: string[] = [];
+
+        expect(await findCopiesInStore(pinned(), { store, cache, cachedIndex: (identity) => (asked.push(identity), index()) })).toEqual({});
+        expect(asked).toEqual([]);
     });
 });
 

@@ -107,7 +107,7 @@ export const formatsPlugin: PluginDefinition = definePlugin({
 
 export default formatsPlugin;
 
-export { createManifests, parseManifestText, readManifestFile } from "./manifests.js";
+export { createManifests, findRecipeManifest, parseManifestText, readManifestFile } from "./manifests.js";
 export { createIgnoredRecord, describeIgnored, describeIgnoredInFile, describeIgnoredPlace, inFile, recording } from "./ignored.js";
 export { ignoredFixedBy, reportIgnored, reportIgnoredAfterCommand } from "./report-ignored.js";
 export type { IgnoredFixedBy, ReportIgnoredOptions } from "./report-ignored.js";

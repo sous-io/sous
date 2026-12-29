@@ -11,6 +11,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
+import { findRecipeManifest, readManifestFile } from "@sous-io/sous-plugin-formats";
 import type { IndexCopies, IndexFile, IndexVersion, LockedRecipe, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import type {
     CopiesUnavailable,
@@ -75,8 +76,9 @@ export function storeKeyOf(key: string, identity: string, version: string): Stor
  *
  * When the version's index entry records `copies`, its copied files are made sure of the same way,
  * in their own entry, and returned as `copies`: the entry already there, else a download checked
- * against the copies hash. For a recipe already in the store the index is the cached one, read
- * upstream only when no cached index lists the recipe. A version no index lists keeps a copies
+ * against the copies hash. A recipe already in the store whose manifest has no `copies` is
+ * returned as it is, with no index read. For one whose manifest has `copies` the index is the
+ * cached one, read upstream only when no cached index lists the recipe. A version no index lists keeps a copies
  * entry already in the store; one whose copies cannot be had for a reason the build can go on without says why in
  * `copiesUnavailable`.
  *
@@ -94,6 +96,10 @@ export async function ensureInStore(target: RestoreTarget, deps: RestoreDeps): P
     const hit = await findInStore(target, deps.store);
 
     if (hit !== undefined) {
+        if (!(await manifestHasCopies(hit.dir))) {
+            return hit;
+        }
+
         const copies = await ensureCopies(target, storeKey, cachedPublication(target, deps) ?? (await readPublication(target, deps)), deps, deps);
 
         return { ...hit, ...copies, downloaded: copies.copies?.downloaded === true };
@@ -114,8 +120,30 @@ export async function ensureInStore(target: RestoreTarget, deps: RestoreDeps): P
  * // -> { copies: { dir: "<store>/.../1.2.0+copies", recipePath: "recipes/widget/api", downloaded: false } }
  * ```
  */
-export function findCopiesInStore(target: RestoreTarget, lookup: CopiesLookup): Promise<CopiesOutcome> {
-    return ensureCopies(target, storeKeyOf(target.key, target.identity, target.entry.version), cachedPublication(target, lookup), lookup, undefined);
+export async function findCopiesInStore(target: RestoreTarget, lookup: CopiesLookup): Promise<CopiesOutcome> {
+    const storeKey = storeKeyOf(target.key, target.identity, target.entry.version);
+
+    if (!(await manifestHasCopies(lookup.store.entryDir(storeKey)))) {
+        return {};
+    }
+
+    return ensureCopies(target, storeKey, cachedPublication(target, lookup), lookup, undefined);
+}
+
+/**
+ * Whether the manifest in a recipe's store folder has a `copies` key, read from disk alone, so a
+ * recipe without copies needs no index and no network. A manifest that cannot be read counts as
+ * having none: reading it for the build reports why, and copied files could not help.
+ */
+async function manifestHasCopies(dir: string): Promise<boolean> {
+    try {
+        const file = findRecipeManifest(dir);
+        const value = file === undefined ? undefined : await readManifestFile(file);
+
+        return typeof value === "object" && value !== null && "copies" in value;
+    } catch {
+        return false;
+    }
 }
 
 /** What the cached index says about a pinned version, never reading upstream; `undefined` when it does not list the recipe. */
