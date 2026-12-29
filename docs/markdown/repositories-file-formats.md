@@ -17,7 +17,8 @@ Error: The file /work/app/.sous/sous.lock.json is written in Lockfile Format Ver
 ?> Both hand-written manifests are YAML or JSON, never JavaScript: `.yaml`, `.yml`, `.json` or `.jsonc`
 (both JSON forms allow comments and trailing commas). Two in one directory is an error, not a first-match
 win. Every path in a manifest is checked: absolute paths, backslashes, `.` or `..` segments, empty segments
-and trailing slashes are refused.
+and trailing slashes are refused. The one exception is a pattern of a copy with `relativeTo: recipe`, which may
+start with `..` segments ([Copies](#copies)).
 
 ## Content sous does not know
 
@@ -29,7 +30,7 @@ older one:
   (below), and why `sous repo release --check` fails on one.
 - **An entry sous cannot read is left out alone**, in the lists and maps whose entries stand on their own:
   the index's `namespaces`, `recipes`, `retired`, each recipe's `versions`, and each version's `contents` and
-  `recommends`; the recipe manifest's `contents` and `recommends`; the lockfile's `repos`, `recipes` and
+  `recommends`; the recipe manifest's `contents`, `copies` and `recommends`; the lockfile's `repos`, `recipes` and
   each recipe's `pins`; the links map's `links`. An entry with a value sous does not recognize, or missing a
   field it needs, is left out, and the rest are read. Anywhere else, a value sous cannot read makes the
   whole file unreadable, with an error naming the file and the path of the value.
@@ -195,6 +196,10 @@ recommends:                         # offered to the subscriber, who decides
       your project has no test suite.
   - ref: github://sous-io/the-pantry/workflow/task-files@^1.2
     reason: Lets /review attach its findings to the current task file.
+copies:                             # files from elsewhere in the repository, placed in the recipe
+  - include: [docs/**/*.md]
+    destination: skills/qa/references/docs
+    verbatim: true
 contents:                           # what a subscriber actually receives
   - kind: skills
     include: [skills/**/*.md]       # 'exclude' is the optional counterpart
@@ -209,6 +214,7 @@ contents:                           # what a subscriber actually receives
 | `depends`, `subscribes` | no | Build dependencies and co-subscriptions; within either list, no entry may repeat |
 | `recommends` | no | Recipes or namespaces the subscriber is offered, and may decline; each entry is a ref, or `{ ref, reason }` with an optional `reason` shown when sous asks. Needs sous 1.2.0 or later; see [Recommendations](#recommendations) |
 | `contents`, `variables` | no | Contents default to an empty list, which is what a curated bundle publishes; a duplicated variable name, or two definitions claiming one `env`, is an error. Any value in `contents` may be an expression; see [Contents are config](#contents-are-config) |
+| `copies` | no | Files from elsewhere in the recipe's repository, each copy placing the files its patterns match at a `destination` inside the recipe; plain values only. Needs sous 1.8.0 or later; see [Copies](#copies) |
 | `edits` | no | Changes to document files the recipe does not own; see [Edits](#edits) |
 | `submissions` | no | Whether this recipe takes proposed changes, winning over the repository's block; see [The submissions block](#the-submissions-block) |
 | `plugin` | no | A sous plugin the recipe ships: `bundle`, the path of one self-contained bundled file, and optionally `types`, its `.d.ts` file; see [Recipes that ship sous plugins](repositories-authoring.md#recipes-that-ship-sous-plugins) |
@@ -309,6 +315,54 @@ contents:
 
 `sous config get recipes.contents` shows what the groups gave. Inline content is never interpolated; it is a
 Liquid template only when its path contains `.tpl.`.
+
+Copies are config too: a subscriber's build adds each copy of every active recipe (one held through `depends`
+included) to the config under `recipes.copies`, one entry per copy, and the copied files are found from those
+entries, never from the manifest. A copied file is in the recipe at its landing path before the expressions in
+`contents` and `edits` run, so a `$file` there can name one. `sous config get recipes.copies` shows them
+([Configuration keys](#configuration-keys)).
+
+### Copies
+
+`copies` brings files from elsewhere in the recipe's repository into the recipe, so a recipe can ship a
+project's docs inside a skill, or several recipes can share one partial. How to use it, with examples of every
+form, is in [Copy files from elsewhere in the repository](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository).
+
+```yaml
+copies:
+  - relativeTo: repo                  # where the patterns start; the default
+    include:
+      - docs/**/*.md
+    exclude:
+      - docs/adrs/**
+    destination: skills/about-widget-api/references/project-docs
+    verbatim: true
+    modifyPath: docs/
+contents:
+  - kind: skills
+    include:
+      - skills/**/*
+```
+
+| Field | Required | Notes |
+|-------|----------|-------|
+| `include` | yes | `string[]`, at least one: glob patterns naming the files to copy, matching dot files like any other name |
+| `exclude` | no | `string[]`: glob patterns the copy leaves out; an excluded file is never copied, hashed, downloaded or cached. One pattern sous cannot read leaves the whole copy out, never only that pattern |
+| `relativeTo` | no | `"repo"` (the default) or `"recipe"`: where the patterns start, the repository's root (for a project's own recipe, the project root) or the recipe's folder. Only `recipe` allows `..`, as leading segments only, and never above the repository's root |
+| `destination` | yes | The folder inside the recipe the files land in: a plain relative path, with no glob characters and no `.` or `..` segment |
+| `verbatim` | no | `false` (the default) treats the files as the recipe's own: `.tpl.` files rendered, others read for include lines. `true` writes each byte for byte under its own name, and a template that includes one gets its text as written |
+| `modifyPath` | no | A string removed from the start of each file's path, a regular expression written between slashes whose match is removed, `{ find, replace }`, or a list of these applied in order. It works on the whole path from where the patterns start, instead of the default path below the first matching pattern's fixed part. A result that is empty, starts with `/` or holds a `..` segment is refused |
+
+- Only files git tracks are copied (every file on disk in a working copy that is not a git checkout), never a
+  `.git` folder or the repository's `sous.index.json`.
+- A symbolic link among the matched files, a file reached through a linked folder, and a file whose real path
+  is outside the repository are refused, at release and at build, naming the recipe and the path.
+- A copied file wins over the recipe's own file at the same path, and a later copy over an earlier one.
+- A copy is placed and then treated as the recipe's own files: `contents` decides what a subscriber receives. A
+  copied file can never be a handler or the plugin bundle, which are looked up in the recipe's own folder.
+- An expression anywhere in `copies` refuses the manifest. A copy with any other problem is left out alone.
+- A sous older than 1.8.0 does not know the key and builds the recipe without the copied files (a sous older
+  than 1.2.0 refuses the manifest); `requires.sous` keeps such subscribers on an earlier version.
 
 ### Edits
 
@@ -507,6 +561,8 @@ subscribes. The data may also be built from the release tags; see
         "description": "The directory QA notes are written to.", "example": "docs/qa",
         "default": ".sous/qa-notes", "required": true, "secret": false, "scope": "shared" } ],
       "hash": "sha256-46e75442aeb368116c8830ad382707759f1ecd03974c4b5d42a5fabffce0324f",
+      "copies": { "hash": "sha256-9a1b...",
+        "sources": [ { "include": [ "docs/**/*.md" ], "exclude": [ "docs/adrs/**" ] } ] },
       "prerelease": false, "releasedAt": "2026-09-12T07:06:33.236Z",
       "tag": "quality/qa-remote-dep@0.1.0"
     } } } }
@@ -518,6 +574,7 @@ subscribes. The data may also be built from the release tags; see
 | `generatedAt`, `generator`, `name`, `namespaces` | top level | When the index was generated and by which sous version, then the repository's name (the manifest's, else the root folder's) and every namespace a published recipe is in, each with its description when the repository manifest or a `sous.namespace.yaml` gives one. `$comment` is free text, since JSON has no comments, and is ignored on a published index |
 | `recipes` | top level | Keyed `namespace/recipe`. Each entry carries `path` (the recipe folder), `description`, and `versions`, keyed by exact version |
 | `hash`, `tag` | per version | The content hash verified after every fetch, and the tag, which must be exactly `namespace/recipe@version` so a version can never point at a branch. The tag is annotated, and its message carries the same hash on a line of its own, `Sous-Hash: sha256-...` |
+| `copies` | per version | The files the version's manifest `copies` bring in: `hash`, a content hash of the copied files at their repository paths, and `sources`, each copy's `include` and `exclude` patterns relative to the repository's root (any leading `..` of a `relativeTo: recipe` copy already resolved), in manifest order. Absent when the manifest has no copies. `hash` above stays the hash of the recipe folder alone. A subscriber downloads exactly these files at the version's tag and checks them against `copies.hash`. `destination`, `modifyPath` and `verbatim` stay in the manifest, which the folder's hash covers |
 | `prerelease`, `releasedAt`, `seeded` | per version | Whether ranges skip it unless a subscription opts in, when it was released, and whether it is the copy sous folds in from its own package |
 | `dependencies` | per version | The range each dependency may take, keyed `namespace/recipe`; see below |
 | `variables` | per version | The version's variable definitions, exactly as its manifest publishes them (see [Variable definitions](#variable-definitions)), with `required`, `secret` and `scope` filled in; `[]` when it asks nothing |
@@ -564,7 +621,11 @@ declared one (for a sibling named with no range, not a `^<version>` range or `*`
 outside its declared range, or another repository's entry with a different repository is an error naming the
 recipe, the version and each difference; restore the entry if the index was edited, or bump the version to publish
 different dependencies. Its recorded `recommends` is checked against the manifest the same way. A version rebuilt from its tag, when the index lost it, has its dependencies recorded
-from the repository as it stood at that tag, then frozen the same way. An entry written before sous
+from the repository as it stood at that tag, then frozen the same way. A version whose copied files changed since
+its tag is an error, as a changed folder is. The one field a release adds to a published entry is `copies`: a
+version an older sous released, whose manifest already had `copies`, has them recorded from a checkout of its
+tag, and `--check` reports that as how merging rewrites the published data (`version 0.1.0 of 'core/example'
+copies files from elsewhere in this repository, and the index does not record them yet`). An entry written before sous
 recorded dependencies carries none, stays that way, and installs by resolving its manifest's ranges.
 
 **Fields this sous does not know are kept, not refused.** A later sous may add fields to the index, at any
@@ -616,6 +677,8 @@ removes before anything is fetched (see [Moving to newer versions](repositories-
 - **`hash`**: a hash over the item's files, each one's path inside the item and its git object id (the id
   `git ls-tree` lists). Two versions' items with equal hashes have the same files; a changed hash is an
   updated item. The hash never carries file contents.
+- **Copied files do not count**: an item lists only the files in the recipe's own folder, so an edit to a
+  copied file alone does not change an item's hash. The version's [`copies`](#sousindexjson) hash records it.
 
 A version's `contents` is frozen with the rest of its entry. A version recorded before sous 1.6.0 has none,
 and a release never adds them to it; an update to or from it says the contents summary is not available. A
@@ -665,6 +728,10 @@ would write for the same repository.
   a tag moved to another object is read again.
 - A version's content hash is the `Sous-Hash: sha256-...` line of its annotated tag's message. A tag made
   by hand without that line has its recipe folder fetched and hashed once, and the hash is kept.
+- A version whose manifest has `copies` gets its `copies` entry from the same tag: the hash from the
+  `Sous-Copies-Hash: sha256-...` line a release writes under `Sous-Hash`, the patterns from the manifest. A tag
+  without that line has its copied files checked out and hashed once. A version whose copied files cannot be
+  listed at its tag is left out of the index, as one whose folder cannot be hashed is.
 - Each recipe's folder, description and namespace come from the manifests at `HEAD`. A recipe `HEAD` no
   longer lists is retired, with the replacements its `sous.repo.yaml` names.
 - A dependency that could be read more than one way is settled once, by reading the candidate
@@ -769,16 +836,19 @@ The marker makes an entry self-describing, so the store is sweepable without con
 ```
 
 `hash` is checked against the lockfile before the entry is used, and `sizeBytes` and `lastAccessAt` drive
-the size-capped, least-recently-used collection `sous repo gc` performs.
-
-A version whose index entry records `copies` (files its recipe copies from elsewhere in its repository) has
-them in a second, ordinary entry beside its own, whose marker's `version` is `<version>+copies`: the version's
-own entry holds only the recipe folder, so its hash and its marker are what they would be without copies. The
-copies entry is checked against the index's `copies.hash` when it is downloaded, and `sous repo gc` keeps it
-whenever it keeps the version. When it is missing (an older Sous on the same machine collected it), the next
-build downloads only the copied files. The hash is SHA-256 over each
+the size-capped, least-recently-used collection `sous repo gc` performs. The hash is SHA-256 over each
 file's path and bytes in a canonical order, with `.git`, the marker and anything behind a symlink excluded,
 so a version hashes the same on every machine.
+
+A version whose index entry records `copies` (files its recipe copies from elsewhere in its repository) has
+them in a second, ordinary entry beside its own, whose marker's `version` is `<version>+copies` (`.copies` is
+added to a version that already has build metadata). It holds the copied files at their repository paths, and
+its hash is the same kind of hash over them, which is the index's `copies.hash`. The version's own entry holds
+only the recipe folder, so its hash and its marker are what they would be without copies, and nothing about
+copies is added to the lockfile. The copies entry is checked against `copies.hash` when it is downloaded, and
+when the cached index has no entry for the version, a copies entry already in the store is used as it is.
+`sous repo gc` keeps it whenever it keeps the version. When it is missing (an older Sous on the same machine
+collected it), the next build downloads only the copied files.
 
 ## `sous.links.json`
 
@@ -851,6 +921,7 @@ projectRecipes:            # the project's own recipes; both values are the defa
 | `varMappings` | environment variable name | Binds one name to one recipe variable, written `namespace/recipe/variableName` with an optional `repo:` qualifier |
 | `projectRecipes` | fixed fields | `paths` and `exclude`: where the project's own recipes are, and which of them it leaves out; see [Your project's own recipes](project-recipes.md) |
 | `recipes.repository`, `recipes.namespaces` | fixed fields; a list | Written by sous while the config is built: the project's own `sous.repo.yaml` as `{ file, manifest }`, and each `sous.namespace.yaml` found above its own recipes as `{ file, dir, name?, description? }` |
+| `recipes.copies` | a list | Written by sous while the config is built: one `{ recipe, dir, version?, holders?, repository?, tracked, unavailable?, index, copy }` entry for each copy of every active recipe (and of a version pinned for some holders alone, with `holders`). `dir` is the recipe's folder; `repository` (`{ root, recipePath }`) is the folder holding the copied files at their repository paths (the working copy for a linked or project recipe, the `+copies` store entry for an installed one) and the recipe's path in it, absent when the copied files are not on this machine, with `unavailable` saying why when that is known; `tracked` is true when only files git tracks are taken; `index` is the copy's place in the manifest's `copies`, and `copy` the copy with its defaults filled in |
 | `recipes.requirements` | a list | Written by sous while the config is built: one `{ recipe, version?, file, sous?, plugins? }` entry for each active recipe whose manifest states `requires`. `sous build` and `sous update` check the plugins in it before writing anything |
 
 A repository's `url` may be a URL or an absolute path to one on this machine, read by the `local` provider
@@ -876,6 +947,12 @@ includes, so it is dropped from a recipe's layer with a warning.
   build's unincluded-memory warning never lists. The same entry forms as `first`.
 
 There is no `prompts` block.
+
+A copied file is a file of the recipe at its landing path, so every kind treats it as one of the recipe's own:
+`skills`, `claude-code-plugin` and `claude-code-agent` write it with the rest (a `verbatim: true` file keeps its
+name, `.tpl.` included, and its bytes), `memories` compiles it into the memories file like any memory, and a
+`config` file a copy brings in joins the config like any other. A copied file no group matches reaches no
+output, but the recipe's templates can include it.
 
 `recipes.contents` is a list sous writes itself while it builds the config: one entry per `contents` group of
 each subscribed recipe (`recipe`, `dir`, `kind`, `include`, `exclude`), its expressions evaluated. Read it with
