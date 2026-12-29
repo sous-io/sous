@@ -15,7 +15,7 @@ const languages = evaluator.languages();
 
 ## Where things are
 
-- `src/evaluator.ts`: evaluates a config layer.
+- `src/evaluator.ts`: evaluates a config layer. A caller may pass `virtualFile` (declared in `src/types.ts`), so a `$file` can name a file that has its bytes elsewhere, such as a recipe's copied file.
 - `src/parse.ts`: recognizes expression values.
 - `src/liquid-language.ts`: the built-in Liquid language.
 - `src/index.ts`: registration.
