@@ -234,7 +234,12 @@ export class CopiesWorld {
 
   /** Runs `sous <args...>` from `cwd` with `home` as `SOUS_HOME`, ambient sous variables removed. */
   sous(cwd: string, home: string, ...args: string[]): RunResult {
-    const env: NodeJS.ProcessEnv = { ...process.env, SOUS_HOME: home };
+    return this.sousWith({}, cwd, home, ...args);
+  }
+
+  /** The same, with `extra` variables added to the environment (a `PATH` holding a stand-in command). */
+  sousWith(extra: Record<string, string>, cwd: string, home: string, ...args: string[]): RunResult {
+    const env: NodeJS.ProcessEnv = { ...process.env, ...extra, SOUS_HOME: home };
     for (const name of ["SOUS_CONFIG", "SOUS_DIR", "SOUS_CONFD", "SOUS_SKIP_SOUS_VERSION_CHECKS", "SOUS_SKIP_PLUGIN_CHECKS", "CI"]) {
       delete env[name];
     }
