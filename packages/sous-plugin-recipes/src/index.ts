@@ -40,6 +40,7 @@ export default recipesPlugin;
 
 export type * from "./types.js";
 export { RecipeContents } from "./part-a/contents.js";
+export { describeSize } from "./part-a/outputs.js";
 export { RecipeCopiesService, trackedFilesThroughGit } from "./part-a/copies.js";
 export { insideRecipe, mayRunCode } from "./part-b/plugins/recipe-plugins.js";
 export { plainContentsEntries } from "./part-b/config-layers/config-layers.js";
