@@ -337,8 +337,9 @@ export function trackedFilesThroughGit(services: Pick<ServiceReader, "get" | "ha
  * build with no harness and for each harness's build, every time the config is built), so it is
  * the same for every contributor of one build and new in the next: a rebuild in the same process
  * sees edited files. A built config is its own scope, so compiling again from the same config
- * (watch mode after a change that does not rebuild it) lists what that config listed, as every
- * file list the config holds does.
+ * without building it again lists what that config listed: a copied file added or removed since
+ * is seen once the config is built again (an edit to a copied file's text is seen at once, since
+ * the compiler reads the real file).
  */
 export function cacheScope(config: ContentsConfig): object {
     const harness = (config as { harness?: unknown }).harness;
