@@ -122,9 +122,19 @@ afterEach(() => {
 });
 
 /** Builds the repository's index from its tags with the real published-data code. */
-async function build(options: { failCheckout?: boolean } = {}): Promise<IndexFile> {
+async function build(options: { failCheckout?: boolean; withoutRefs?: boolean } = {}): Promise<IndexFile> {
     const base = testTools();
     const tools: PublishedTools = { ...base, git: recordingGit(base.git, calls, options) };
+
+    if (options.withoutRefs === true) {
+        // As during the config build, before the refs services exist.
+        Object.defineProperty(tools, "refs", {
+            get() {
+                throw new Error("refs.resolver is not registered yet");
+            },
+        });
+    }
+
     const host = { id: "test-local", tags: localTagSource(repo, requests) } as unknown as RepositoryHostEntity;
     const builder = new TagsIndexBuilder({ directory: cacheDir, tools: () => tools, generator: () => "1.8.0" });
     const built = await builder.build({
@@ -218,6 +228,30 @@ describe("TagsIndexBuilder copies", () => {
         expect(index.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toEqual({ hash: MESSAGE_COPIES_HASH, sources: [{ include: ["docs/**/*"], exclude: ["docs/adrs/**"] }] });
         expect(checkouts()).toEqual([]);
         expect(fetchedObjects()).not.toContain(runGit(repo, "rev-parse", "HEAD:docs/install.md"));
+    });
+
+    /**
+     * A build that cannot describe versions yet (no refs services, as during the config build) still
+     * records the copies a tag's message carries, in its index only: the kept tag stays undescribed,
+     * so a later complete build describes it, and a second such build records them again.
+     *
+     * build({ withoutRefs: true })
+     * // -> versions["1.0.0"].copies = { hash: "sha256-abab...", ... }; cache described -> undefined
+     */
+    it("should record the copies a tag message carries in an index built before versions can be described", async () => {
+        writeRepository();
+        tag("acme/widget@1.0.0", { hash: await folderHash("widget"), copiesHash: MESSAGE_COPIES_HASH });
+
+        const index = await build({ withoutRefs: true });
+
+        expect(index.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toEqual({ hash: MESSAGE_COPIES_HASH, sources: [{ include: ["docs/**/*"], exclude: ["docs/adrs/**"] }] });
+        expect(index.recipes["acme/widget"]!.versions["1.0.0"]!.dependencies).toBeUndefined();
+        expect(cache().tags["acme/widget@1.0.0"]!.described).toBeUndefined();
+
+        // The next such build finds the tag kept, still undescribed, and records its copies again.
+        const again = await build({ withoutRefs: true });
+
+        expect(again.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toEqual({ hash: MESSAGE_COPIES_HASH, sources: [{ include: ["docs/**/*"], exclude: ["docs/adrs/**"] }] });
     });
 
     /**

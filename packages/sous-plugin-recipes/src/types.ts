@@ -1862,8 +1862,8 @@ export interface EnsuredCopies {
  * - `host-cannot-fetch`: the version's index entry records copies, but no repository host reads its
  *   repository, or the one that does has no `fetchCopiedFiles` (a host plugin older than Sous 1.8.0).
  *   `host` is the host's id, when there is one.
- * - `index-unknown`: no index on this machine lists the version, so whether it copies files is
- *   unknown, and the store holds none for it.
+ * - `index-unknown`: no index on this machine lists the version and none could be read, so whether
+ *   it copies files is unknown, and the store holds none for it.
  * - `not-downloaded`: the index records copies, they are not in the store, and the command
  *   downloads nothing (one that reads no recipe files, such as `sous repo list`).
  */

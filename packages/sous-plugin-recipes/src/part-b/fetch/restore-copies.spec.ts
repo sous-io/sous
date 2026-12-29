@@ -350,16 +350,36 @@ describe("ensureInStore() and copied files", () => {
     });
 
     /**
-     * A recipe in the store whose repository no cached index lists: whether it copies files is
-     * unknown, so none are returned, the reason is returned as data, and nothing is read upstream.
+     * A recipe in the store whose repository no cached index lists (an index built from tags while
+     * the config is built is never cached) has its index read as a download reads it, and gets its
+     * copied files.
      *
-     * // 1.2.0 in the store, no cached index -> copiesUnavailable: { reason: "index-unknown" }
+     * // 1.2.0 in the store, no cached index -> the index is read; copies downloaded
      */
-    it("should report that the index is unknown for a recipe in the store with no cached index", async () => {
+    it("should read the index for a recipe in the store with no cached index, and get its copies", async () => {
         const source = path.join(dir, "recipe-copy");
 
         fs.cpSync(path.join(repo, RECIPE_PATH), source, { recursive: true });
         await store.put(recipeKey, source, recipeHash as never);
+
+        const ensured = await ensureInStore(pinned(), deps(host(() => index())));
+
+        expect(calls).toEqual([`copies at ${TAG}`]);
+        expect(ensured.copies).toEqual({ dir: store.entryDir(copiesKey), recipePath: RECIPE_PATH, downloaded: true });
+    });
+
+    /**
+     * When that index cannot be read either (offline), whether the recipe copies files is unknown,
+     * so none are returned and the reason is returned as data.
+     *
+     * // offline, 1.2.0 in the store, no cached index -> copiesUnavailable: { reason: "index-unknown" }
+     */
+    it("should report that the index is unknown for a recipe in the store when no index can be read", async () => {
+        const source = path.join(dir, "recipe-copy");
+
+        fs.cpSync(path.join(repo, RECIPE_PATH), source, { recursive: true });
+        await store.put(recipeKey, source, recipeHash as never);
+        offline = true;
 
         const ensured = await ensureInStore(pinned(), deps(host(() => index())));
 

@@ -29,7 +29,9 @@
  * Describing a version's dependencies needs `sous-plugin-refs`, whose services exist only once the
  * config is built. A build made while the config is being built (the `recipes.fetch` contributor)
  * leaves the dependencies out and says so (`complete: false`); the caller hands that index to the one
- * read that asked, and keeps nothing of it but the tag entries, which a later build completes.
+ * read that asked, and keeps nothing of it but the tag entries, which a later build completes. That
+ * index still records the copies of each new tag whose message carries `Sous-Copies-Hash`, so a
+ * recipe restored then gets its copied files.
  */
 
 import fs from "node:fs";
@@ -242,7 +244,9 @@ export class TagsIndexBuilder {
         // A tag described by a sous that predates contents (ADR 0052) gets them from its tree's listing,
         // and one described by a sous that predates copies gets those added.
         const undescribed = describes ? Object.entries(tags).filter(([, tag]) => tag.hash !== undefined && (needsDescribing(tag) || needsCopies(tag))) : [];
-        const commits = [...new Set([head, ...fresh.map((tag) => tag.remote.commit), ...undescribed.map(([, tag]) => tag.commit)])];
+        // A build that cannot describe still reads, at kept tags an earlier such build left undescribed, the copies their messages carry.
+        const awaitingDescription = describes ? [] : Object.entries(tags).filter(([, tag]) => tag.hash !== undefined && tag.described === undefined);
+        const commits = [...new Set([head, ...fresh.map((tag) => tag.remote.commit), ...[...undescribed, ...awaitingDescription].map(([, tag]) => tag.commit)])];
         const read = await this.readSnapshots(tools, gitDir, commits, loaded, fetchObjects, target.identity);
         const headSnapshot = read.snapshots.get(head);
 
@@ -270,6 +274,25 @@ export class TagsIndexBuilder {
         const factsOf = () => (factsRead ??= tagFacts(tools, gitDir));
         const byHand = new Map<string, HashByHand>();
         const copyProblems = new Map<string, string>();
+        // A build that cannot describe versions still knows their copies from the tag messages, and a
+        // restore during the config build needs them; they go in this build's index only, never the cache.
+        const undescribedCopies = new Map<string, IndexCopies>();
+        const copiesFromMessage = async (name: string, tagged: PublishedRecipe): Promise<void> => {
+            if ((tagged.manifest.copies ?? []).length === 0) {
+                return;
+            }
+
+            try {
+                const message = (await factsOf()).get(name)?.message;
+                const hash = message === undefined ? undefined : tools.tags.parseCopiesHash(message);
+
+                if (hash !== undefined) {
+                    undescribedCopies.set(name, { hash, sources: copySourcesOf(tagged) });
+                }
+            } catch {
+                // A pattern that climbs out is reported by the complete build, which leaves the version out.
+            }
+        };
         /**
          * The copies part of a tag's description: `null` when its manifest has none; the hash its
          * message carries; or nothing yet, the tag queued to be hashed by hand.
@@ -309,6 +332,7 @@ export class TagsIndexBuilder {
             }
 
             if (!describes) {
+                await copiesFromMessage(name, tagged);
                 return undefined;
             }
 
@@ -361,6 +385,14 @@ export class TagsIndexBuilder {
             }
         }
 
+        for (const [name, tag] of awaitingDescription) {
+            const { tagged } = taggedAt(tag.commit, tag.key);
+
+            if (tagged !== undefined) {
+                await copiesFromMessage(name, tagged);
+            }
+        }
+
         for (const [name, reason] of copyProblems) {
             tags[name] = leftOut(tags[name]!, reason);
         }
@@ -369,14 +401,22 @@ export class TagsIndexBuilder {
 
         this.writeCache(target.identity, { formatVersion: 1, loaded: [...loaded].sort(), tags: sortKeys(tags), settled: sortKeys(Object.fromEntries(settled)) });
 
-        const assembled = this.assemble(tools, headSnapshot, tags, settled, target.fallbackName, describes);
+        const assembled = this.assemble(tools, headSnapshot, tags, settled, target.fallbackName, describes, undescribedCopies);
         const index = tools.indexFile.parse(assembled, `the index built from the tags of ${target.identity}`);
 
         return { index, text: stableJsonStringify(assembled), complete: describes, url };
     }
 
     /** The index, from the manifest at `HEAD` and every tag's entry. */
-    private assemble(tools: PublishedTools, head: RepoSnapshot, tags: Record<string, CachedTag>, settled: Map<string, SettledDependency>, fallbackName: string, describes: boolean): IndexFile {
+    private assemble(
+        tools: PublishedTools,
+        head: RepoSnapshot,
+        tags: Record<string, CachedTag>,
+        settled: Map<string, SettledDependency>,
+        fallbackName: string,
+        describes: boolean,
+        undescribedCopies: ReadonlyMap<string, IndexCopies>,
+    ): IndexFile {
         const namespaces: IndexFile["namespaces"] = {};
 
         for (const [name, declaration] of Object.entries(head.manifest.namespaces ?? {})) {
@@ -403,7 +443,7 @@ export class TagsIndexBuilder {
                     tag: name,
                     prerelease: semver.prerelease(tag.version) !== null,
                     ...(tag.releasedAt === undefined ? {} : { releasedAt: tag.releasedAt }),
-                    ...indexFieldsOf(tag.described),
+                    ...(tag.described === undefined ? copiesField(undescribedCopies.get(name)) : indexFieldsOf(tag.described)),
                 } as IndexVersion;
             }
 
@@ -717,6 +757,11 @@ function leftOut(tag: CachedTag, reason: string): CachedTag {
     const { hash: _hash, ...rest } = tag;
 
     return { ...rest, leftOut: reason };
+}
+
+/** The `copies` field of an index version, when there are copies. */
+function copiesField(copies: IndexCopies | undefined): Partial<IndexVersion> {
+    return copies === undefined ? {} : { copies };
 }
 
 /** What a tag's description adds to its index entry: everything but the marker of no copies. */

@@ -75,9 +75,9 @@ export function storeKeyOf(key: string, identity: string, version: string): Stor
  *
  * When the version's index entry records `copies`, its copied files are made sure of the same way,
  * in their own entry, and returned as `copies`: the entry already there, else a download checked
- * against the copies hash. For a recipe already in the store the index is the cached one, never
- * read upstream. A version the cached index does not list keeps a copies entry already in the
- * store; one whose copies cannot be had for a reason the build can go on without says why in
+ * against the copies hash. For a recipe already in the store the index is the cached one, read
+ * upstream only when no cached index lists the recipe. A version no index lists keeps a copies
+ * entry already in the store; one whose copies cannot be had for a reason the build can go on without says why in
  * `copiesUnavailable`.
  *
  * ```ts
@@ -94,7 +94,7 @@ export async function ensureInStore(target: RestoreTarget, deps: RestoreDeps): P
     const hit = await findInStore(target, deps.store);
 
     if (hit !== undefined) {
-        const copies = await ensureCopies(target, storeKey, cachedPublication(target, deps), deps, deps);
+        const copies = await ensureCopies(target, storeKey, cachedPublication(target, deps) ?? (await readPublication(target, deps)), deps, deps);
 
         return { ...hit, ...copies, downloaded: copies.copies?.downloaded === true };
     }
@@ -120,7 +120,35 @@ export function findCopiesInStore(target: RestoreTarget, lookup: CopiesLookup): 
 
 /** What the cached index says about a pinned version, never reading upstream; `undefined` when it does not list the recipe. */
 function cachedPublication(target: RestoreTarget, deps: CopiesLookup): PublishedVersion | undefined {
-    const index = deps.cachedIndex === undefined ? deps.cache.readCached(target.identity) : deps.cachedIndex(target.identity);
+    return publicationIn(deps.cachedIndex === undefined ? deps.cache.readCached(target.identity) : deps.cachedIndex(target.identity), target);
+}
+
+/**
+ * What the index says about a pinned version, read as a download reads it; `undefined` when it
+ * cannot be read or does not list the recipe. For a recipe already in the store whose index no
+ * cache on this machine holds: an index built from tags while the config is built is handed out
+ * and never cached, so each later config build of the same command reads it again here.
+ */
+async function readPublication(target: RestoreTarget, deps: RestoreDeps): Promise<PublishedVersion | undefined> {
+    const signal = deps.context.signal;
+
+    try {
+        const lookup = await deps.cache.get(indexTargetOf(target), { freshnessSeconds: deps.freshnessSeconds, hosts: deps.hosts, ...(signal ? { signal } : {}) });
+
+        return publicationIn(lookup.index, target);
+    } catch {
+        // Offline, or the index cannot be read: the copies are then unknown, as with no index at all.
+        return undefined;
+    }
+}
+
+/** The repository whose index lists a pinned recipe, as the index cache reads it. */
+function indexTargetOf(target: RestoreTarget): Parameters<IndexCacheCore["get"]>[0] {
+    return { name: target.repo, url: target.url, identity: target.identity, ...(target.provider === undefined ? {} : { provider: target.provider }) };
+}
+
+/** What an index says about a pinned version; `undefined` without an index, or when it does not list the recipe. */
+function publicationIn(index: IndexFile | undefined, target: RestoreTarget): PublishedVersion | undefined {
     const recipe = index === undefined ? undefined : publishedOrRetired(index, target.key)?.entry;
 
     if (recipe === undefined) {
@@ -224,7 +252,7 @@ export async function findInStore(target: RestoreTarget, store: RecipesStore): P
 
 /** Fetches the recipe's subtree at its tag and puts it in the store under the locked hash; returns the entry and what the index said about the version. */
 async function download(target: RestoreTarget, storeKey: StoreKey, deps: RestoreDeps): Promise<{ entry: StoreEntry; published: PublishedVersion }> {
-    const indexTarget = { name: target.repo, url: target.url, identity: target.identity, ...(target.provider === undefined ? {} : { provider: target.provider }) };
+    const indexTarget = indexTargetOf(target);
     const signal = deps.context.signal;
     let lookup = await deps.cache.get(indexTarget, { freshnessSeconds: deps.freshnessSeconds, hosts: deps.hosts, ...(signal ? { signal } : {}) });
     // A retired recipe keeps every version it published, so a pin to one restores like any other.
