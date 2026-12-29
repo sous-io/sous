@@ -318,10 +318,15 @@ export const absolutePathSchema = z
  * empty segments and trailing slashes, so a manifest can never reach outside
  * its own repo or recipe.
  *
+ * With `leadingParents`, the path may start with `..` segments (`../../docs/**`), and only start
+ * with them: a `..` after any other segment is still refused, so the path can be turned into one
+ * relative to a parent folder exactly. Something must follow them.
+ *
  * @param label - What the path names, used in error messages.
  * @param allowGlobs - When true, `*`, `?`, `[...]`, `{...}` and a `**` segment are allowed.
+ * @param options - `leadingParents`: allow `..` as the leading segments. Default `false`.
  */
-export function relativePathSchema(label: string, allowGlobs = false) {
+export function relativePathSchema(label: string, allowGlobs = false, options: { readonly leadingParents?: boolean } = {}) {
   return z.string().superRefine((value, ctx) => {
     const fail = (message: string) => {
       ctx.addIssue({ code: "custom", message: `${label} ${message}` });
@@ -348,9 +353,21 @@ export function relativePathSchema(label: string, allowGlobs = false) {
       return;
     }
 
-    for (const segment of value.split("/")) {
+    const segments = value.split("/");
+    const leading = options.leadingParents === true ? leadingParentCount(segments) : 0;
+
+    if (leading > 0 && leading === segments.length) {
+      fail("must name something after its leading '..' segments");
+      return;
+    }
+
+    for (const segment of segments.slice(leading)) {
       if (segment.length === 0) {
         fail("must not contain an empty path segment");
+        return;
+      }
+      if (segment === ".." && options.leadingParents === true) {
+        fail("may hold '..' only as its leading segments, as in '../../docs/**'");
         return;
       }
       if (segment === "." || segment === "..") {
@@ -359,6 +376,12 @@ export function relativePathSchema(label: string, allowGlobs = false) {
       }
     }
   });
+}
+
+/** How many `..` segments a path starts with: `["..", "..", "docs"]` gives 2. */
+export function leadingParentCount(segments: readonly string[]): number {
+  const index = segments.findIndex((segment) => segment !== "..");
+  return index === -1 ? segments.length : index;
 }
 
 // --- Object helpers -----------------------------------------------------------------------------

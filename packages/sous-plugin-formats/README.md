@@ -1,6 +1,6 @@
 # @sous-io/sous-plugin-formats
 
-Reads and writes sous's own files (lockfile, recipe, repository and namespace manifests, index files), finds a repository's manifest and published data, formats and parses release tags and their `Sous-Hash` line, and computes a recipe's content hash.
+Reads and writes sous's own files (lockfile, recipe, repository and namespace manifests, index files), finds a repository's manifest and published data, formats and parses release tags and their `Sous-Hash` and `Sous-Copies-Hash` lines, computes a recipe's content hash, and holds the path rule of a recipe's `copies`.
 
 It adds no commands.
 
@@ -22,8 +22,9 @@ const { manifest } = await manifests.requireRecipe("./my-recipe");
 - `src/formats/requirements.ts`: the `requires` block and what of it is unmet.
 - `src/ignored.ts`: `formats.ignored`, the record of what the parsers left out, for another plugin to report.
 - `src/formats/repo-manifest.ts`: the repository manifest, and `stringifyRepoManifest`, which writes one whole: a header line, the hand-edited fields in a fixed order, every other key, then a marker line and the `published:` block.
-- `src/tags.ts`: release tag names and the `Sous-Hash` line of a tag message.
-- `src/recipe-hash.ts`: the content hash.
+- `src/tags.ts`: release tag names and the `Sous-Hash` and `Sous-Copies-Hash` lines of a tag message.
+- `src/recipe-hash.ts`: the content hash, of a folder (`hashDirectory`) or of a list of files (`hashFiles`).
+- `src/copy-paths.ts`: the path rule of a manifest's `copies`: a copy's repository patterns (`copySourceOf`), `modifyPath`, and where each copied file lands (`copyLanding`).
 - `src/formats/`: the format definitions.
 
 ## Testing

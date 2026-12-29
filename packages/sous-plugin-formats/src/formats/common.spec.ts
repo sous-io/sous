@@ -274,6 +274,55 @@ describe("relativePathSchema()", () => {
   });
 
   /**
+   * With `leadingParents`, a path may start with any number of `..` segments,
+   * and every other rule still holds for the rest of it.
+   *
+   * relativePathSchema("p", true, { leadingParents: true }).safeParse("../../docs/**").success;  // -> true
+   */
+  it("should accept leading '..' segments only with leadingParents", () => {
+    const parents = relativePathSchema("an include pattern", true, { leadingParents: true });
+
+    expect(parents.safeParse("../../docs/**/*").success).toBe(true);
+    expect(parents.safeParse("../shared.md").success).toBe(true);
+    expect(parents.safeParse("docs/**").success).toBe(true);
+    expect(globbed.safeParse("../../docs/**/*").success).toBe(false);
+    for (const bad of ["/abs/**", "../", "..//docs", "../docs/", "../.", "../docs\\x"]) {
+      expect(parents.safeParse(bad).success, `expected ${JSON.stringify(bad)} to fail`).toBe(false);
+    }
+  });
+
+  /**
+   * A `..` after any other segment is refused, whether it follows a folder or
+   * a wildcard, so the path can be resolved against a parent folder exactly.
+   *
+   * parents.safeParse("docs/../x").success;  // -> false, "may hold '..' only as its leading segments"
+   */
+  it("should refuse a '..' that is not a leading segment, even with leadingParents", () => {
+    const parents = relativePathSchema("an include pattern", true, { leadingParents: true });
+
+    for (const bad of ["docs/../x", "../docs/../x", "../*/../x", "**/..", "../a/./b"]) {
+      const result = parents.safeParse(bad);
+      expect(result.success, `expected ${JSON.stringify(bad)} to fail`).toBe(false);
+    }
+    expect(parents.safeParse("docs/../x").error?.issues[0]?.message).toBe(
+      "an include pattern may hold '..' only as its leading segments, as in '../../docs/**'"
+    );
+    expect(parents.safeParse("../a/./b").error?.issues[0]?.message).toBe("an include pattern must not contain a '.' or '..' segment");
+  });
+
+  /**
+   * A path made only of `..` segments names no file, so it is refused.
+   *
+   * parents.safeParse("../..").success;  // -> false
+   */
+  it("should refuse a path that is only '..' segments", () => {
+    const parents = relativePathSchema("an include pattern", true, { leadingParents: true });
+
+    expect(parents.safeParse("..").error?.issues[0]?.message).toBe("an include pattern must name something after its leading '..' segments");
+    expect(parents.safeParse("../..").success).toBe(false);
+  });
+
+  /**
    * The failure message names what the path was supposed to be, so a manifest
    * author sees "a recipe path must be relative", not a bare zod complaint.
    */

@@ -607,6 +607,9 @@ importers:
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs

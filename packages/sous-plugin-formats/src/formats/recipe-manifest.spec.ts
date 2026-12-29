@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  parseRecipeCopy,
   parseRecipeManifest,
   possibleContentKinds,
   recipeManifestKey,
@@ -1029,5 +1030,360 @@ describe("the recipe handlers block", () => {
   it("should refuse an absolute handler file and a handler that is not a function name", () => {
     expect(expectRejectMessage({ ...validManifest(), handlers: { check: [{ file: "/etc/x.js", handler: "a" }] } })).toMatch(/must be relative/);
     expect(expectRejectMessage({ ...validManifest(), handlers: { check: [{ file: "a.js", handler: "not a name" }] } })).toMatch(/exported function/);
+  });
+});
+
+describe("the copies list", () => {
+  /** A manifest with the given copies and nothing else unusual. */
+  function withCopies(copies: unknown) {
+    return { ...validManifest(), copies };
+  }
+
+  /** Reads one copy written as the manifest's only entry, and returns it read. */
+  function readCopy(copy: Record<string, unknown>) {
+    const { manifest, ignored } = parseWithIgnored(withCopies([copy]));
+    expect(ignored).toEqual([]);
+    return manifest.copies![0]!;
+  }
+
+  /** Asserts that the one copy given is left out alone, and returns why. */
+  function droppedCopyReason(copy: unknown): string {
+    return expectDroppedEntry(withCopies([copy]), "copies[0]");
+  }
+
+  /**
+   * A copy using every field reads with each value as written, and a
+   * single `modifyPath` string read as one step.
+   *
+   * copies: [{ relativeTo: "repo", include: ["docs/**\/*"], exclude: ["docs/adrs/**"],
+   *   destination: "skills/about-widget-api/references/project-docs", verbatim: true, modifyPath: "docs/" }]
+   * // -> the same copy, modifyPath: [{ find: "docs/", replace: "" }]
+   */
+  it("should read a copy using every field", () => {
+    const copy = readCopy({
+      relativeTo: "repo",
+      include: ["docs/**/*"],
+      exclude: ["docs/adrs/**"],
+      destination: "skills/about-widget-api/references/project-docs",
+      verbatim: true,
+      modifyPath: "docs/",
+    });
+
+    expect(copy).toEqual({
+      relativeTo: "repo",
+      include: ["docs/**/*"],
+      exclude: ["docs/adrs/**"],
+      destination: "skills/about-widget-api/references/project-docs",
+      verbatim: true,
+      modifyPath: [{ find: "docs/", replace: "" }],
+    });
+  });
+
+  /**
+   * Only `include` and `destination` are required: `relativeTo` defaults to
+   * `repo`, `verbatim` to `false`, and `exclude` and `modifyPath` stay absent.
+   *
+   * { include: ["docs/**"], destination: "references" }
+   * // -> { relativeTo: "repo", include: ["docs/**"], destination: "references", verbatim: false }
+   */
+  it("should fill in the defaults of a copy", () => {
+    const copy = readCopy({ include: ["docs/**"], destination: "references" });
+
+    expect(copy).toEqual({ relativeTo: "repo", include: ["docs/**"], destination: "references", verbatim: false });
+    expect(copy).not.toHaveProperty("exclude");
+    expect(copy).not.toHaveProperty("modifyPath");
+  });
+
+  /**
+   * `copies` is optional: a manifest without it has no `copies` at all, and
+   * an empty list reads as an empty list.
+   *
+   * parseRecipeManifest(validManifest()).copies;  // -> undefined
+   */
+  it("should leave copies absent when the manifest has none, and keep an empty list", () => {
+    expect(parseRecipeManifest(validManifest(), SOURCE).copies).toBeUndefined();
+    expect(parseRecipeManifest(withCopies([]), SOURCE).copies).toEqual([]);
+  });
+
+  /**
+   * Several copies keep the order the manifest lists them in, since a later
+   * copy wins over an earlier one for the same path.
+   */
+  it("should keep the copies in manifest order", () => {
+    const { manifest } = parseWithIgnored(
+      withCopies([
+        { include: ["a/**"], destination: "one" },
+        { include: ["b/**"], destination: "two" },
+      ])
+    );
+
+    expect(manifest.copies!.map((copy) => copy.destination)).toEqual(["one", "two"]);
+  });
+
+  /**
+   * With `relativeTo: recipe`, patterns start at the recipe's folder and may
+   * climb out of it with leading `..` segments, in `include` and `exclude`.
+   *
+   * { relativeTo: "recipe", include: ["../../docs/**\/*"], exclude: ["../../docs/adrs/**"], destination: "refs" }
+   * // -> read as written
+   */
+  it("should accept leading '..' segments with relativeTo recipe", () => {
+    const copy = readCopy({ relativeTo: "recipe", include: ["../../docs/**/*", "partials/*.md"], exclude: ["../../docs/adrs/**"], destination: "refs" });
+
+    expect(copy.relativeTo).toBe("recipe");
+    expect(copy.include).toEqual(["../../docs/**/*", "partials/*.md"]);
+    expect(copy.exclude).toEqual(["../../docs/adrs/**"]);
+  });
+
+  /**
+   * With `relativeTo: repo` (or no `relativeTo`), a pattern that starts with
+   * `..` is refused, in `include` and in `exclude`, and the copy is left out
+   * with a reason naming the pattern.
+   *
+   * { include: ["../docs/**"], destination: "refs" }
+   * // -> copies[0] left out: "the pattern '../docs/**' starts with '..', which only a copy with 'relativeTo: recipe' accepts"
+   */
+  it("should refuse a leading '..' with relativeTo repo", () => {
+    expect(droppedCopyReason({ include: ["../docs/**"], destination: "refs" })).toBe(
+      "include[0]: the pattern '../docs/**' starts with '..', which only a copy with 'relativeTo: recipe' accepts"
+    );
+    expect(droppedCopyReason({ relativeTo: "repo", include: ["docs/**"], exclude: ["../x/**"], destination: "refs" })).toBe(
+      "exclude[0]: the pattern '../x/**' starts with '..', which only a copy with 'relativeTo: recipe' accepts"
+    );
+  });
+
+  /**
+   * Even with `relativeTo: recipe`, a `..` anywhere but the start of a
+   * pattern is refused: in the middle, or after a wildcard.
+   *
+   * { relativeTo: "recipe", include: ["../docs/../x"] }  // -> left out
+   * { relativeTo: "recipe", include: ["../*\/../x"] }    // -> left out
+   */
+  it("should refuse a '..' that is not a leading segment", () => {
+    const reason = "include[0]: an include pattern may hold '..' only as its leading segments, as in '../../docs/**'";
+
+    expect(droppedCopyReason({ relativeTo: "recipe", include: ["../docs/../x"], destination: "refs" })).toBe(reason);
+    expect(droppedCopyReason({ relativeTo: "recipe", include: ["docs/../x"], destination: "refs" })).toBe(reason);
+    expect(droppedCopyReason({ relativeTo: "recipe", include: ["../*/../x"], destination: "refs" })).toBe(reason);
+    expect(droppedCopyReason({ relativeTo: "recipe", include: ["**/.."], destination: "refs" })).toBe(reason);
+    expect(droppedCopyReason({ relativeTo: "recipe", include: ["docs/**"], exclude: ["../a/../b"], destination: "refs" })).toBe(
+      "exclude[0]: an exclude pattern may hold '..' only as its leading segments, as in '../../docs/**'"
+    );
+    expect(droppedCopyReason({ relativeTo: "recipe", include: ["../.."], destination: "refs" })).toBe(
+      "include[0]: an include pattern must name something after its leading '..' segments"
+    );
+  });
+
+  /**
+   * Every other refusal of a copy's fields leaves the copy out, with a reason
+   * that names the field and what is wrong.
+   */
+  it("should refuse a copy whose fields are not valid, naming the field", () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ destination: "refs" }, "include: Invalid input: expected array, received undefined"],
+      [{ include: [], destination: "refs" }, "include: must list at least one include pattern"],
+      [{ include: ["/etc/**"], destination: "refs" }, "include[0]: an include pattern must be relative, not absolute"],
+      [{ include: ["docs/**"] }, "destination: Invalid input: expected string, received undefined"],
+      [{ include: ["docs/**"], destination: "refs/*" }, "destination: the destination must be a plain path, with no glob characters"],
+      [{ include: ["docs/**"], destination: "../refs" }, "destination: the destination must not contain a '.' or '..' segment"],
+      [{ include: ["docs/**"], destination: "/refs" }, "destination: the destination must be relative, not absolute"],
+      [{ include: ["docs/**"], destination: "refs/" }, "destination: the destination must not end with a slash"],
+      [{ include: ["docs/**"], destination: "" }, "destination: the destination must not be empty"],
+      [{ include: ["docs/**"], destination: "refs", relativeTo: "project" }, "relativeTo: must be 'repo' or 'recipe'"],
+      [{ include: ["docs/**"], destination: "refs", verbatim: "yes" }, "verbatim: must be true or false"],
+      [{ include: ["docs/**"], destination: "refs", exclude: "docs/adrs/**" }, "exclude: Invalid input: expected array, received string"],
+    ];
+
+    for (const [copy, reason] of cases) {
+      expect(droppedCopyReason(copy), JSON.stringify(copy)).toBe(reason);
+    }
+  });
+
+  /**
+   * `exclude` is a plain list: an exclusion this Sous cannot read leaves the
+   * whole copy out, never only that exclusion, which would copy more files.
+   *
+   * { include: ["docs/**"], exclude: ["docs/adrs/**", "/abs"], destination: "refs" }
+   * // -> copies[0] left out whole
+   */
+  it("should leave the whole copy out when one exclusion is not valid", () => {
+    const { manifest, ignored } = parseWithIgnored(withCopies([{ include: ["docs/**"], exclude: ["docs/adrs/**", "/abs"], destination: "refs" }]));
+
+    expect(manifest.copies).toEqual([]);
+    expect(ignored.map((item) => `${item.kind} ${item.path}`)).toEqual(["entry copies[0]"]);
+  });
+
+  /**
+   * A copy this Sous cannot read is left out alone: the copies beside it, and
+   * the rest of the manifest, still read.
+   */
+  it("should leave out one bad copy and keep the others", () => {
+    const { manifest, ignored } = parseWithIgnored(
+      withCopies([
+        { include: ["a/**"], destination: "one" },
+        { include: ["b/**"], destination: "two", relativeTo: "elsewhere" },
+        { include: ["c/**"], destination: "three" },
+      ])
+    );
+
+    expect(manifest.copies!.map((copy) => copy.destination)).toEqual(["one", "three"]);
+    expect(ignored.map((item) => `${item.kind} ${item.path}`)).toEqual(["entry copies[1]"]);
+    expect(manifest.contents).toEqual(validManifest().contents);
+  });
+
+  /**
+   * A key a copy does not know is dropped and reported, and the copy still
+   * reads; so is one inside a `modifyPath` step.
+   *
+   * { include: ["a/**"], destination: "one", symlinks: true }
+   * // -> the copy without `symlinks`, one item: copies[0].symlinks
+   */
+  it("should drop an unknown key inside a copy and report it", () => {
+    const { manifest, paths } = parseWithIgnored(
+      withCopies([{ include: ["a/**"], destination: "one", symlinks: true, modifyPath: [{ find: "a/", case: "keep" }] }])
+    );
+
+    expect(manifest.copies).toEqual([
+      { relativeTo: "repo", include: ["a/**"], destination: "one", verbatim: false, modifyPath: [{ find: "a/", replace: "" }] },
+    ]);
+    expect([...paths].sort()).toEqual(["copies[0].modifyPath[0].case", "copies[0].symlinks"]);
+  });
+
+  describe("modifyPath", () => {
+    /**
+     * Each written form is read as a list of `{ find, replace }` steps: a
+     * plain string, a regular expression string, an object with or without
+     * `replace`, and a list of those, in the order written.
+     *
+     * modifyPath: ["docs/", "/-draft/g", { find: "/^(\\w+)\\//", replace: "$1-" }, { find: "x" }]
+     * // -> [{ find: "docs/", replace: "" }, { find: "/-draft/g", replace: "" },
+     * //     { find: "/^(\\w+)\\//", replace: "$1-" }, { find: "x", replace: "" }]
+     */
+    it("should read every form as a list of steps", () => {
+      const read = (modifyPath: unknown) => readCopy({ include: ["docs/**"], destination: "refs", modifyPath }).modifyPath;
+
+      expect(read("docs/")).toEqual([{ find: "docs/", replace: "" }]);
+      expect(read("/-draft/g")).toEqual([{ find: "/-draft/g", replace: "" }]);
+      expect(read({ find: "/^DOCS\\//i" })).toEqual([{ find: "/^DOCS\\//i", replace: "" }]);
+      expect(read({ find: "guides/", replace: "howto/" })).toEqual([{ find: "guides/", replace: "howto/" }]);
+      expect(read(["docs/", "/-draft/g", { find: "/^(\\w+)\\//", replace: "$1-" }, { find: "x" }])).toEqual([
+        { find: "docs/", replace: "" },
+        { find: "/-draft/g", replace: "" },
+        { find: "/^(\\w+)\\//", replace: "$1-" },
+        { find: "x", replace: "" },
+      ]);
+    });
+
+    /**
+     * A regular expression string that does not compile is refused, and the
+     * reason names the value, in any form: alone, as `find`, in a list. Bad
+     * flags do not compile either.
+     *
+     * modifyPath: "/(/"
+     * // -> copies[0] left out: "modifyPath: \"/(/\" is written as a regular expression, but it is not a valid one: ..."
+     */
+    it("should refuse a regular expression that does not compile, naming the value", () => {
+      for (const modifyPath of ["/(/", { find: "/(/" }, ["docs/", "/(/"], [{ find: "/(/", replace: "x" }]]) {
+        const reason = droppedCopyReason({ include: ["docs/**"], destination: "refs", modifyPath });
+        expect(reason, JSON.stringify(modifyPath)).toMatch(/^modifyPath(\[\d\])?(\.find)?: "\/\(\/" is written as a regular expression, but it is not a valid one: /);
+      }
+      expect(droppedCopyReason({ include: ["docs/**"], destination: "refs", modifyPath: "/a/gg" })).toMatch(/"\/a\/gg" is written as a regular expression/);
+    });
+
+    /**
+     * A step must say what it finds: an empty string, an empty list, an
+     * object without `find`, a `replace` that is not a string and a value of
+     * another type are refused.
+     */
+    it("should refuse a step that finds nothing, and a value of another type", () => {
+      const reason = (modifyPath: unknown) => droppedCopyReason({ include: ["docs/**"], destination: "refs", modifyPath });
+      const general = "modifyPath: must be a string, a regular expression written between slashes, an object with 'find' and an optional 'replace', or a list of those";
+
+      expect(reason("")).toBe("modifyPath: must not be empty");
+      expect(reason([])).toBe("modifyPath: must list at least one step");
+      expect(reason({ replace: "x" })).toMatch(/^modifyPath: /);
+      expect(reason({ find: "docs/", replace: 3 })).toBe("modifyPath: must be a string");
+      expect(reason(3)).toBe(general);
+      expect(reason(true)).toBe(general);
+    });
+  });
+
+  describe("expressions", () => {
+    /**
+     * `copies` holds plain values only, so every subscriber fetches the same
+     * files: an expression anywhere in it refuses the manifest, naming where
+     * it is, instead of leaving a copy out.
+     *
+     * copies: [{ $if: { expr: "x", then: { include: ["a/**"], destination: "one" } } }]
+     * // -> ConfigError: "copies[0]: holds an expression ('$if'); 'copies' takes plain values only, ..."
+     */
+    it("should refuse an expression anywhere in copies", () => {
+      const cases: Array<[unknown, string]> = [
+        [[{ $if: { expr: "x", then: { include: ["a/**"], destination: "one" } } }], "copies[0]: holds an expression ('$if')"],
+        [{ $if: { expr: "x", then: [] } }, "copies: holds an expression ('$if')"],
+        [[{ include: [{ $expr: "x" }], destination: "one" }], "copies[0].include[0]: holds an expression ('$expr')"],
+        [[{ include: ["a/**"], destination: { $file: "dest.txt" } }], "copies[0].destination: holds an expression ('$file')"],
+        [[{ include: ["a/**"], destination: "one", modifyPath: [{ find: { "$if:a": {}, $else: "x" } }] }], "copies[0].modifyPath[0].find: holds an expression ('$if:a', '$else')"],
+      ];
+
+      for (const [copies, where] of cases) {
+        const message = expectRejectMessage(withCopies(copies));
+        expect(message).toContain(`${where}; 'copies' takes plain values only, because every subscriber must fetch the same files`);
+      }
+    });
+  });
+
+  /**
+   * A Sous that predates copies (1.2.0 to 1.7.1) drops the key whole: the
+   * manifest without it reads with nothing left out, and the build brings in
+   * no copied files, while the whole manifest brings some.
+   */
+  it("should give the older outcome without copies", () => {
+    expectOlderOutcome({
+      content: withCopies([{ include: ["docs/**/*"], destination: "references", modifyPath: "docs/" }]),
+      newContent: [["copies"]],
+      read: (value) => {
+        const { manifest, ignored } = parseWithIgnored(value);
+        return { value: manifest, ignored };
+      },
+      outcome: (manifest) => (manifest.copies ?? []).flatMap((copy) => copy.include),
+      olderOutcome: [],
+    });
+  });
+});
+
+describe("parseRecipeCopy()", () => {
+  /**
+   * One copy as the config holds it reads the same as in a manifest, and a
+   * copy already read reads back unchanged, so the config contributor can
+   * check its own entries again.
+   *
+   * parseRecipeCopy({ include: ["docs/**"], destination: "refs", modifyPath: "docs/" }, "acme/widget copies[0]");
+   * // -> { relativeTo: "repo", include: ["docs/**"], destination: "refs", verbatim: false, modifyPath: [{ find: "docs/", replace: "" }] }
+   */
+  it("should read a copy, and read a copy already read unchanged", () => {
+    const copy = parseRecipeCopy({ include: ["docs/**"], destination: "refs", modifyPath: "docs/" }, "acme/widget copies[0]");
+
+    expect(copy).toEqual({ relativeTo: "repo", include: ["docs/**"], destination: "refs", verbatim: false, modifyPath: [{ find: "docs/", replace: "" }] });
+    expect(parseRecipeCopy(copy, "acme/widget copies[0]")).toEqual(copy);
+  });
+
+  /**
+   * A copy that is not valid throws a ConfigError naming the label and the
+   * field, rather than being left out: the caller decides what to do.
+   *
+   * parseRecipeCopy({ include: ["../x/**"], destination: "refs" }, "acme/widget copies[0]");
+   * // -> ConfigError: "Invalid copy at acme/widget copies[0]: ..."
+   */
+  it("should throw a ConfigError naming the label and the field", () => {
+    for (const value of [{ include: ["../x/**"], destination: "refs" }, { include: ["x/**"], destination: { $if: {} } }, "docs/**"]) {
+      try {
+        parseRecipeCopy(value, "acme/widget copies[0]");
+        throw new Error("expected parseRecipeCopy to throw");
+      } catch (error) {
+        expect(isConfigError(error)).toBe(true);
+        expect((error as Error).message).toMatch(/^Invalid copy at acme\/widget copies\[0\]:\n {2}- /);
+      }
+    }
   });
 });

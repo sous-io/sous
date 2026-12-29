@@ -160,6 +160,7 @@ export {
     stringifyRepoManifest,
 } from "./formats/repo-manifest.js";
 export { hashDirectory, hashDirectorySync, hashesEqual, isContentHash, recipeHash } from "./recipe-hash.js";
+export { compileModifyPath, copyLanding, copySourceOf, modifyPath } from "./copy-paths.js";
 export { mergeLinksMaps } from "./formats/links-map.js";
 export { storeEntryKey } from "./formats/store-entry.js";
 export {
@@ -194,8 +195,10 @@ export type { DependencyRefChecker, PossibleContentGroup } from "./formats/recip
 export {
     branchValues,
     CONTENT_KINDS,
+    COPY_RELATIVE_TO,
     isManifestExpression,
     parseRecipeContentGroup,
+    parseRecipeCopy,
     possibleContentGroups,
     possibleContentKinds,
     recommendationsOf,
