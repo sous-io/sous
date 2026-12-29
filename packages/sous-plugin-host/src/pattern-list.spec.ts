@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { minimatch } from "minimatch";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { compilePatternFinder, compilePatternList, isRegexSpelling } from "./pattern-list.js";
+import { compilePatternFinder, compilePatternList, compileRegexSpelling, isRegexSpelling, readRegexSpelling } from "./pattern-list.js";
 
 const isMatch = (key: string, pattern: string) => minimatch(key, pattern);
 
@@ -18,6 +18,108 @@ describe("isRegexSpelling()", () => {
         expect(isRegexSpelling("a/b")).toBe(false);
         expect(isRegexSpelling("//")).toBe(false);
         expect(isRegexSpelling("/a")).toBe(false);
+    });
+
+    /**
+     * A pattern list takes no flags: a string with letters after its closing slash is a glob.
+     *
+     * isRegexSpelling("/a/i"); // -> false
+     */
+    it("should not read flags as part of the /.../ spelling", () => {
+        expect(isRegexSpelling("/a/i")).toBe(false);
+        expect(isRegexSpelling("/a/i/")).toBe(true);
+    });
+});
+
+describe("readRegexSpelling()", () => {
+    /**
+     * A string between two slashes, with optional flag letters after the closing one, is taken
+     * apart into its expression and its flags.
+     *
+     * readRegexSpelling("/-draft/g");  // -> { source: "-draft", flags: "g" }
+     * readRegexSpelling("/^a/");       // -> { source: "^a", flags: "" }
+     */
+    it("should take a regular expression apart into its source and its flags", () => {
+        expect(readRegexSpelling("/-draft/g")).toEqual({ source: "-draft", flags: "g" });
+        expect(readRegexSpelling("/^a/")).toEqual({ source: "^a", flags: "" });
+        expect(readRegexSpelling("/^DOCS\\//dgimsuy")).toEqual({ source: "^DOCS\\/", flags: "dgimsuy" });
+    });
+
+    /**
+     * The last slash closes the expression, so a slash inside it needs no escape.
+     *
+     * readRegexSpelling("/a/b/i");  // -> { source: "a/b", flags: "i" }
+     */
+    it("should close the expression at the last slash", () => {
+        expect(readRegexSpelling("/a/b/i")).toEqual({ source: "a/b", flags: "i" });
+        expect(readRegexSpelling("/a/b/")).toEqual({ source: "a/b", flags: "" });
+    });
+
+    /**
+     * A string not written that way gives `undefined`: no leading slash, nothing between the
+     * slashes, or a letter after the closing slash that is not a flag.
+     *
+     * readRegexSpelling("docs/");  // -> undefined
+     * readRegexSpelling("/a/z");   // -> undefined
+     */
+    it("should give undefined for a string that is not written as a regular expression", () => {
+        expect(readRegexSpelling("docs/")).toBeUndefined();
+        expect(readRegexSpelling("//")).toBeUndefined();
+        expect(readRegexSpelling("//g")).toBeUndefined();
+        expect(readRegexSpelling("/a")).toBeUndefined();
+        expect(readRegexSpelling("/a/z")).toBeUndefined();
+        expect(readRegexSpelling("a/b/")).toBeUndefined();
+        expect(readRegexSpelling("")).toBeUndefined();
+    });
+
+    /**
+     * Taking a string apart never compiles it, so an expression that would not compile still
+     * comes back in parts.
+     *
+     * readRegexSpelling("/(/");  // -> { source: "(", flags: "" }
+     */
+    it("should not check that the expression compiles", () => {
+        expect(readRegexSpelling("/(/")).toEqual({ source: "(", flags: "" });
+    });
+});
+
+describe("compileRegexSpelling()", () => {
+    /**
+     * A string written as a regular expression compiles, with its flags.
+     *
+     * compileRegexSpelling("/^docs\\//i")!.test("DOCS/x");  // -> true
+     */
+    it("should compile the expression with its flags", () => {
+        const expression = compileRegexSpelling("/^docs\\//i")!;
+
+        expect(expression.source).toBe("^docs\\/");
+        expect(expression.flags).toBe("i");
+        expect(expression.test("DOCS/x")).toBe(true);
+        expect(compileRegexSpelling("/-draft/g")!.global).toBe(true);
+    });
+
+    /**
+     * A string not written as a regular expression gives `undefined`, never a pattern built from
+     * the text.
+     *
+     * compileRegexSpelling("docs/");  // -> undefined
+     */
+    it("should give undefined for a string that is not written as a regular expression", () => {
+        expect(compileRegexSpelling("docs/")).toBeUndefined();
+        expect(compileRegexSpelling("^a")).toBeUndefined();
+    });
+
+    /**
+     * An expression that does not compile throws the engine's SyntaxError, and so do repeated or
+     * conflicting flags.
+     *
+     * compileRegexSpelling("/(/");   // throws SyntaxError
+     * compileRegexSpelling("/a/gg"); // throws SyntaxError
+     */
+    it("should throw a SyntaxError for an expression or flags that do not compile", () => {
+        expect(() => compileRegexSpelling("/(/")).toThrow(SyntaxError);
+        expect(() => compileRegexSpelling("/a/gg")).toThrow(SyntaxError);
+        expect(() => compileRegexSpelling("/a/uv")).toThrow(SyntaxError);
     });
 });
 

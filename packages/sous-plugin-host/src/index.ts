@@ -75,7 +75,7 @@ export { compareBytewise, hasGlob, hostGlobs, staticBase, toGlobPattern, toPosix
 export { expandHome, homeDirectory } from "./home.js";
 export { createHttp, DEFAULT_HTTP_TIMEOUT_MS, HttpError } from "./http.js";
 export { createPackage, SOUS_PACKAGE_NAMES } from "./package-identity.js";
-export { compilePatternFinder, compilePatternList, isRegexSpelling, type GlobMatcher } from "./pattern-list.js";
+export { compilePatternFinder, compilePatternList, compileRegexSpelling, isRegexSpelling, readRegexSpelling, type GlobMatcher, type RegexSpelling } from "./pattern-list.js";
 export { createProcesses, NOT_FOUND_EXIT_CODE, ProcessError } from "./processes.js";
 export { KNOWN_READMES } from "./readmes.js";
 export {

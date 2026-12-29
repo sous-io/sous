@@ -6,6 +6,10 @@
  *
  * `recipes.memories.first` and `recipes.memories.exclude` match recipe keys this way, and
  * `compilation.varOverrides` matches output paths; this is the one implementation.
+ *
+ * Reading a regular expression written as a string, with optional flags after the closing slash
+ * (`/^docs\//i`), lives here too (`readRegexSpelling`, `compileRegexSpelling`), for every other
+ * value that takes one. A pattern list takes no flags: `/a/i` in a pattern list is a glob.
  */
 
 import { ConfigError } from "@sous-io/sous-plugin-api";
@@ -13,9 +17,57 @@ import { ConfigError } from "@sous-io/sous-plugin-api";
 /** Tells whether text matches a glob: `host.globs.isMatch`, in a plugin. */
 export type GlobMatcher = (text: string, pattern: string) => boolean;
 
-/** True when the string is written `/.../`, the spelling of a regular expression. */
+/** A regular expression written as a string, taken apart: `/^docs\//i` gives `{ source: "^docs\\/", flags: "i" }`. */
+export interface RegexSpelling {
+    /** The text between the slashes, never empty. */
+    readonly source: string;
+    /** The letters after the closing slash; `""` when there are none. */
+    readonly flags: string;
+}
+
+/** `/`, at least one character, `/`, then any of JavaScript's flag letters. */
+const REGEX_SPELLING = /^\/(.+)\/([dgimsuvy]*)$/s;
+
+/**
+ * Takes apart a string written as a regular expression: a slash, the expression, a slash, then
+ * optional flag letters (`d`, `g`, `i`, `m`, `s`, `u`, `v`, `y`). `undefined` when the string is
+ * not written that way. It does not check that the expression compiles; `compileRegexSpelling`
+ * does.
+ *
+ * ```ts
+ * readRegexSpelling("/-draft/g");  // -> { source: "-draft", flags: "g" }
+ * readRegexSpelling("docs/");      // -> undefined
+ * readRegexSpelling("//");         // -> undefined
+ * ```
+ */
+export function readRegexSpelling(text: string): RegexSpelling | undefined {
+    const match = REGEX_SPELLING.exec(text);
+
+    return match === null ? undefined : { source: match[1]!, flags: match[2]! };
+}
+
+/**
+ * The regular expression a string spells (see `readRegexSpelling`), or `undefined` when the string
+ * is not written as one.
+ *
+ * ```ts
+ * compileRegexSpelling("/^DOCS\\//i");  // -> /^DOCS\//i
+ * compileRegexSpelling("docs/");        // -> undefined
+ * compileRegexSpelling("/(/");          // throws SyntaxError
+ * ```
+ *
+ * @throws SyntaxError when the string is written as a regular expression that does not compile,
+ *   including repeated or conflicting flags (`/a/gg`, `/a/uv`).
+ */
+export function compileRegexSpelling(text: string): RegExp | undefined {
+    const spelling = readRegexSpelling(text);
+
+    return spelling === undefined ? undefined : new RegExp(spelling.source, spelling.flags);
+}
+
+/** True when the string is written `/.../` with no flags, the spelling of a regular expression in a pattern list. */
 export function isRegexSpelling(entry: string): boolean {
-    return entry.length >= 3 && entry.startsWith("/") && entry.endsWith("/");
+    return readRegexSpelling(entry)?.flags === "";
 }
 
 /**
@@ -34,7 +86,7 @@ function compileEntry(entry: string, where: string, isMatch: GlobMatcher): (text
     let expression: RegExp;
 
     try {
-        expression = new RegExp(entry.slice(1, -1));
+        expression = new RegExp(readRegexSpelling(entry)!.source);
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
 
