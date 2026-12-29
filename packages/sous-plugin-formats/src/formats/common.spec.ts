@@ -19,6 +19,7 @@ import {
   RUNNING_SOUS_VERSION,
   stringifyFormat,
   refKeySchema,
+  relativePathProblem,
   relativePathSchema,
   semverRangeSchema,
   semverVersionSchema,
@@ -228,6 +229,23 @@ describe("variableNameSchema", () => {
   });
 });
 
+describe("relativePathProblem()", () => {
+  /**
+   * The rule relativePathSchema checks, callable on any path: what is wrong with it, or
+   * undefined.
+   *
+   * relativePathProblem("x\\..\\guide.md");  // -> "must use forward slashes, never backslashes"
+   */
+  it("should say what is wrong with a path, or nothing", () => {
+    expect(relativePathProblem("guides/install.md")).toBeUndefined();
+    expect(relativePathProblem("x\\..\\guide.md")).toBe("must use forward slashes, never backslashes");
+    expect(relativePathProblem("a\u0000b")).toBe("must not contain a NUL character");
+    expect(relativePathProblem("D:guide.md")).toBe("must be relative, not absolute");
+    expect(relativePathProblem("docs/*.md", true)).toBeUndefined();
+    expect(relativePathProblem("../docs/*.md", true, { leadingParents: true })).toBeUndefined();
+  });
+});
+
 describe("relativePathSchema()", () => {
   const plain = relativePathSchema("a recipe path");
   const globbed = relativePathSchema("an include pattern", true);
@@ -253,6 +271,8 @@ describe("relativePathSchema()", () => {
       "recipes/./here",
       "recipes//here",
       "recipes/*",
+      "C:here",
+      "recipes/a\u0000b",
     ]) {
       expect(plain.safeParse(bad).success, `expected ${JSON.stringify(bad)} to fail`).toBe(
         false

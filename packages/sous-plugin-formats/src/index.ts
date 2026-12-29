@@ -192,6 +192,7 @@ export {
     formatObject,
     parseFormat,
     readFormat,
+    relativePathProblem,
 } from "./formats/common.js";
 export type { FormatInfo, FormatRead } from "./formats/common.js";
 export type { DependencyRefChecker, PossibleContentGroup } from "./formats/recipe-manifest.js";

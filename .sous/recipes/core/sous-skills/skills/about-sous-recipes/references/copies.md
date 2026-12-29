@@ -70,8 +70,9 @@ and the result goes under `destination`. For `relativeTo: recipe` that path star
 | `{ find: '/^docs\/(\w+)\//', replace: "$1-" }` (`find` a string or a regular expression, `replace` `string = ""`, captured groups allowed) | `references/guides-install-draft.md` |
 | `[docs/, { find: '/-draft(\.md)$/', replace: "$1" }]` (a list, applied in order) | `references/guides/install.md` |
 
-Write a regular expression in single quotes in YAML. A result that is empty, starts with `/` or holds a `..`
-segment is refused, naming the file.
+Write a regular expression in single quotes in YAML. A result that is empty, absolute, holds a backslash
+or a NUL, or holds an empty, `.` or `..` segment is refused, naming the file. A copied file whose own name
+holds a backslash is refused too (Windows reads it as a separator).
 
 ## Rules
 

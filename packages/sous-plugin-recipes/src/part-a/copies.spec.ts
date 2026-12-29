@@ -281,6 +281,26 @@ describe("RecipeCopiesService", () => {
             expect(listing.files.map((file) => file.repoPath)).toEqual(["a.md", "docs/sous.index.json", "sub/b.md"]);
         });
 
+        /**
+         * A file whose name holds a backslash (possible on Linux and macOS) is refused, naming the
+         * recipe and the path, since Windows reads the backslash as a separator and the file could
+         * land outside the recipe there. A fetch, which leaves out what it refuses, leaves it out.
+         *
+         * // docs/a\\..\\..\\b.md on disk
+         * list(...)  // -> ConfigError "... copies 'docs/a\\..\\..\\b.md', which is not a plain path: ..."
+         */
+        it("should refuse a file whose name holds a backslash", () => {
+            const root = tempRoot();
+            const name = "docs/a\\..\\..\\b.md";
+
+            write(root, { "docs/ok.md": "ok", [name]: "b" });
+
+            const list = () => service().list(input(root, [copy({ include: ["docs/*"], destination: "d" })], { tracked: false }));
+
+            expect(list).toThrow(`The recipe acme/widget copies '${name}', which is not a plain path: a repository path must use forward slashes, never backslashes.`);
+            expect(service().listSources({ root, sources: [{ include: ["docs/*"] }], tracked: false, links: "leave-out" }).map((file) => file.repoPath)).toEqual(["docs/ok.md"]);
+        });
+
         /** A symbolic link among the matched files is refused, naming the recipe and the path. */
         it("should refuse a symbolic link among the matched files", () => {
             const root = tempRoot();

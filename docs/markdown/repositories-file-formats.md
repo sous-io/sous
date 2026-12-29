@@ -351,7 +351,7 @@ contents:
 | `relativeTo` | no | `"repo"` (the default) or `"recipe"`: where the patterns start, the repository's root (for a project's own recipe, the project root) or the recipe's folder. Only `recipe` allows `..`, as leading segments only, and never above the repository's root |
 | `destination` | yes | The folder inside the recipe the files land in: a plain relative path, with no glob characters and no `.` or `..` segment |
 | `verbatim` | no | `false` (the default) treats the files as the recipe's own: `.tpl.` files rendered, others read for include lines. `true` writes each byte for byte under its own name, and a template that includes one gets its text as written |
-| `modifyPath` | no | A string removed from the start of each file's path, a regular expression written between slashes whose match is removed, `{ find, replace }`, or a list of these applied in order. It works on the whole path from where the patterns start, instead of the default path below the first matching pattern's fixed part. A result that is empty, starts with `/` or holds a `..` segment is refused |
+| `modifyPath` | no | A string removed from the start of each file's path, a regular expression written between slashes whose match is removed, `{ find, replace }`, or a list of these applied in order. It works on the whole path from where the patterns start, instead of the default path below the first matching pattern's fixed part. A result that is empty, absolute, holds a backslash or a NUL, or holds an empty, `.` or `..` segment is refused |
 
 - Only files git tracks are copied (every file on disk in a working copy that is not a git checkout), never a
   `.git` folder or the repository's `sous.index.json`.

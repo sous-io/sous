@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, type ServiceReader } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-git/types";
-import { copyGitPaths, copyLanding, copySourceMatches, copySourceOf } from "@sous-io/sous-plugin-formats";
+import { copyGitPaths, copyLanding, copySourceMatches, copySourceOf, relativePathProblem } from "@sous-io/sous-plugin-formats";
 import type { CopySource, HashedFile, RecipeCopy } from "@sous-io/sous-plugin-formats/types";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
 import type {
@@ -366,11 +366,11 @@ function mayBeCopied(repoPath: string): boolean {
  * still tracks but the working copy deleted, or a folder (a submodule). With `links: "leave-out"`,
  * also `undefined` for each file the default refuses.
  *
- * @throws ConfigError when the file is a symbolic link, when its real path leaves the root, or when
- *   it is reached through a linked folder.
+ * @throws ConfigError when the file is a symbolic link, when its real path leaves the root, when
+ *   it is reached through a linked folder, or when its repository path is not a plain relative path
+ *   (a backslash in a file name, which Windows reads as a separator).
  */
 function checkedSource(input: CopySourcesInput, repoPath: string, globs: CopiesDeps["globs"]): string | undefined {
-    const absolute = path.join(input.root, ...repoPath.split("/"));
     const refuse = (why: string, fix: string): undefined => {
         if (input.links === "leave-out") {
             return undefined;
@@ -378,6 +378,14 @@ function checkedSource(input: CopySourcesInput, repoPath: string, globs: CopiesD
 
         throw refused(input, repoPath, why, fix);
     };
+    // A name git or the disk gives may hold a backslash, which Windows reads as a separator.
+    const pathProblem = relativePathProblem(repoPath, true);
+
+    if (pathProblem !== undefined) {
+        return refuse(`is not a plain path: a repository path ${pathProblem}`, "A copy takes only files whose path uses forward slashes and no '.' or '..' segment; rename the file, or exclude it.");
+    }
+
+    const absolute = path.join(input.root, ...repoPath.split("/"));
     let stat: fs.Stats;
 
     try {

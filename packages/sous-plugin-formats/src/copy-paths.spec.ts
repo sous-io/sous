@@ -453,26 +453,33 @@ describe("copyLanding()", () => {
   });
 
   /**
-   * A `modifyPath` result that is empty, starts with `/` or holds a `..`
-   * segment is refused, naming the file, where it would land and the copy.
+   * A `modifyPath` result that is not a plain relative path (empty, absolute, with a drive
+   * prefix, a backslash, a NUL, or an empty, `.` or `..` segment) is refused, naming the file,
+   * where it would land and the copy. A backslash would let the path climb out on Windows.
    *
    * copyLanding({ include: ["docs/a.md"], modifyPath: [{ find: "docs/a.md" }] }, ...)("docs/a.md");
-   * // -> ConfigError: "The file 'docs/a.md' of acme/widget copies[0] would land at '' under 'references', which is empty. ..."
+   * // -> ConfigError: "The file 'docs/a.md' of acme/widget copies[0] would land at '' under 'references', but a landing path must not be empty. ..."
    */
-  it("should refuse a landing path that is empty, absolute or climbs", () => {
+  it("should refuse a landing path that is not a plain relative path", () => {
     const refusal = (find: string, replace: string, file: string, relativeTo: RecipeCopy["relativeTo"] = "repo") =>
       configErrorOf(() =>
         copyLanding(copy({ relativeTo, include: ["**/*"], modifyPath: [{ find, replace }] }), "recipes/widget", "acme/widget copies[0]")(file)
       );
 
     expect(refusal("docs/a.md", "", "docs/a.md")).toBe(
-      "The file 'docs/a.md' of acme/widget copies[0] would land at '' under 'references', which is empty.\n" +
-        "  Change the copy's 'modifyPath' so every file it copies keeps a relative path with no '..' segment."
+      "The file 'docs/a.md' of acme/widget copies[0] would land at '' under 'references', but a landing path must not be empty.\n" +
+        "  Change the copy's 'modifyPath' so every file it copies keeps a plain relative path: forward slashes, and no '.' or '..' segment."
     );
-    expect(refusal("docs", "/x", "docs/a.md")).toContain("would land at '/x/a.md' under 'references', which starts with '/'");
-    expect(refusal("docs/", "../", "docs/a.md")).toContain("would land at '../a.md' under 'references', which holds a '..' segment");
-    expect(refusal("/a/", "x/../", "docs/a.md")).toContain("which holds a '..' segment");
-    expect(refusal("x", "x", "recipes/x.md", "recipe")).toContain("would land at '../x.md' under 'references', which holds a '..' segment");
+    expect(refusal("docs", "/x", "docs/a.md")).toContain("would land at '/x/a.md' under 'references', but a landing path must be relative, not absolute");
+    expect(refusal("docs/", "../", "docs/a.md")).toContain("would land at '../a.md' under 'references', but a landing path must not contain a '.' or '..' segment");
+    expect(refusal("/a/", "x/../", "docs/a.md")).toContain("must not contain a '.' or '..' segment");
+    expect(refusal("x", "x", "recipes/x.md", "recipe")).toContain("would land at '../x.md' under 'references', but a landing path must not contain a '.' or '..' segment");
+    expect(refusal("/^/", "x\\..\\..\\..\\", "guide.md")).toContain("would land at 'x\\..\\..\\..\\guide.md' under 'references', but a landing path must use forward slashes, never backslashes");
+    expect(refusal("/^/", "C:", "guide.md")).toContain("must be relative, not absolute");
+    expect(refusal("/^/", "a\u0000", "guide.md")).toContain("must not contain a NUL character");
+    expect(refusal("/^/", "a//", "guide.md")).toContain("must not contain an empty path segment");
+    expect(refusal("/^/", "./", "guide.md")).toContain("must not contain a '.' or '..' segment");
+    expect(refusal("/\\.md$/", "/", "docs/a.md")).toContain("must not end with a slash");
   });
 
   /**
@@ -488,14 +495,14 @@ describe("copyLanding()", () => {
   });
 
   /**
-   * The destination's own spelling is normalized away, so two copies to one
-   * folder give equal paths for the same file.
+   * The destination and the path are joined with one slash. A `modifyPath` result spelled with a
+   * `.` or an empty segment is refused, not normalized (see the refusals above).
    *
    * copyLanding({ destination: "refs/docs", include: ["x/*"] }, ...)("x/a.md");  // -> "refs/docs/a.md"
    */
   it("should join the destination and the path with one slash", () => {
     expect(copyLanding(copy({ destination: "refs/docs", include: ["x/*"] }), "")("x/a.md")).toBe("refs/docs/a.md");
-    expect(copyLanding(copy({ destination: "refs", include: ["**/*"], modifyPath: [{ find: "x/", replace: "./y//" }] }), "")("x/a.md")).toBe("refs/y/a.md");
+    expect(copyLanding(copy({ destination: "refs", include: ["**/*"], modifyPath: [{ find: "x/", replace: "y/" }] }), "")("x/a.md")).toBe("refs/y/a.md");
   });
 
   /**

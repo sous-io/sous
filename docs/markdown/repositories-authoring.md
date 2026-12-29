@@ -375,11 +375,12 @@ below, the copy has `include: [docs/**/*.md]` and `destination: references`.
    `docs/guides/install-draft.md` lands at `references/guides/install.md`.
 
 Write a regular expression in single quotes in YAML, so its backslashes stay as they are. A result that is
-empty, starts with `/` or holds a `..` segment is refused, naming the file:
+empty, absolute (`/x`, `C:x`), holds a backslash or a NUL, or holds an empty, `.` or `..` segment is refused,
+naming the file:
 
 ```text
-The file 'docs/install.md' of core/example copies[0] would land at '' under 'references', which is empty.
-  Change the copy's 'modifyPath' so every file it copies keeps a relative path with no '..' segment.
+The file 'docs/install.md' of core/example copies[0] would land at '' under 'references', but a landing path must not be empty.
+  Change the copy's 'modifyPath' so every file it copies keeps a plain relative path: forward slashes, and no '.' or '..' segment.
 ```
 
 ### Rules to know
@@ -426,7 +427,8 @@ The file 'docs/install.md' of core/example copies[0] would land at '' under 'ref
 - **A copy stays inside its repository.** A pattern that climbs above the repository's root, and a matched file
   whose real path is outside it, are refused at release and at build, naming the recipe and the path. A symbolic
   link among the matched files is refused too, and so is a file reached through a linked folder; name the real
-  file or folder in the patterns instead:
+  file or folder in the patterns instead. A matched file whose name holds a backslash is refused as well, since
+  Windows reads the backslash as a separator; rename it, or exclude it:
 
   ```text
   The recipe core/example copies 'docs/link.md', which is a symbolic link.

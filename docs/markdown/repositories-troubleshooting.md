@@ -229,7 +229,7 @@ working copy, and names the recipe and the path:
 | `The recipe core/example copies 'docs/link.md', which is a symbolic link.` | A matched file is a link. Copy the file the link points at instead, or exclude the link |
 | `The recipe core/example copies 'shared/linked/own.md', which leaves the repository: its real path is ...` | A matched file's real path is outside the repository, through a linked folder. Copy files that live inside the repository |
 | `... which is reached through a symbolic link (its real path is ...)` | A matched file is inside the repository, but reached through a linked folder. Name the real folder in the copy's patterns |
-| `The file 'docs/install.md' of core/example copies[0] would land at '' under 'references', which is empty.` | `modifyPath` left nothing of the path (or a path starting with `/`, or holding `..`). Change `modifyPath` so every file keeps a relative path |
+| `The file 'docs/install.md' of core/example copies[0] would land at '' under 'references', but a landing path must not be empty.` | `modifyPath` left nothing of the path (or a path that is absolute, holds a backslash, or holds an empty, `.` or `..` segment). Change `modifyPath` so every file keeps a plain relative path |
 | `copies[0]: holds an expression ('$if'); 'copies' takes plain values only, because every subscriber must fetch the same files` | An expression in `copies` refuses the whole manifest. Write plain values |
 
 A copy with any other mistake (a missing `destination`, `relativeTo: project`, a `..` pattern without

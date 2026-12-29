@@ -11,7 +11,7 @@
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { compileRegexSpelling, hasGlob, hostGlobs, staticBase } from "@sous-io/sous-plugin-host";
-import { leadingParentCount } from "./formats/common.js";
+import { leadingParentCount, relativePathProblem } from "./formats/common.js";
 import { bytewiseCompare } from "./recipe-hash.js";
 import type { CopyGitPaths, CopySource, PathModification, RecipeCopy } from "./types.js";
 
@@ -118,7 +118,8 @@ export function copySourceMatches(source: { include: readonly string[]; exclude?
  * @param recipePath - The recipe folder's repository path.
  * @param label - What names the copy in an error: `acme/widget copies[0]`.
  * @throws ConfigError, from the function returned, when no include pattern matches the file, or
- *   when the path it would land at is empty, starts with `/` or holds a `..` segment; the message
+ *   when the path it would land at is not a plain relative path (`relativePathProblem`: empty,
+ *   absolute, a backslash, a NUL, an empty, `.` or `..` segment); the message
  *   names the file. From `copyLanding` itself, what `copySourceOf` and `compileModifyPath` throw.
  */
 export function copyLanding(copy: RecipeCopy, recipePath: string, label = DEFAULT_LABEL): (repoFile: string) => string {
@@ -128,16 +129,18 @@ export function copyLanding(copy: RecipeCopy, recipePath: string, label = DEFAUL
 
     return (repoFile) => {
         const placed = modify === undefined ? belowBase(repoFile, source.include, label) : modify(relativeFrom(start, repoFile));
-        const problem = landingProblem(placed);
+        const landing = path.posix.join(copy.destination, placed);
+        // The destination was checked with the manifest; the joined path is checked again, as a whole.
+        const problem = relativePathProblem(placed, true) ?? relativePathProblem(landing, true);
 
         if (problem !== undefined) {
             throw new ConfigError(
-                `The file '${repoFile}' of ${label} would land at '${placed}' under '${copy.destination}', ${problem}.\n` +
-                    "  Change the copy's 'modifyPath' so every file it copies keeps a relative path with no '..' segment."
+                `The file '${repoFile}' of ${label} would land at '${placed}' under '${copy.destination}', but a landing path ${problem}.\n` +
+                    "  Change the copy's 'modifyPath' so every file it copies keeps a plain relative path: forward slashes, and no '.' or '..' segment."
             );
         }
 
-        return path.posix.join(copy.destination, placed);
+        return landing;
     };
 }
 
@@ -270,23 +273,6 @@ export function copyGitPaths(sources: readonly CopySource[]): CopyGitPaths {
         sparseFolders: wholeTree ? undefined : [...folders].sort(bytewiseCompare),
         pathspecs: everything ? [] : [...pathspecs].sort(bytewiseCompare),
     };
-}
-
-/** Why a path cannot be placed under the destination, or `undefined` when it can. */
-function landingProblem(placed: string): string | undefined {
-    if (placed.length === 0) {
-        return "which is empty";
-    }
-
-    if (placed.startsWith("/")) {
-        return "which starts with '/'";
-    }
-
-    if (placed.split("/").includes("..")) {
-        return "which holds a '..' segment";
-    }
-
-    return undefined;
 }
 
 /** One step as a function on a path. */
