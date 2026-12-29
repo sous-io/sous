@@ -802,6 +802,35 @@ describe("submitRepo()", () => {
     });
 
     /**
+     * A file the recipe copies from elsewhere in the repository is part of the recipe: changing it
+     * alone touches the recipe, for the warning and for the changelog's list of recipes changed
+     * without a version raise.
+     *
+     * // copies docs/**\/*.md; the change edits docs/install.md only
+     * // -> refusing: ["core/example"]; changelog: "`core/example`: its files changed and its version is still 1.0.0"
+     */
+    it("should count a change to a file the recipe copies as a change to the recipe", async () => {
+      writeFile(
+        repo,
+        "recipes/core/example/sous.recipe.yaml",
+        "formatVersion: 1\nnamespace: core\nname: example\nversion: 1.0.0\nsubmissions:\n  allowed: false\n" +
+          "copies:\n  - include:\n      - docs/**/*.md\n    destination: references\n"
+      );
+      writeFile(repo, "docs/install.md", "# Install\n");
+      commitAll(repo, "copy the docs");
+      await commitCurrentIndex();
+      publishUpstream();
+      writeFile(repo, "docs/install.md", "# Install, edited\n");
+      commitAll(repo, "edit only the docs");
+      const { questions } = recordingQuestions();
+
+      const result = await submit(new FakeHost(), { questions });
+
+      expect(result.refusing.map((entry) => entry.key)).toEqual(["core/example"]);
+      expect(result.changelog).toContain("`core/example`: its files changed and its version is still 1.0.0");
+    });
+
+    /**
      * Declining sends nothing.
      */
     it("should send nothing when the contributor declines", async () => {
