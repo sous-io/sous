@@ -20,6 +20,7 @@ import { nextVersion } from "./bump.js";
 import { tagOfKey } from "@sous-io/sous-plugin-formats";
 import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import { listRecipeTags } from "./tags.js";
+import { hasCopies, taggedCopiesHash, workingCopies } from "../shared/copies.js";
 
 /** Which recipes a run may touch. */
 export interface ReleaseScope {
@@ -42,7 +43,7 @@ export interface RecipeState {
      */
     readonly lastTagged?: string;
     readonly lastTag?: string;
-    /** Whether its files differ from what that tag carries. */
+    /** Whether its files, or the files its copies bring in, differ from what that tag carries. */
     changed: boolean;
     /** Whether a tag exists for the declared version. */
     readonly currentVersionTagged: boolean;
@@ -378,12 +379,29 @@ async function readRecipeState(
     }
 
     // "Changed" is a content question, answered by hashing, as a consumer checks a cached copy.
+    const tag = tagOfKey(key, base);
     const workingHash = await tools.hash.hashDirectory(recipe.dir);
-    const taggedHash = await git.withTree(tagOfKey(key, base), recipe.path, (dir) => tools.hash.hashDirectory(dir));
+    const taggedHash = await git.withTree(tag, recipe.path, (dir) => tools.hash.hashDirectory(dir));
 
-    state.changed = !tools.hash.equal(workingHash, taggedHash);
+    state.changed = !tools.hash.equal(workingHash, taggedHash) || (await copiesChanged(tools, git, recipe, tag));
 
     return state;
+}
+
+/**
+ * Whether the files a recipe's copies bring in differ from what its tag recorded. Asked only when
+ * the folder is unchanged, so the manifest (and its copies) is the one the tag carries; a recipe
+ * without copies is never asked.
+ */
+async function copiesChanged(tools: AuthoringTools, git: RepoGit, recipe: ValidatedRecipe, tag: string): Promise<boolean> {
+    if (!hasCopies(recipe)) {
+        return false;
+    }
+
+    const working = await workingCopies(tools, git.rootDir, recipe);
+    const tagged = await taggedCopiesHash(tools, git, tag, recipe);
+
+    return working === undefined || tagged === undefined || !tools.hash.equal(working.hash, tagged);
 }
 
 /**

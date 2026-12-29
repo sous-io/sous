@@ -21,7 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import type { DependencyKind, IndexDependency, IndexFile, IndexRecipe, IndexRecommendation, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
+import type { DependencyKind, IndexCopies, IndexDependency, IndexFile, IndexRecipe, IndexRecommendation, IndexRetiredRecipe, IndexVersion } from "@sous-io/sous-plugin-formats/types";
 import type { DeclaredDependencies, DeclaredDependency, RepoSnapshot, SettledDependency, SettledRecommendation, SnapshotRecipe, TreeReader, VersionDescription } from "@sous-io/sous-plugin-recipes/types";
 import type { ReleaseProblem } from "../types.js";
 import type { AuthoringTools } from "../tools.js";
@@ -31,6 +31,7 @@ import { INDEX_FILE, indexContentsWarning, toPosix, type RepoValidation, type Va
 import { recommendationsOf, tagFor } from "@sous-io/sous-plugin-formats";
 import type { RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import { groupTagsByKey, listRecipeTags } from "./tags.js";
+import { hasCopies, taggedCopies, taggedCopiesHash, workingCopies, type RecipeWithCopies } from "../shared/copies.js";
 
 /** A version ready to publish with no tag yet. */
 export interface PendingRelease {
@@ -39,6 +40,8 @@ export interface PendingRelease {
     readonly version: string;
     readonly tag: string;
     readonly hash: string;
+    /** What the version records about its copies; absent for a recipe without copies. */
+    readonly copies?: IndexCopies;
 }
 
 /** What one regeneration produced. */
@@ -174,7 +177,10 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
 
             const taggedHash = await git.withTree(tagName, recipe.path, (dir) => tools.hash.hashDirectory(dir));
             const published = existingVersions[version];
-            const sameFiles = tools.hash.equal(taggedHash, workingHash);
+            const sameFolder = tools.hash.equal(taggedHash, workingHash);
+            // Only an unchanged folder holds the manifest the tag carries, so only then are the copies compared.
+            const copies = sameFolder ? await compareTaggedCopies(tools, git, rootDir, tagName, recipe) : undefined;
+            const sameFiles = sameFolder && (copies === undefined || copies.same);
 
             if (published !== undefined && !tools.hash.equal(published.hash, taggedHash)) {
                 problems.push({
@@ -192,6 +198,21 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                     versions[version] = { ...published, ...(await releasedAtOf(git, tagName)) };
                 }
 
+                if (copies !== undefined && published.copies !== undefined && copies.tagged !== undefined && !tools.hash.equal(published.copies.hash, copies.tagged)) {
+                    problems.push({
+                        level: "error",
+                        recipe: key,
+                        where: `${INDEX_FILE} recipes['${key}'].versions['${version}'].copies`,
+                        message:
+                            `the index records a different hash for the files this version's copies bring in from the one the tag ` +
+                            `'${tagName}' carries. A published version never changes, so either the tag was moved or the index was ` +
+                            `edited; restore whichever is wrong before releasing again.`,
+                    });
+                } else if (copies !== undefined && copies.same && published.copies === undefined) {
+                    // Released by a Sous that recorded no copies; the tag holds the files, so the entry regains them.
+                    versions[version] = { ...versions[version]!, copies: copies.working };
+                }
+
                 // An entry with no dependencies at all was published before sous recorded them.
                 if (sameFiles && published.dependencies !== undefined) {
                     problems.push(...checkRecordedDependencies(key, version, published.dependencies, declared));
@@ -202,7 +223,7 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                 }
 
                 if (sameFiles) {
-                    problems.push(...checkRecordedLists(key, version, published, recipe));
+                    problems.push(...checkRecordedLists(key, version, published, recipe, copies?.working));
                 }
             }
 
@@ -210,25 +231,19 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                 // A scoped release leaves unpublished changes in recipes it is not publishing.
                 const publishingThis = options.publishing === undefined || Object.hasOwn(publishing, key);
 
-                problems.push({
-                    level: publishingThis ? "error" : "warning",
-                    recipe: key,
-                    where,
-                    message: publishingThis
-                        ? `version ${version} was already published as the tag '${tagName}', and the files in this folder ` +
-                          `no longer match what that tag carries. A published version never changes: bump the version in ` +
-                          `this manifest, or with 'sous repo release --bump patch'.`
-                        : `version ${version} is published as the tag '${tagName}', and this folder has changed since. Those ` +
-                          `changes are outside this release, so they stay unpublished; release '${key}' to publish them.`,
-                });
+                problems.push(changedSinceTag(key, version, tagName, where, publishingThis, sameFolder ? "copies" : "folder"));
             }
         } else {
             // No tag yet: one this run is about to cut, or one a release commit recorded and CI will tag.
             const published = existingVersions[version];
+            let copies: IndexCopies | undefined;
 
             if (options.publishing?.[key] === version || published !== undefined) {
                 // A version a release commit recorded keeps the contents it was recorded with, or none.
                 const contents = published === undefined ? await tools.published.contentsOf(tools.published.workingTree(rootDir), recipe) : published.contents;
+
+                // The tag is cut on the commit that carries this, so the copies are what the working tree holds, as the hash is.
+                copies = await workingCopies(tools, rootDir, recipe);
 
                 versions[version] = {
                     hash: workingHash,
@@ -237,10 +252,11 @@ export async function buildIndex(tools: AuthoringTools, git: RepoGit, options: B
                     releasedAt: published?.releasedAt ?? now.toISOString(),
                     ...tools.published.describeVersion(validation, recipe, { declared, publishing, ...(options.settled === undefined ? {} : { settled: options.settled }) }),
                     ...(contents === undefined ? {} : { contents }),
+                    ...(copies === undefined ? {} : { copies }),
                 };
             }
 
-            pending.push({ key, path: recipe.path, version, tag: tagName, hash: workingHash });
+            pending.push({ key, path: recipe.path, version, tag: tagName, hash: workingHash, ...(copies === undefined ? {} : { copies }) });
         }
 
         if (Object.keys(versions).length > 0) {
@@ -338,9 +354,11 @@ export function describeIndexDrift(existing: IndexFile | undefined, rebuilt: Ind
             lines.push(`the description of '${key}' has changed since the index was written`);
         }
 
-        for (const version of Object.keys(recipe.versions)) {
+        for (const [version, entry] of Object.entries(recipe.versions)) {
             if (!Object.hasOwn(before.versions, version)) {
                 lines.push(`version ${version} of '${key}' is missing from the index`);
+            } else if (entry.copies !== undefined && before.versions[version]!.copies === undefined) {
+                lines.push(`version ${version} of '${key}' copies files from elsewhere in this repository, and the index does not record them yet`);
             }
         }
     }
@@ -445,8 +463,12 @@ function checkRecordedRecommendations(key: string, version: string, recorded: re
     ];
 }
 
-/** The lists the index records for a published version must still equal its manifest's. */
-function checkRecordedLists(key: string, version: string, published: IndexVersion, recipe: ValidatedRecipe): ReleaseProblem[] {
+/**
+ * The lists the index records for a published version must still equal its manifest's: `depends`,
+ * `subscribes`, `recommends`, and the patterns of its copies (`copies` is the working tree's, which
+ * an unchanged folder makes the tag's).
+ */
+function checkRecordedLists(key: string, version: string, published: IndexVersion, recipe: ValidatedRecipe, copies?: IndexCopies): ReleaseProblem[] {
     const differences: string[] = [];
 
     for (const list of ["depends", "subscribes"] as const) {
@@ -475,6 +497,17 @@ function checkRecordedLists(key: string, version: string, published: IndexVersio
 
         if (JSON.stringify(recorded) !== JSON.stringify(declared)) {
             differences.push(`'recommends': the index records [${recorded.map(describe).join(", ")}], and the manifest declares [${declared.map(describe).join(", ")}]`);
+        }
+    }
+
+    if (published.copies !== undefined) {
+        // Key by key, since an index read back from its file may hold a source's keys in another order.
+        const describe = (sources: IndexCopies["sources"]): string =>
+            sources.map((source) => JSON.stringify({ include: source.include, ...(source.exclude === undefined ? {} : { exclude: source.exclude }) })).join(", ");
+        const declared = copies?.sources ?? [];
+
+        if (describe(published.copies.sources) !== describe(declared)) {
+            differences.push(`'copies': the index records the sources [${describe(published.copies.sources)}], and the manifest declares [${describe(declared)}]`);
         }
     }
 
@@ -689,9 +722,14 @@ async function rebuildTaggedVersion(
 
     if (snapshot !== undefined && tagged !== undefined) {
         const contents = reader === undefined ? undefined : await tools.published.contentsOf(reader, tagged);
-        const description = { ...tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) }), ...(contents === undefined ? {} : { contents }) };
+        const copies = await rebuildCopies(tools, git, tag, tagged, where);
+        const description = {
+            ...tools.published.describeVersion(snapshot, tagged, { ...(settled === undefined ? {} : { settled }) }),
+            ...(contents === undefined ? {} : { contents }),
+            ...(copies.copies === undefined ? {} : { copies: copies.copies }),
+        };
 
-        return { hash, path: recipePath, ...summary, description, problems: [] };
+        return { hash, path: recipePath, ...summary, description, problems: copies.problems };
     }
 
     return {
@@ -708,6 +746,89 @@ async function rebuildTaggedVersion(
                     `could not read the recipe at that tag.\n  ${reason}`,
             },
         ],
+    };
+}
+
+/**
+ * What a tagged version being rebuilt records about its copies, from a checkout of the tag; none
+ * for a recipe without copies. Copied files that cannot be listed there leave the field out, with
+ * a warning, so the rest of the version is still recorded.
+ */
+async function rebuildCopies(tools: AuthoringTools, git: RepoGit, tag: RecipeTag, tagged: RecipeWithCopies, where: string): Promise<{ copies?: IndexCopies; problems: ReleaseProblem[] }> {
+    try {
+        const copies = await taggedCopies(tools, git, tag.tag, tagged);
+
+        return { ...(copies === undefined ? {} : { copies }), problems: [] };
+    } catch (error) {
+        return {
+            problems: [
+                {
+                    level: "warning",
+                    recipe: tagged.key,
+                    where,
+                    message:
+                        `version ${tag.version} was rebuilt from the tag '${tag.tag}' without the files its copies bring in, because ` +
+                        `sous could not list them at that tag, so a subscriber builds it without them.\n  ${describeError(error)}`,
+                },
+            ],
+        };
+    }
+}
+
+/** The copies of a tagged version compared with the working tree's; `undefined`, reading nothing, for a recipe without copies. */
+interface ComparedCopies {
+    /** What the working tree's copies record. */
+    readonly working: IndexCopies;
+    /** The copies hash the tag records; `undefined` when the recipe at the tag has none. */
+    readonly tagged?: string;
+    /** Whether the two agree. */
+    readonly same: boolean;
+}
+
+async function compareTaggedCopies(tools: AuthoringTools, git: RepoGit, rootDir: string, tag: string, recipe: ValidatedRecipe): Promise<ComparedCopies | undefined> {
+    if (!hasCopies(recipe)) {
+        return undefined;
+    }
+
+    const working = (await workingCopies(tools, rootDir, recipe))!;
+    const tagged = await taggedCopiesHash(tools, git, tag, recipe);
+
+    return { working, ...(tagged === undefined ? {} : { tagged }), same: tagged !== undefined && tools.hash.equal(working.hash, tagged) };
+}
+
+/**
+ * The problem for a published version whose files changed since its tag: an error when this run
+ * publishes the recipe, a warning when a scoped release leaves it alone. `changed` says what
+ * changed: the recipe's folder, or (its folder unchanged) a file its copies bring in.
+ */
+function changedSinceTag(key: string, version: string, tag: string, where: string, publishingThis: boolean, changed: "folder" | "copies"): ReleaseProblem {
+    const level = publishingThis ? "error" : "warning";
+
+    if (changed === "copies") {
+        return {
+            level,
+            recipe: key,
+            where,
+            message: publishingThis
+                ? `version ${version} was already published as the tag '${tag}', and a file its copies bring in from elsewhere in ` +
+                  `this repository has changed since. A published version never changes: bump the version in this manifest, or ` +
+                  `with 'sous repo release --bump patch'.`
+                : `version ${version} is published as the tag '${tag}', and a file its copies bring in from elsewhere in this ` +
+                  `repository has changed since. That change is outside this release, so it stays unpublished; release '${key}' ` +
+                  `to publish it.`,
+        };
+    }
+
+    return {
+        level,
+        recipe: key,
+        where,
+        message: publishingThis
+            ? `version ${version} was already published as the tag '${tag}', and the files in this folder ` +
+              `no longer match what that tag carries. A published version never changes: bump the version in ` +
+              `this manifest, or with 'sous repo release --bump patch'.`
+            : `version ${version} is published as the tag '${tag}', and this folder has changed since. Those ` +
+              `changes are outside this release, so they stay unpublished; release '${key}' to publish them.`,
     };
 }
 

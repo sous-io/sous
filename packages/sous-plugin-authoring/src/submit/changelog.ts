@@ -14,7 +14,7 @@ import { IntentOutput, ItemList, ReportEntryStyle, TextBlock, type Reporter } fr
 import type { AuthoringTools } from "../tools.js";
 import type { RepoGit } from "../shared/git.js";
 import { MANIFEST_EXTENSIONS, type PublishableRecipeManifest, type RepoValidation } from "../shared/repository.js";
-import { pathsInside } from "../release/submissions.js";
+import { pathsOfRecipe, type CopiesOwners } from "../release/submissions.js";
 
 /** The manifests as they stood at one commit. */
 export interface ManifestSnapshot {
@@ -128,8 +128,10 @@ export function buildChangelog(input: {
     changedPaths: readonly string[];
     /** The variable comparison, `recipes.published`'s `compareVariables`. */
     compareVariables: VariableComparer;
+    /** Which recipes a changed file belongs to through their copies (`recipes.copies`). */
+    owners: CopiesOwners;
 }): Changelog {
-    const { baseBranch, base, head, changedPaths, compareVariables } = input;
+    const { baseBranch, base, head, changedPaths, compareVariables, owners } = input;
     const changelog: Changelog = {
         baseBranch,
         compared: base !== undefined,
@@ -165,7 +167,7 @@ export function buildChangelog(input: {
 
         if (from !== to) {
             changelog.versionChanges.push({ key, from, to });
-        } else if (pathsInside(entry.path, changedPaths).length > 0) {
+        } else if (pathsOfRecipe(owners, { key, ...entry }, changedPaths).length > 0) {
             changelog.unraised.push({ key, version: to });
         }
 

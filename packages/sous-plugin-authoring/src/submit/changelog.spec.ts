@@ -30,6 +30,8 @@ import {
 const tools = testTools();
 /** The comparison `recipes.published` owns, which `repo submit` hands the changelog. */
 const compareVariables = (before: readonly VariableDefinition[], after: readonly VariableDefinition[]) => tools.published.compareVariables(before, after);
+/** The owner of which recipe a copied file belongs to, which `repo submit` hands the changelog too. */
+const owners = tools;
 const parseRecipeManifest = (value: unknown, label: string) => recipeManifestParser.parse(value, label);
 const parseRepoManifest = (value: unknown, label: string) => repoManifestParser.parse(value, label);
 const validateRepo = (dir: string) => validate(tools, dir);
@@ -105,7 +107,7 @@ describe("buildChangelog()", () => {
       baseBranch: "main",
       base,
       head,
-      compareVariables, changedPaths: ["recipes/core/kept/skills/one.md"],
+      compareVariables, owners, changedPaths: ["recipes/core/kept/skills/one.md"],
     });
 
     expect(changelog.recipesAdded).toEqual([
@@ -133,7 +135,7 @@ describe("buildChangelog()", () => {
       baseBranch: "main",
       base: undefined,
       head: snapshot(["core"], [recipe("core/x", "1.0.0")]),
-      compareVariables, changedPaths: [],
+      compareVariables, owners, changedPaths: [],
     });
 
     expect(changelog.compared).toBe(false);
@@ -151,7 +153,7 @@ describe("buildChangelog()", () => {
       baseBranch: "main",
       base: snapshot(["core"], [recipe("core/new", "1.0.0"), recipe("core/old", "0.3.0")]),
       head: { ...head, repo: { ...head.repo, retired: { "core/old": { replacements: ["core/new", "github://acme/recipes/tools/old"] } } } },
-      compareVariables, changedPaths: [],
+      compareVariables, owners, changedPaths: [],
     });
 
     expect(changelog.recipesRemoved).toEqual([{ key: "core/old", version: "0.3.0", replacements: ["core/new", "github://acme/recipes/tools/old"] }]);
@@ -178,7 +180,7 @@ describe("buildChangelog() variables", () => {
       baseBranch: "main",
       base: snapshot([variable("gone"), variable("reworded")]),
       head: snapshot([variable("reworded", { prompt: "Say it differently?" })]),
-      compareVariables,
+      compareVariables, owners,
       changedPaths: [],
     });
 
@@ -198,7 +200,7 @@ describe("changelogOutputs()", () => {
     const reporter = new BufferedReporter();
     const base = snapshot(["core"], [recipe("core/x", "1.0.0", { variables: [variable("gone")] })]);
     const head = snapshot(["core"], [recipe("core/x", "2.0.0")]);
-    const changelog = buildChangelog({ baseBranch: "main", base, head, compareVariables, changedPaths: [] });
+    const changelog = buildChangelog({ baseBranch: "main", base, head, compareVariables, owners, changedPaths: [] });
     const outputs = changelogOutputs(changelog);
 
     reportChangelogWarnings(reporter, changelog);
@@ -219,7 +221,7 @@ describe("renderChangelog()", () => {
     const head = snapshot(["core"], [recipe("core/x", "2.0.0")]);
 
     const text = renderChangelog(
-      buildChangelog({ baseBranch: "main", base, head, compareVariables, changedPaths: [] })
+      buildChangelog({ baseBranch: "main", base, head, compareVariables, owners, changedPaths: [] })
     );
 
     expect(text).toContain("## What merging this changes");
@@ -238,7 +240,7 @@ describe("renderChangelog()", () => {
     const same = snapshot(["core"], [recipe("core/x", "1.0.0")]);
 
     const text = renderChangelog(
-      buildChangelog({ baseBranch: "main", base: same, head: same, compareVariables, changedPaths: [] })
+      buildChangelog({ baseBranch: "main", base: same, head: same, compareVariables, owners, changedPaths: [] })
     );
 
     expect(text).toContain("Merging changes no recipe, namespace, version or variable.");
@@ -260,7 +262,7 @@ describe("renderChangelog()", () => {
         baseBranch: "main",
         base: same,
         head: same,
-        compareVariables, changedPaths: ["recipes/core/x/skills/one.md"],
+        compareVariables, owners, changedPaths: ["recipes/core/x/skills/one.md"],
       })
     );
 
@@ -278,7 +280,7 @@ describe("composeProposalBody()", () => {
    */
   it("should put the description before the changelog", async () => {
     const same = snapshot(["core"], [recipe("core/x", "1.0.0")]);
-    const changelog = buildChangelog({ baseBranch: "main", base: same, head: same, compareVariables, changedPaths: [] });
+    const changelog = buildChangelog({ baseBranch: "main", base: same, head: same, compareVariables, owners, changedPaths: [] });
 
     expect(composeProposalBody("  Why this matters.  ", changelog)).toMatch(
       /^Why this matters\.\n\n## What merging this changes/

@@ -501,10 +501,13 @@ describe("checkManifestFeatures()", () => {
     });
 
     /** The features are listed with the first sous that reads each. */
-    it("should list recommends from 1.2.0, priority from 1.4.0 and allowEmpty from 1.5.0", () => {
-        expect(MANIFEST_FEATURES.map((feature) => feature.since)).toEqual(["1.2.0", "1.4.0", "1.5.0"]);
+    it("should list recommends from 1.2.0, priority from 1.4.0, allowEmpty from 1.5.0 and copies from 1.8.0", () => {
+        expect(MANIFEST_FEATURES.map((feature) => feature.since)).toEqual(["1.2.0", "1.4.0", "1.5.0", "1.8.0"]);
         expect(manifestFeatureWarning("core/user", MANIFEST_FEATURES[0]!)).toBe(
             "'core/user' uses 'recommends', which only sous 1.2.0 or later can read. A subscriber on an older sous cannot read this recipe's manifest at all, so every subscriber needs sous 1.2.0 or later.",
+        );
+        expect(manifestFeatureWarning("core/user", MANIFEST_FEATURES[3]!)).toBe(
+            "'core/user' uses 'copies', which only sous 1.8.0 or later reads. A subscriber on a sous older than 1.2.0 cannot read this recipe's manifest at all, and one on sous 1.2.0 or later but older than 1.8.0 drops 'copies' and builds this recipe without the files they bring in.",
         );
     });
 });

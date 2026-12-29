@@ -15,7 +15,7 @@ import { checkSubmissions as check, pathsInside, recipesRefusingSubmissions, sub
 
 const tools = testTools();
 const validateRepo = (dir: string) => validate(tools, dir);
-const checkSubmissions = async (validation: Promise<RepoValidation>) => check(new RepoGit(realGit(), repo), await validation);
+const checkSubmissions = async (validation: Promise<RepoValidation>) => check(new RepoGit(realGit(), repo), await validation, tools);
 
 let tmp: TmpDir;
 let repo: string;
@@ -114,10 +114,11 @@ describe("recipesRefusingSubmissions()", () => {
     const validation = await validateRepo(repo);
 
     expect(
-      recipesRefusingSubmissions(validation, [
-        "recipes/core/first/skills/one.md",
-        "recipes/core/second/skills/two.md",
-      ])
+      recipesRefusingSubmissions(
+        validation,
+        ["recipes/core/first/skills/one.md", "recipes/core/second/skills/two.md"],
+        tools
+      )
     ).toEqual([
       {
         key: "core/first",
@@ -127,7 +128,7 @@ describe("recipesRefusingSubmissions()", () => {
         changed: ["recipes/core/first/skills/one.md"],
       },
     ]);
-    expect(recipesRefusingSubmissions(validation, ["recipes/core/second/skills/two.md"])).toEqual(
+    expect(recipesRefusingSubmissions(validation, ["recipes/core/second/skills/two.md"], tools)).toEqual(
       []
     );
   });

@@ -19,7 +19,7 @@ import type {
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
-import type { ProjectActiveRecipe, RecipesDeclarations, RecipesLinks, RecipesPublished, RepositoryHostContext } from "@sous-io/sous-plugin-recipes/types";
+import type { ProjectActiveRecipe, RecipesCopies, RecipesDeclarations, RecipesLinks, RecipesPublished, RepositoryHostContext } from "@sous-io/sous-plugin-recipes/types";
 import type { RefsFormat, RefsLocations, RefsPicker, RefsResolver } from "@sous-io/sous-plugin-refs/types";
 import type { VariablesNames } from "@sous-io/sous-plugin-variables/types";
 
@@ -44,6 +44,8 @@ export interface AuthoringTools {
     readonly names: VariablesNames;
     /** The facts a repository publishes (`recipes.published`). */
     readonly published: RecipesPublished;
+    /** The files recipes' `copies` bring in, and which recipes own a repository path (`recipes.copies`). */
+    readonly copies: RecipesCopies;
     /** What the parsers left out because this Sous does not know it (`formats.ignored`). */
     readonly ignored: FormatsIgnored;
     readonly entities: EntityReader;
@@ -109,6 +111,7 @@ export function toolsFrom(ctx: Context): AuthoringTools {
     const locations = lazy(() => services.get("refs.locations"));
     const names = lazy(() => services.get("variables.names"));
     const published = lazy(() => services.get("recipes.published"));
+    const copies = lazy(() => services.get("recipes.copies"));
     const ignored = lazy(() => services.get("formats.ignored"));
     const declarations = lazy(() => (services.has("recipes.declarations") ? services.get("recipes.declarations") : undefined));
 
@@ -151,6 +154,9 @@ export function toolsFrom(ctx: Context): AuthoringTools {
         },
         get published() {
             return published();
+        },
+        get copies() {
+            return copies();
         },
         get ignored() {
             return ignored();

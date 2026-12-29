@@ -271,6 +271,13 @@ export class RepoGit {
         return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
     }
 
+    /** The message of an annotated tag, or `undefined` for a lightweight tag or one that does not exist. */
+    async tagMessage(tag: string): Promise<string | undefined> {
+        const message = await this.tryRun(["for-each-ref", "--format=%(contents)", `refs/tags/${tag}`]);
+
+        return message === undefined || message === "" ? undefined : message;
+    }
+
     /**
      * Checks the tree at a ref out into a temporary linked worktree, hands the caller one folder
      * inside it, and cleans up afterwards.

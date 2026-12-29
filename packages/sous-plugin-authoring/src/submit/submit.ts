@@ -337,7 +337,7 @@ export async function submitRepo(
 
     // --- Recipes that take no proposals -------------------------------------------------------
 
-    const refusing = recipesRefusingSubmissions(validation, changedPaths);
+    const refusing = recipesRefusingSubmissions(validation, changedPaths, tools);
     const refusingFacts = refusing.map((recipe) => ({ key: recipe.key, path: recipe.path, ...(recipe.instead === undefined ? {} : { instead: recipe.instead }) }));
 
     const cancelled = (reason: string): RepoSubmitResult => {
@@ -443,6 +443,7 @@ export async function submitRepo(
         head: snapshotOf(validation),
         changedPaths,
         compareVariables: (before, after) => tools.published.compareVariables(before, after),
+        owners: tools,
     });
     const rendered = renderChangelog(changelog);
 

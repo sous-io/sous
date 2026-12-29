@@ -12,6 +12,7 @@ import type {} from "@sous-io/sous-plugin-config-files/types";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type {
     CheckoutFlags,
+    CopyCollision,
     ProposalStatus,
     ProposalSummary,
     PublishedProblem,
@@ -40,6 +41,43 @@ export interface ReleasePlanEntry {
     readonly hash: string;
     /** The changelog lines written for it. */
     readonly changelog: readonly string[];
+}
+
+/** One file a recipe's copy ships, as `repo release --check` lists it. */
+export interface ReleaseCopiedFile {
+    /** Its path in the repository: relative, `/` separators. */
+    readonly repoPath: string;
+    /** Where it lands inside the recipe folder. */
+    readonly path: string;
+    /** Its size in bytes. */
+    readonly size: number;
+}
+
+/** One copy of a recipe, as `repo release --check` lists it. */
+export interface ReleaseCopy {
+    /** Its place in the manifest's `copies`, from 0. */
+    readonly index: number;
+    /** The folder inside the recipe its files land in. */
+    readonly destination: string;
+    /** The files it ships (collisions settled), bytewise by landing path. */
+    readonly files: readonly ReleaseCopiedFile[];
+    /** The files' total size in bytes. */
+    readonly size: number;
+    /** True when no `contents` entry publishes any of its files; templates of the recipe can still include them. */
+    readonly unpublished: boolean;
+    /** Its files no `contents` entry publishes, by where they land in the recipe. */
+    readonly unpublishedFiles: readonly string[];
+}
+
+/** What `repo release --check` reports about one recipe's copies. */
+export interface ReleaseCopiesReport {
+    /** `namespace/recipe`. */
+    readonly recipe: string;
+    readonly copies: readonly ReleaseCopy[];
+    /** Every path where two files land, with the file kept and the file it replaces. */
+    readonly collisions: readonly CopyCollision[];
+    /** Whether the recipe's `requires.sous` admits only Sous versions that read `copies` (1.8.0 or later). */
+    readonly requiresCopiesSupport: boolean;
 }
 
 /** `repo.release`. */
@@ -99,6 +137,8 @@ export interface RepoReleaseResult {
     readonly skipped?: ReadonlyArray<{ readonly key: string; readonly reason: string }>;
     /** With `--check`: how the committed index differs from the regenerated one. */
     readonly drift?: readonly string[];
+    /** With `--check`: the files each recipe with copies ships, and what is worth knowing about them; absent when no recipe has copies. */
+    readonly copies?: readonly ReleaseCopiesReport[];
     /** True when the person declined the plan; nothing was written. */
     readonly cancelled?: boolean;
 }
