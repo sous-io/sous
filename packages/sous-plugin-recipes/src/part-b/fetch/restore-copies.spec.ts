@@ -413,6 +413,45 @@ describe("ensureInStore() and copied files", () => {
     });
 });
 
+describe("ensureInStore() for a recipe with a copy written for a newer Sous", () => {
+    /**
+     * When the stored manifest has a copy this Sous cannot read and the index records no copies
+     * (an index built from tags leaves them out), the recipe is restored without copied files and
+     * the reason says a newer Sous is needed, on a download and on a store hit alike.
+     *
+     * // copies[1] has the key "later"; the index records no copies
+     * ensureInStore(...)  // -> copiesUnavailable: { reason: "needs-newer-sous" }
+     */
+    it("should report that a newer Sous is needed", async () => {
+        write(repo, `${RECIPE_PATH}/sous.recipe.yaml`, `${MANIFEST_WITH_COPIES}  - include: [notes/**]\n    destination: notes\n    later: true\n`);
+        recipeHash = await hashDirectory(path.join(repo, RECIPE_PATH));
+        const fake = host(() => index({ copies: null }));
+
+        const downloaded = await ensureInStore(pinned(), deps(fake));
+        const hit = await ensureInStore(pinned(), deps(fake));
+
+        expect(downloaded.copiesUnavailable).toEqual({ reason: "needs-newer-sous" });
+        expect(hit.copiesUnavailable).toEqual({ reason: "needs-newer-sous" });
+        expect(calls).toEqual([`recipe ${RECIPE_PATH} at ${TAG}`]);
+    });
+
+    /**
+     * When the index lists every copy (an index file a newer Sous wrote), the copied files of every
+     * copy are downloaded and checked against its hash, and the build uses the copies it reads.
+     *
+     * // copies[1] has the key "later"; the index records copies -> downloaded, no reason
+     */
+    it("should download the copied files when the index records them", async () => {
+        write(repo, `${RECIPE_PATH}/sous.recipe.yaml`, `${MANIFEST_WITH_COPIES}  - include: [notes/**]\n    destination: notes\n    later: true\n`);
+        recipeHash = await hashDirectory(path.join(repo, RECIPE_PATH));
+
+        const ensured = await ensureInStore(pinned(), deps(host(() => index())));
+
+        expect(ensured.copies?.downloaded).toBe(true);
+        expect(ensured.copiesUnavailable).toBeUndefined();
+    });
+});
+
 describe("ensureInStore() for a recipe in the store whose manifest has no copies", () => {
     /** Puts the recipe, with a manifest that has no `copies`, straight into the store, as a seeded copy is. */
     async function seedWithoutCopies(): Promise<void> {

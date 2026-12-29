@@ -753,6 +753,9 @@ recipe, the version and why:
   `sous repo list --latest` while online, then build again;
 - the version was released by a Sous older than 1.8.0, which recorded no copied files: its maintainers release it
   again with a newer Sous; nothing on your side changes.
+- some of the version's copies are written for a newer Sous, and its repository publishes through tags alone, so
+  this Sous cannot check the files it would download against the hash the tag records: update Sous, then build
+  again.
 
 The full texts are in [A recipe built without its copied files](repositories-troubleshooting.md#a-recipe-built-without-its-copied-files).
 Two limits:

@@ -420,6 +420,59 @@ describe("TagsIndexBuilder copies", () => {
     });
 });
 
+describe("TagsIndexBuilder copies written for a newer Sous", () => {
+    /** A second copy with a key this Sous does not know, as a later Sous might write one. */
+    const NEWER_COPY = "  - include:\n      - notes/**/*\n    destination: skills/widget/notes\n    later: true\n";
+
+    /** The widget's manifest with its copies and the newer one after them. */
+    function writeNewerCopy(): void {
+        writeRepository();
+        const manifest = path.join(repo, "recipes/widget/sous.recipe.yaml");
+
+        fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace("contents:", `${NEWER_COPY}contents:`));
+        writeFiles(repo, { "notes/one.md": "one\n" });
+        commitAll(repo, "a copy for a newer Sous");
+    }
+
+    /**
+     * A tag whose manifest has a copy this Sous cannot read records no copies for the version,
+     * even with a Sous-Copies-Hash line: that hash covers the files of every copy, and this Sous
+     * would download only those of the copies it reads, which would never match. Nothing is checked
+     * out, and the kept tag has no copies in its description, so a later build reads it again.
+     *
+     * tag message "Sous-Copies-Hash: sha256-abab...", copies[1] has the key "later"
+     * // -> versions["1.0.0"].copies === undefined; cache described has no "copies"
+     */
+    it("should record no copies for a tag with a copy this Sous cannot read", async () => {
+        writeNewerCopy();
+        tag("acme/widget@1.0.0", { hash: await folderHash("widget"), copiesHash: MESSAGE_COPIES_HASH });
+
+        const index = await build();
+
+        expect(index.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toBeUndefined();
+        expect(checkouts()).toEqual([]);
+        expect(Object.hasOwn(cache().tags["acme/widget@1.0.0"]!.described!, "copies")).toBe(false);
+    });
+
+    /**
+     * The same without a Sous-Copies-Hash line: the copies are not hashed by hand either, and an
+     * index built before versions can be described records none.
+     *
+     * git tag acme/widget@1.0.0; build({ withoutRefs: true })  // -> copies undefined, only the folder checked out
+     */
+    it("should hash by hand no copies of a tag with a copy this Sous cannot read", async () => {
+        writeNewerCopy();
+        tag("acme/widget@1.0.0");
+
+        const undescribed = await build({ withoutRefs: true });
+        const complete = await build();
+
+        expect(undescribed.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toBeUndefined();
+        expect(complete.recipes["acme/widget"]!.versions["1.0.0"]!.copies).toBeUndefined();
+        expect(checkouts().map((args) => args.slice(args.indexOf("--") + 1))).toEqual([["recipes/widget"]]);
+    });
+});
+
 describe("TagsIndexBuilder cache of copies", () => {
     /** Tags both recipes, then adds a commit so the tags' commit is not `HEAD`. */
     async function tagBoth(): Promise<void> {

@@ -704,7 +704,7 @@ export interface RecipeCopiesEntry {
     /**
      * Set when `repository` is absent because the store has no copied files for a version that may
      * have some: what `LockedActiveRecipe.copiesUnavailable` says (`host-cannot-fetch` with the
-     * host's id, `index-unknown`, `not-downloaded`). Absent with no `repository` means an older Sous
+     * host's id, `index-unknown`, `not-downloaded`, `needs-newer-sous`). Absent with no `repository` means an older Sous
      * released the version, recording no copies.
      */
     readonly unavailable?: CopiesUnavailable;
@@ -1866,11 +1866,15 @@ export interface EnsuredCopies {
  *   it copies files is unknown, and the store holds none for it.
  * - `not-downloaded`: the index records copies, they are not in the store, and the command
  *   downloads nothing (one that reads no recipe files, such as `sous repo list`).
+ * - `needs-newer-sous`: the version's manifest has copies this Sous cannot read whole (written for
+ *   a newer Sous), and its index records none: an index built from tags leaves them out, since the
+ *   files this Sous would download are fewer than the ones the tag's copies hash covers.
  */
 export type CopiesUnavailable =
     | { readonly reason: "host-cannot-fetch"; readonly host?: string }
     | { readonly reason: "index-unknown" }
-    | { readonly reason: "not-downloaded" };
+    | { readonly reason: "not-downloaded" }
+    | { readonly reason: "needs-newer-sous" };
 
 /**
  * Cached repository indexes, and when to look upstream. Each config has its own, which reads the

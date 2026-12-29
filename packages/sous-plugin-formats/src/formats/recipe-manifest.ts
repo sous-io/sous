@@ -600,6 +600,41 @@ export function parseRecipeCopy(value: unknown, sourceLabel: string): RecipeCopy
 }
 
 /**
+ * Whether this version of Sous reads every copy of a recipe manifest whole: `true` when the
+ * manifest has no `copies`, or when no copy and no key of one is left out; `false` when a copy or
+ * a key in one was left out, as a copy written for a newer Sous is (a `modifyPath` form, a
+ * `relativeTo` value or a key this Sous does not know). The copies this Sous reads are then fewer
+ * than the ones the recipe's release hashed. A `copies` this Sous refuses outright (an expression)
+ * counts as read: the manifest is refused when it is read for the build.
+ *
+ * ```ts
+ * readsEveryCopy({ copies: [{ include: ["docs/**"], destination: "references" }] });             // -> true
+ * readsEveryCopy({ copies: [{ include: ["docs/**"], destination: "references", later: true }] }); // -> false
+ * ```
+ *
+ * @param manifest - The manifest as parsed from its file, unchecked.
+ */
+export function readsEveryCopy(manifest: unknown): boolean {
+  const copies = typeof manifest === "object" && manifest !== null ? (manifest as Record<string, unknown>).copies : undefined;
+
+  if (copies === undefined) {
+    return true;
+  }
+
+  let whole = true;
+
+  try {
+    parseFormat(recipeCopiesSchema, copies, "copies", { label: "copies" }, () => {
+      whole = false;
+    });
+  } catch {
+    return true;
+  }
+
+  return whole;
+}
+
+/**
  * Every kind a manifest's `contents` may give, as written: each literal kind,
  * and each kind inside an expression's branches. Used where the manifest
  * cannot be evaluated (a release), so every branch counts.

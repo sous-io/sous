@@ -547,6 +547,9 @@ function copiesUnavailable(named: NamedVersion, unavailable: CopiesUnavailable):
             `${start} no copy of its repository's index on this machine lists the recipe, and Sous needs it to know which files to download, ${built} ` +
             "Run 'sous repo list --latest' while online to read the index again, then build again.",
         "not-downloaded": `${start} they are not on this machine, and this command downloads nothing. Running 'sous build' downloads them.`,
+        "needs-newer-sous":
+            `${start} some of its copies are written for a newer version of Sous, which this one cannot read, and its repository publishes no index that lists them, ${built} ` +
+            "Update Sous, then build again.",
     };
 
     return { kind: "copies-unavailable", ...named, unavailable, message: messages[unavailable.reason] };

@@ -39,7 +39,7 @@ import os from "node:os";
 import path from "node:path";
 import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { copyGitPaths, stableJsonStringify } from "@sous-io/sous-plugin-formats";
+import { copyGitPaths, readsEveryCopy, stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { ContentHash, IndexCopies, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion, RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import type {
@@ -51,6 +51,7 @@ import type {
     RepositoryToken,
     RepoSnapshot,
     SettledDependency,
+    SnapshotRecipe,
     TreeReader,
     VersionDescription,
 } from "../../types.js";
@@ -277,8 +278,8 @@ export class TagsIndexBuilder {
         // by hand, and a restore during the config build needs them; they go in this build's index
         // only, never the cache, which keeps the tag undescribed for a complete build.
         const undescribedCopies = new Map<string, IndexCopies>();
-        const copiesOfUndescribed = async (name: string, commit: string, tagged: PublishedRecipe): Promise<void> => {
-            if ((tagged.manifest.copies ?? []).length === 0) {
+        const copiesOfUndescribed = async (name: string, commit: string, tagged: SnapshotRecipe): Promise<void> => {
+            if ((tagged.manifest.copies ?? []).length === 0 || !readsEveryCopy(tagged.raw)) {
                 return;
             }
 
@@ -299,11 +300,18 @@ export class TagsIndexBuilder {
         };
         /**
          * The copies part of a tag's description: `null` when its manifest has none; the hash its
-         * message carries; or nothing yet, the tag queued to be hashed by hand.
+         * message carries; or nothing yet, the tag queued to be hashed by hand. Nothing, and never
+         * queued, when this Sous cannot read every copy (written for a newer Sous): the hash covers
+         * files of copies it would not download. Left undescribed, the tag is read again by the
+         * next build, so a newer Sous records its copies.
          */
-        const copiesOfTag = async (name: string, commit: string, tagged: PublishedRecipe | undefined): Promise<Pick<CachedDescription, "copies">> => {
+        const copiesOfTag = async (name: string, commit: string, tagged: SnapshotRecipe | undefined): Promise<Pick<CachedDescription, "copies">> => {
             if (tagged === undefined || (tagged.manifest.copies ?? []).length === 0) {
                 return { copies: null };
+            }
+
+            if (!readsEveryCopy(tagged.raw)) {
+                return {};
             }
 
             try {

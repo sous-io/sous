@@ -11,7 +11,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { findRecipeManifest, readManifestFile } from "@sous-io/sous-plugin-formats";
+import { findRecipeManifest, readManifestFile, readsEveryCopy } from "@sous-io/sous-plugin-formats";
 import type { IndexCopies, IndexFile, IndexVersion, LockedRecipe, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import type {
     CopiesUnavailable,
@@ -136,13 +136,19 @@ export async function findCopiesInStore(target: RestoreTarget, lookup: CopiesLoo
  * having none: reading it for the build reports why, and copied files could not help.
  */
 async function manifestHasCopies(dir: string): Promise<boolean> {
+    const value = await storedManifest(dir);
+
+    return typeof value === "object" && value !== null && "copies" in value;
+}
+
+/** The manifest in a recipe's store folder as parsed, unchecked; `undefined` when it cannot be read. */
+async function storedManifest(dir: string): Promise<unknown> {
     try {
         const file = findRecipeManifest(dir);
-        const value = file === undefined ? undefined : await readManifestFile(file);
 
-        return typeof value === "object" && value !== null && "copies" in value;
+        return file === undefined ? undefined : await readManifestFile(file);
     } catch {
-        return false;
+        return undefined;
     }
 }
 
@@ -189,7 +195,8 @@ function publicationIn(index: IndexFile | undefined, target: RestoreTarget): Pub
 }
 
 /**
- * The copied files of a pinned version: nothing when its index entry records none; the copies
+ * The copied files of a pinned version: nothing when its index entry records none (with the reason
+ * `needs-newer-sous` when this Sous cannot read every copy of the stored manifest); the copies
  * entry in the store when it is there with the recorded hash; else a download of them (none
  * without `download`). A version the index does not list uses a copies entry already in the store.
  */
@@ -216,7 +223,8 @@ async function ensureCopies(
     const copies = published.version.copies;
 
     if (copies === undefined) {
-        return {};
+        // An index built from tags records no copies for a version whose copies this Sous cannot read whole.
+        return readsEveryCopy(await storedManifest(deps.store.entryDir(storeKey))) ? {} : { copiesUnavailable: { reason: "needs-newer-sous" } };
     }
 
     const hit = await deps.store.get(key);

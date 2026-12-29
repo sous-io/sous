@@ -204,6 +204,7 @@ export {
     parseRecipeCopy,
     possibleContentGroups,
     possibleContentKinds,
+    readsEveryCopy,
     recommendationsOf,
 } from "./formats/recipe-manifest.js";
 export { VariablePriority } from "./types.js";

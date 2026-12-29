@@ -370,7 +370,7 @@ export const recipesCopiesConfigKey = {
                 unavailable: {
                     type: "object",
                     required: ["reason"],
-                    properties: { reason: { enum: ["host-cannot-fetch", "index-unknown", "not-downloaded"] }, host: { type: "string" } },
+                    properties: { reason: { enum: ["host-cannot-fetch", "index-unknown", "not-downloaded", "needs-newer-sous"] }, host: { type: "string" } },
                 },
                 index: { type: "integer", minimum: 0 },
                 copy: {

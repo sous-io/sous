@@ -87,6 +87,9 @@ warning means, and what to do:
 - `... declares copies, but it was released by a version of Sous older than 1.8.0, which recorded
   no copied files`: the repository's maintainers release it again with Sous 1.8.0 or later; the
   project changes nothing.
+- `... some of its copies are written for a newer version of Sous, which this one cannot read`: a
+  tags-only repository's version uses a copy feature of a later Sous; update Sous, then build
+  again.
 - `In the recipe <recipe>, the copied file '<path>' (copies[<n>]) replaces the recipe's own file
   '<path>'.` (or `two copied files land at`): the recipe author's to fix, with a copy's `exclude`.
 

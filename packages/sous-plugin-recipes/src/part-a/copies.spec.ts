@@ -634,6 +634,26 @@ describe("RecipeCopiesService", () => {
         });
 
         /**
+         * A recipe with a copy written for a newer Sous, whose index records none, is built without
+         * its copied files, and the problem says to update Sous.
+         *
+         * { unavailable: { reason: "needs-newer-sous" } }
+         * // -> "... some of its copies are written for a newer version of Sous ... Update Sous, then build again."
+         */
+        it("should report copies written for a newer Sous in their own words", () => {
+            const { copies } = counted();
+            const built = config({
+                "recipes.copies": [
+                    { recipe: "acme/f", dir: "/store/acme/f/1.2.0", version: "1.2.0", tracked: false, unavailable: { reason: "needs-newer-sous" }, index: 0, copy: copy({ include: ["docs/*"], destination: "d" }) },
+                ],
+            });
+
+            expect(copies.problems(built).map((problem) => problem.message)).toEqual([
+                "The recipe acme/f 1.2.0 copies files from elsewhere in its repository, but some of its copies are written for a newer version of Sous, which this one cannot read, and its repository publishes no index that lists them, so the recipe is built without them. Update Sous, then build again.",
+            ]);
+        });
+
+        /**
          * A version pinned for some holders alone has its own entries (its own folder): ofVersion and
          * ofVersions list it apart from the shared version, ofRecipe and ofAll only the shared one,
          * and its problems name the version and its holders.

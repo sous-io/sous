@@ -192,6 +192,17 @@ maintainers fix it by running `sous repo release` with Sous 1.8.0 or later, whic
 from its tag; nothing in your project changes. A recipe pinned for one holder alone is named
 `acme/widget 1.0.0 (the version pinned for acme/app)` in each of these.
 
+```text
+   WARNING:
+  recipes.copy-warnings: The recipe acme/f 1.2.0 copies files from elsewhere in its repository, but some of its copies are written for a newer version of Sous, which this one cannot read, and its repository publishes no index that lists them, so the recipe is built without them. Update Sous, then build again.
+```
+
+The recipe's repository publishes through its tags alone, and a copy in this version's manifest uses something
+a later Sous added. The hash its tag records covers the files of every copy, and this Sous would download only
+those of the copies it reads, so it records no copies for the version. Update Sous, then build again; the newer
+Sous reads the tag again and gets the copied files. A repository that publishes an index file lists every copy's
+files there, so this Sous downloads all of them and builds with the copies it reads.
+
 A command that downloads nothing (such as `sous repo list`) says nothing about copied files missing from the
 store; the next `sous build` downloads them.
 

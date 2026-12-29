@@ -5,6 +5,7 @@ import {
   possibleContentKinds,
   recipeManifestKey,
   recipeManifestSchema,
+  readsEveryCopy,
   recommendationsOf,
 } from "./recipe-manifest.js";
 import type { DependencyRefChecker } from "./recipe-manifest.js";
@@ -1385,5 +1386,41 @@ describe("parseRecipeCopy()", () => {
         expect((error as Error).message).toMatch(/^Invalid copy at acme\/widget copies\[0\]:\n {2}- /);
       }
     }
+  });
+});
+
+describe("readsEveryCopy()", () => {
+  const copy = { include: ["docs/**"], destination: "references" };
+
+  /**
+   * A manifest with no copies, or whose copies this Sous reads whole, reads every copy.
+   *
+   * readsEveryCopy({ copies: [{ include: ["docs/**"], destination: "references" }] });  // -> true
+   */
+  it("should be true with no copies, or with every copy read whole", () => {
+    expect(readsEveryCopy({ name: "widget" })).toBe(true);
+    expect(readsEveryCopy({ copies: [copy, { ...copy, modifyPath: [{ find: "/^docs\\//" }] }] })).toBe(true);
+  });
+
+  /**
+   * A copy this Sous leaves out (a `relativeTo` value it does not know), or a key of one it
+   * leaves out, means it reads fewer copies than the recipe declares.
+   *
+   * readsEveryCopy({ copies: [copy, { ...copy, relativeTo: "namespace" }] });  // -> false
+   * readsEveryCopy({ copies: [{ ...copy, later: true }] });                   // -> false
+   */
+  it("should be false when a copy, or a key of one, is left out", () => {
+    expect(readsEveryCopy({ copies: [copy, { ...copy, relativeTo: "namespace" }] })).toBe(false);
+    expect(readsEveryCopy({ copies: [{ ...copy, later: true }] })).toBe(false);
+    expect(readsEveryCopy({ copies: [copy, { ...copy, modifyPath: { find: "docs/", case: "lower" } }] })).toBe(false);
+  });
+
+  /**
+   * Copies refused outright (an expression) count as read: reading the manifest refuses them.
+   *
+   * readsEveryCopy({ copies: [{ $if: { expr: "x", then: copy } }] });  // -> true
+   */
+  it("should be true for copies the manifest refuses outright", () => {
+    expect(readsEveryCopy({ copies: [{ $if: { expr: "x", then: copy } }] })).toBe(true);
   });
 });
