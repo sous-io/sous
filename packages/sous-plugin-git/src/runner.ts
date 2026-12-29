@@ -226,7 +226,7 @@ export function createGitRunner(deps: GitRunnerDeps): GitRunner {
 
         async clone(url, directory, options = {}) {
             const parent = path.dirname(directory);
-            const sparse = options.sparsePaths !== undefined && options.sparsePaths.length > 0;
+            const sparse = options.sparsePaths !== undefined;
             // Every clone keeps the committed bytes, whatever this machine's line-ending settings are.
             const args: string[] = ["clone", ...LF_CHECKOUT_OPTIONS];
 
@@ -253,7 +253,9 @@ export function createGitRunner(deps: GitRunnerDeps): GitRunner {
             await run(args, { cwd: parent, env: await downloadEnvironment(options.env), timeoutMs: options.timeoutMs ?? GIT_DOWNLOAD_TIMEOUT_MS, signal: options.signal });
 
             if (sparse) {
-                await run(["sparse-checkout", "set", "--", ...options.sparsePaths!], { cwd: directory, env: options.env, signal: options.signal });
+                // Cone mode on every git version (older ones default to patterns): the root's own
+                // files and each folder whole, so the same paths give the same files everywhere.
+                await run(["-c", "core.sparseCheckoutCone=true", "sparse-checkout", "set", "--", ...options.sparsePaths!], { cwd: directory, env: options.env, signal: options.signal });
             }
         },
 
