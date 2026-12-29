@@ -125,7 +125,8 @@ describe("releasing a recipe with copies", () => {
 
     /**
      * An edit to a copied file alone makes the recipe changed, exactly as an edit to its own folder
-     * does: `--no-bump` refuses it with the same message, and a release raises the version.
+     * does: `--no-bump` refuses it with the same message, which names both, and a release raises
+     * the version.
      *
      * // edit docs/install.md -> release --no-bump: "version 0.1.0 is already published ..."
      * //                      -> release --yes: 0.1.0 becomes 0.1.1
@@ -141,7 +142,9 @@ describe("releasing a recipe with copies", () => {
         await expect(release({ yes: true, noBump: true })).rejects.toThrow(/cannot be released yet/);
         const docsRefusal = errors();
 
-        expect(docsRefusal).toContain("version 0.1.0 is already published as the tag 'core/example@0.1.0'");
+        expect(docsRefusal).toContain(
+            "version 0.1.0 is already published as the tag 'core/example@0.1.0', and this recipe's files, or the files its copies bring in from elsewhere in this repository, have changed since it.",
+        );
 
         // The same refusal for an edit to the recipe's own folder.
         git(repo, "checkout", "--quiet", "HEAD~1", "--", "docs/install.md");

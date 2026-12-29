@@ -226,8 +226,8 @@ export async function buildReleasePlan(tools: AuthoringTools, git: RepoGit, opti
                 recipe: state.key,
                 where: relativeTo(validation.rootDir, state.recipe.manifestPath),
                 message:
-                    `version ${state.version} is already published as the tag '${state.lastTag}', and this recipe's ` +
-                    `files have changed since it. Raise the version in this manifest; a published version never changes.`,
+                    `version ${state.version} is already published as the tag '${state.lastTag}', and ${whatChanged(state.recipe)} ` +
+                    `changed since it. Raise the version in this manifest; a published version never changes.`,
             });
             continue;
         }
@@ -253,6 +253,11 @@ export async function buildReleasePlan(tools: AuthoringTools, git: RepoGit, opti
     problems.push(...checkSiblings(tools, validation, ordered, states));
 
     return { releases: ordered, skipped, problems, tags, states };
+}
+
+/** What changing makes a recipe changed, as the subject of "have changed": its own files, and the files its copies bring in. */
+function whatChanged(recipe: ValidatedRecipe): string {
+    return hasCopies(recipe) ? "this recipe's files, or the files its copies bring in from elsewhere in this repository, have" : "this recipe's files have";
 }
 
 /**
