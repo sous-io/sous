@@ -77,6 +77,19 @@ export interface CompilationTarget {
     transforms?: string[];
     /** Who added it. */
     origin?: CompilationOrigin;
+    /**
+     * When true, the source is written byte for byte: never rendered (even when its name holds
+     * `.tpl.`), its include lines never looked for, and its output name kept as it is (`.tpl.`
+     * included). Default `false`. A file `compiler.file-lookup` reports as verbatim is treated the
+     * same way wherever it is read, so a target set to compile such a file sets this too, for the
+     * output name, which is worked out while the config is built.
+     *
+     * ```ts
+     * { entryPoint: "/r/acme/widget/docs/x.tpl.md", verbatim: true, outputs: [{ destinationDir: "/p/out" }] }
+     * // -> /p/out/x.tpl.md, holding exactly the bytes of the source
+     * ```
+     */
+    verbatim?: boolean;
     outputs: CompilationOutput[];
 }
 
@@ -244,6 +257,41 @@ export interface NamespaceResolver {
     resolve(request: NamespaceRequest): NamespaceResolution;
     /** The recipe a file belongs to, or `null` for a project file. */
     includingRecipe?(fromFile: string): string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// compiler.file-lookup (implemented by another plugin; optional)
+// ---------------------------------------------------------------------------------------------
+
+/** A file that exists only at a path the lookup knows, with its bytes in a real file elsewhere. */
+export interface VirtualFile {
+    /** The absolute path of the real file whose bytes it has. */
+    readonly realPath: string;
+    /** True when it is never rendered or looked into for includes, and is written byte for byte. */
+    readonly verbatim: boolean;
+}
+
+/**
+ * Files the compiler reads at paths where nothing is on disk: each one is treated as an ordinary
+ * file at its path (its relative includes resolve from that path's folder, a glob over the folder
+ * matches it, the namespace resolver is asked about that path), while its bytes are read from a
+ * real file elsewhere. A virtual file wins over a real file at the same path.
+ *
+ * Optional: with none registered, the compiler reads only the disk. Every path given and returned
+ * is absolute and normalized (as `path.resolve` gives it).
+ *
+ * ```ts
+ * lookup.virtualFile("/r/acme/widget/skills/w/references/docs/install.md");
+ * // -> { realPath: "/r/docs/install.md", verbatim: true }
+ * lookup.virtualFilesUnder("/r/acme/widget/skills/w/references");
+ * // -> ["/r/acme/widget/skills/w/references/docs/install.md"]
+ * ```
+ */
+export interface CompilerFileLookup {
+    /** The virtual file at a path, or `undefined` when the path is not one. Called for every file the compiler reads, so it must be cheap. */
+    virtualFile(file: string): VirtualFile | undefined;
+    /** Every virtual file inside a folder, at any depth, in any order; `[]` when there is none. */
+    virtualFilesUnder(dir: string): string[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -535,6 +583,8 @@ declare module "@sous-io/sous-plugin-api" {
         "compiler.writer": CompilerWriter;
         /** The `~` sigil's resolver; registered by sous-plugin-recipes. */
         "compiler.namespace-resolver": NamespaceResolver;
+        /** Files at paths where nothing is on disk; optional, registered by another plugin. */
+        "compiler.file-lookup": CompilerFileLookup;
     }
 
     interface SousIntents {

@@ -42,6 +42,8 @@ export interface CompileUnit {
     /** Where a `content` target's relative includes resolve: the project root. */
     readonly globBase?: string;
     readonly includeSourceComments: boolean;
+    /** `verbatim` on the target: the source is written byte for byte, never rendered or looked into for includes. */
+    readonly verbatim?: boolean;
     /** The target's variables: what `${var}` in its include paths is substituted from. */
     readonly scope: VarScope;
     readonly transforms: readonly string[];
@@ -187,6 +189,7 @@ function unitOf(
         targetIndex: index,
         targetName: name,
         includeSourceComments: target.includeSourceComments ?? settings.includeSourceComments,
+        ...(target.verbatim === true ? { verbatim: true } : {}),
         scope: env.resolver.scope({ level: "target", target: index, ...keyed }),
         transforms: target.transforms ?? [],
         ...(target.origin === undefined ? {} : { origin: target.origin }),

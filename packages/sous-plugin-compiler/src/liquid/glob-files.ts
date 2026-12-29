@@ -4,6 +4,7 @@
 
 import path from "node:path";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
+import { SourceFiles } from "../source-files.js";
 
 /** One file found. */
 export interface GlobFile {
@@ -29,18 +30,28 @@ export interface GlobFilesOptions {
 
 /**
  * Every file under a root matching the include patterns and none of the exclude patterns, files
- * only, sorted by their path under the root.
+ * only, sorted by their path under the root: the files on disk and the virtual files of `files`.
  */
-export async function globFiles(globs: Pick<HostGlobs, "match">, options: GlobFilesOptions): Promise<GlobFile[]> {
+export async function globFiles(globs: Pick<HostGlobs, "match" | "isMatch">, options: GlobFilesOptions, files: SourceFiles = SourceFiles.disk): Promise<GlobFile[]> {
     const include = options.include?.length ? options.include : ["**/*"];
-    const matches = await globs.match(include, { cwd: options.root, ignore: options.exclude ?? [], onlyFiles: true, dot: true });
-    const unique = [...new Set(matches.map((match) => match.split(path.sep).join("/")))].sort((a, b) => a.localeCompare(b));
+    const exclude = options.exclude ?? [];
+    const matches = await globs.match(include, { cwd: options.root, ignore: exclude, onlyFiles: true, dot: true });
+    const virtual = files.hasLookup ? matchingVirtualFiles(globs, files, path.resolve(options.root), include, exclude) : [];
+    const unique = [...new Set([...matches.map((match) => match.split(path.sep).join("/")), ...virtual])].sort((a, b) => a.localeCompare(b));
 
     return unique.map((relPath) => {
         const absPath = path.resolve(options.root, relPath);
 
         return { path: absPath, dir: path.dirname(absPath), relPath, name: path.basename(absPath) };
     });
+}
+
+/** The paths under a root, `/`-separated, of the virtual files inside it that match the patterns. */
+function matchingVirtualFiles(globs: Pick<HostGlobs, "isMatch">, files: SourceFiles, root: string, include: string[], exclude: string[]): string[] {
+    return files
+        .virtualFilesUnder(root)
+        .map((file) => path.relative(root, file).split(path.sep).join("/"))
+        .filter((relPath) => globs.isMatch(relPath, include, { dot: true }) && (exclude.length === 0 || !globs.isMatch(relPath, exclude, { dot: true })));
 }
 
 /**

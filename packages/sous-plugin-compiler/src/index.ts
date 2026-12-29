@@ -68,8 +68,8 @@ export const compilerPlugin: PluginDefinition = definePlugin({
     name: PLUGIN_NAME,
     version: packageJson.version,
     description: "Compiling templates, includes, aliases, compilation settings, the built-in tags and filters, the state file, writing outputs, pruning.",
-    // Declared in this plugin's contract for sous-plugin-recipes to implement, so sous does not warn about it.
-    implementable: ["compiler.namespace-resolver"],
+    // Declared in this plugin's contract for other plugins (sous-plugin-recipes) to implement, so sous does not warn about them.
+    implementable: ["compiler.namespace-resolver", "compiler.file-lookup"],
     dependsOn: {
         "@sous-io/sous-plugin-liquid": `^${packageJson.version}`,
         "@sous-io/sous-plugin-refs": `^${packageJson.version}`,

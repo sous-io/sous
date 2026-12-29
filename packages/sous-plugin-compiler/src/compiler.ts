@@ -15,6 +15,7 @@ import type { VarScope } from "@sous-io/sous-plugin-variables/types";
 import { reportBackup } from "./backups.js";
 import { findImportTokens, scanMarkdown } from "./markdown.js";
 import { importPath, isIncludableFile, isSousIncludeForm, splitIncludeQuery, stableVarsFingerprint } from "./paths.js";
+import { SourceFiles } from "./source-files.js";
 import { hashContent } from "./state.js";
 import type { CompileUnit, UnitOutput } from "./targets.js";
 import type {
@@ -44,11 +45,15 @@ interface FileNode {
     isTpl: boolean;
     /** False for a `content` source, which is not on disk. */
     real: boolean;
+    /** For a virtual file, the real file it was read from. */
+    diskPath?: string;
     parts: Part[];
     /** The file as read, for a real file that is not a template: what an output copies unchanged. */
     bytes?: Buffer;
     /** True when the bytes are not UTF-8 text (an image, say): its includes are not looked for. */
     binary?: boolean;
+    /** True when it goes in as written: never rendered, its includes not looked for. */
+    verbatim?: boolean;
 }
 
 /** How to make a Liquid engine for one render. */
@@ -59,11 +64,15 @@ export interface EngineRequest {
     readonly scope: VarScope;
     /** The template rendered. */
     readonly fromFile: string;
+    /** What Liquid reads in place of a verbatim file's text (`RenderFsOptions.placeVerbatim`). */
+    readonly placeVerbatim?: (text: string) => string;
 }
 
 /** What a run needs. */
 export interface CompileDependencies {
     readonly includes: CompilerIncludes;
+    /** Where source files are read. Default: the disk only. */
+    readonly files?: SourceFiles;
     /** Whether a namespace resolver is registered (`~` then means a recipe). */
     readonly hasNamespaceResolver: boolean;
     readonly createEngine: (request: EngineRequest) => Liquid;
@@ -157,7 +166,7 @@ export class CompileRun extends Reporting(Object) {
         quiet.unit = unit;
         quiet.loadUnit(unit);
 
-        if ([...quiet.nodes.keys()].some((file) => files.has(file))) {
+        if ([...quiet.nodes.values()].some((node) => files.has(node.path) || (node.diskPath !== undefined && files.has(node.diskPath)))) {
             return true;
         }
 
@@ -206,7 +215,11 @@ export class CompileRun extends Reporting(Object) {
             return node;
         }
 
-        return this.loadFile(unit.source);
+        return this.loadFile(unit.source, false, unit.verbatim === true);
+    }
+
+    private get files(): SourceFiles {
+        return this.deps.files ?? SourceFiles.disk;
     }
 
     /**
@@ -264,7 +277,7 @@ export class CompileRun extends Reporting(Object) {
 
         for (const node of graph) {
             if (node.real) {
-                this.included.add(realPathOf(node.path));
+                this.included.add(this.files.realPath(node.path));
             }
         }
 
@@ -272,12 +285,12 @@ export class CompileRun extends Reporting(Object) {
         const contentHash = hashContent(
             JSON.stringify([
                 this.sourceComments,
-                graph.map((node) => [path.relative(root, node.path), node.binary ? hashContent(node.bytes!) : node.content]),
+                graph.map((node) => [path.relative(root, node.path), node.binary ? hashContent(node.bytes!) : node.content, ...(node.verbatim ? ["verbatim"] : [])]),
                 ...(unit.transforms.length > 0 ? [unit.transforms] : []),
             ]),
         );
         const rendersAnything = graph.some((node) => node.isTpl);
-        const sourceMode = entry.real ? outputModeOf(entry) : undefined;
+        const sourceMode = entry.real ? outputModeOf(entry, this.files.mode(entry.path)) : undefined;
 
         for (const output of unit.outputs) {
             if (!assembled) {
@@ -483,17 +496,23 @@ export class CompileRun extends Reporting(Object) {
     /**
      * Reads a file and, recursively, everything it includes, rendering nothing. A file read already
      * for this unit is not read again, so a file may be included any number of times; only a cycle
-     * is an error. An included file's frontmatter is left out; the entry's is kept.
+     * is an error. An included file's frontmatter is left out; the entry's is kept. A verbatim file
+     * (the entry of a `verbatim` target, or one the file lookup reports so) is kept whole, as read.
+     *
+     * A virtual file is read from its real file but kept at its own path, so its relative includes
+     * resolve from its own folder.
      */
-    private loadFile(file: string, included = false): FileNode | null {
+    private loadFile(file: string, included = false, verbatimEntry = false): FileNode | null {
         const known = this.nodes.get(file);
 
         if (known !== undefined) {
             return known;
         }
 
-        if (!fs.existsSync(file)) {
-            this.recordError(`File not found: ${file}`, { file }, { subject: file });
+        const files = this.files;
+
+        if (!files.exists(file)) {
+            this.recordError(`File not found: ${files.describe(file)}`, { file }, { subject: file });
 
             return null;
         }
@@ -501,19 +520,31 @@ export class CompileRun extends Reporting(Object) {
         this.includeStack.push(file);
 
         try {
-            const bytes = fs.readFileSync(file);
+            const bytes = files.read(file);
             const content = bytes.toString("utf8");
-            const isTpl = path.basename(file).includes(".tpl.");
+            const verbatim = verbatimEntry || files.isVerbatim(file);
+            const isTpl = !verbatim && path.basename(file).includes(".tpl.");
             const binary = !isTpl && !isUtf8(bytes);
-            const node: FileNode = { path: file, content, isTpl, real: true, parts: [], ...(isTpl ? {} : { bytes }), ...(binary ? { binary } : {}) };
+            const diskPath = files.diskPath(file);
+            const node: FileNode = {
+                path: file,
+                content,
+                isTpl,
+                real: true,
+                parts: [],
+                ...(isTpl ? {} : { bytes }),
+                ...(binary ? { binary } : {}),
+                ...(verbatim ? { verbatim } : {}),
+                ...(diskPath === file ? {} : { diskPath }),
+            };
 
             // Kept before its includes are read, so the graph lists parents first.
             this.nodes.set(file, node);
-            node.parts = binary ? [content] : this.processIncludes(content, path.dirname(file), file, file, included);
+            node.parts = binary || verbatim ? [content] : this.processIncludes(content, path.dirname(file), file, file, included);
 
             return node;
         } catch (error) {
-            this.recordError(`Failed to read file ${file}`, { file }, { subject: file, cause: messageOf(error) });
+            this.recordError(`Failed to read file ${files.describe(file)}`, { file }, { subject: file, cause: messageOf(error) });
             this.nodes.delete(file);
 
             return null;
@@ -591,7 +622,7 @@ export class CompileRun extends Reporting(Object) {
         }
 
         const result = this.deps.includes.resolve(includePath, { fromFile, baseDir, scope: this.unit?.scope ?? {} });
-        const file = result.files.find((found) => isRegularFile(found) && isIncludableFile(found));
+        const file = result.files.find((found) => this.files.isFile(found) && isIncludableFile(found));
 
         if (file === undefined) {
             if (result.candidates[0] !== undefined) {
@@ -766,11 +797,31 @@ export class CompileRun extends Reporting(Object) {
         return { host: { platform: this.deps.platform ?? process.platform }, harness: { id: output?.harness ?? "" } };
     }
 
+    /**
+     * Renders a template's text. A verbatim file it renders through `{% render %}` is read as a
+     * marker, which is replaced by the file's text once the render is done, so that text goes in as
+     * written.
+     */
     private async render(content: string, vars: VarScope, roots: string[], fromFile: string): Promise<string> {
-        try {
-            const engine = this.deps.createEngine({ roots, scope: { ...(this.unit?.scope ?? {}), ...vars }, fromFile });
+        const nonce = Math.random().toString(36).slice(2);
+        const verbatim = new Map<string, string>();
+        const placeVerbatim = (text: string): string => {
+            const marker = `\u0001SOUS-VERBATIM-${nonce}-${verbatim.size}\u0001`;
 
-            return (await engine.parseAndRender(content, { ...this.templateGlobals(), ...vars })) as string;
+            verbatim.set(marker, text);
+
+            return marker;
+        };
+
+        try {
+            const engine = this.deps.createEngine({ roots, scope: { ...(this.unit?.scope ?? {}), ...vars }, fromFile, placeVerbatim });
+            let text = (await engine.parseAndRender(content, { ...this.templateGlobals(), ...vars })) as string;
+
+            for (const [marker, written] of verbatim) {
+                text = text.split(marker).join(written);
+            }
+
+            return text;
         } catch (error) {
             this.recordError("Template rendering error", { file: fromFile }, { subject: fromFile, cause: messageOf(error) });
 
@@ -788,22 +839,6 @@ function readBytes(file: string): Buffer | undefined {
         return fs.readFileSync(file);
     } catch {
         return undefined;
-    }
-}
-
-function realPathOf(file: string): string {
-    try {
-        return fs.realpathSync(file);
-    } catch {
-        return file;
-    }
-}
-
-function isRegularFile(file: string): boolean {
-    try {
-        return fs.statSync(file).isFile();
-    } catch {
-        return false;
     }
 }
 
@@ -825,22 +860,12 @@ function isAloneOnLine(text: string, at: number, end: number): boolean {
     return (at === 0 || text[at - 1] === "\n") && text.slice(end, lineEnd === -1 ? text.length : lineEnd).trim() === "";
 }
 
-function modeOf(file: string): number | undefined {
-    try {
-        return fs.statSync(file).mode;
-    } catch {
-        return undefined;
-    }
-}
-
 /**
  * The mode an output of a source file gets: an untemplated file keeps its source's mode, and a
  * template's output keeps its source's mode only when the source is executable, so a templated
  * script stays executable whatever its name. Otherwise the writer decides (`.sh` is executable).
  */
-function outputModeOf(entry: FileNode): number | undefined {
-    const mode = modeOf(entry.path);
-
+function outputModeOf(entry: FileNode, mode: number | undefined): number | undefined {
     if (!entry.isTpl || mode === undefined) {
         return mode;
     }

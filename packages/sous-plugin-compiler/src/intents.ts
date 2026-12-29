@@ -52,6 +52,7 @@ function selectTargets(runtime: CompilerRuntime, wanted: ReadonlyArray<string | 
 async function runDependencies(runtime: CompilerRuntime, ctx: Pick<Context, "services">, reporter: Reporter, countTokens: boolean) {
     const services = ctx.services;
     const includes: CompilerIncludes = services.get("compiler.includes");
+    const files = runtime.sourceFiles();
     const liquid: LiquidEngines = services.get("liquid.engine");
     const secretNames = services.has("variables.secrets") ? [...(services.get("variables.secrets") as VariablesSecrets).declared()] : [];
     let counterError: unknown;
@@ -69,14 +70,21 @@ async function runDependencies(runtime: CompilerRuntime, ctx: Pick<Context, "ser
         counterError,
         deps: {
             includes,
+            files,
             hasNamespaceResolver: runtime.namespaceResolver() !== undefined,
             createEngine: (request: EngineRequest) =>
                 liquid.create({
                     purpose: "template",
-                    fs: createRenderFs({ includes, scope: request.scope, fromFile: request.fromFile }),
+                    fs: createRenderFs({
+                        includes,
+                        scope: request.scope,
+                        fromFile: request.fromFile,
+                        files,
+                        ...(request.placeVerbatim === undefined ? {} : { placeVerbatim: request.placeVerbatim }),
+                    }),
                     root: request.roots,
                     secretNames,
-                    data: { fromFile: request.fromFile, scope: request.scope },
+                    data: { fromFile: request.fromFile, scope: request.scope, files },
                     liquid: { extname: "", strictVariables: false, strictFilters: false },
                 }),
             writer: services.get("compiler.writer"),

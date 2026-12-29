@@ -3,9 +3,9 @@
  * the files of a glob include come in.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
+import { SourceFiles } from "./source-files.js";
 
 /** The part of `host.globs` the compiler uses. */
 export type Globs = Pick<HostGlobs, "matchSync" | "hasGlob" | "staticBase" | "isMatch" | "sortBytewise" | "compareBytewise" | "realPathInside">;
@@ -77,16 +77,19 @@ function includeCharRank(char: string): number {
 
 /**
  * Every file an absolute pattern matches, as absolute paths in the order of
- * {@link compareIncludeOrder}.
+ * {@link compareIncludeOrder}: the files on disk and the virtual files of `options.files`, a path
+ * that is both listed once.
  *
  * ```ts
  * expandPattern(globs, "/p/docs/**\/*.md");   // ["/p/docs/a.md", "/p/docs/b/c.md"]
  * ```
  */
-export function expandPattern(globs: Globs, pattern: string, options: { dot?: boolean } = {}): string[] {
+export function expandPattern(globs: Globs, pattern: string, options: { dot?: boolean; files?: SourceFiles } = {}): string[] {
+    const files = options.files ?? SourceFiles.disk;
+
     // A pattern whose glob is only in parts already settled (a recipe glob's directory) is a path.
     if (!globs.hasGlob(pattern)) {
-        return isFile(pattern) ? [path.resolve(pattern)] : [];
+        return files.isFile(pattern) ? [path.resolve(pattern)] : [];
     }
 
     const normalized = pattern.split(path.sep).join("/");
@@ -97,19 +100,22 @@ export function expandPattern(globs: Globs, pattern: string, options: { dot?: bo
         return [];
     }
 
-    try {
-        const matches = globs.matchSync(relative, { cwd: base, absolute: true, dot: options.dot ?? true, onlyFiles: true });
+    const dot = options.dot ?? true;
+    const virtual = files.hasLookup ? matchingVirtualFiles(globs, files, path.resolve(base), relative, dot) : [];
 
-        return [...new Set(matches.map((file) => path.resolve(file)))].sort(compareIncludeOrder);
+    return [...new Set([...matchOnDisk(globs, base, relative, dot), ...virtual])].sort(compareIncludeOrder);
+}
+
+/** The files on disk under a folder whose paths below it match a pattern; `[]` when the folder cannot be read. */
+function matchOnDisk(globs: Globs, base: string, relative: string, dot: boolean): string[] {
+    try {
+        return globs.matchSync(relative, { cwd: base, absolute: true, dot, onlyFiles: true }).map((file) => path.resolve(file));
     } catch {
         return [];
     }
 }
 
-function isFile(file: string): boolean {
-    try {
-        return fs.statSync(file).isFile();
-    } catch {
-        return false;
-    }
+/** The virtual files under a folder whose paths below it match a pattern. */
+function matchingVirtualFiles(globs: Globs, files: SourceFiles, base: string, relative: string, dot: boolean): string[] {
+    return files.virtualFilesUnder(base).filter((file) => globs.isMatch(path.relative(base, file).split(path.sep).join("/"), relative, { dot }));
 }

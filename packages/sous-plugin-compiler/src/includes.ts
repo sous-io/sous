@@ -29,7 +29,6 @@
  * compiler (`markdown.ts` and `compiler.ts`); this module only resolves a path it is given.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { expandHome } from "@sous-io/sous-plugin-host";
 import type { HashViewFile } from "@sous-io/sous-plugin-refs/types";
@@ -37,6 +36,7 @@ import type { VarScope } from "@sous-io/sous-plugin-variables/types";
 import type { AliasMap } from "./aliases.js";
 import { expandPattern, type Globs } from "./globs.js";
 import { isIncludeLine, splitAliasKey, splitIncludeQuery, withTemplateTwins } from "./paths.js";
+import { SourceFiles } from "./source-files.js";
 import type {
     CompilerIncludes,
     DroppedRecipe,
@@ -59,8 +59,8 @@ export interface IncludeEnvironment {
     readonly namespaceResolver?: NamespaceResolver | undefined;
     /** `${var}` substitution that leaves unknown names as written. */
     substitute(text: string, scope: VarScope): string;
-    /** Whether a file exists. Default: `fs.existsSync`. */
-    exists?(file: string): boolean;
+    /** Where source files are read: the disk, and the virtual files of `compiler.file-lookup`. Default: the disk only. */
+    files?: SourceFiles;
     /** The home directory `~/` expands to. Default: `os.homedir()`. */
     home?: string;
 }
@@ -204,14 +204,15 @@ function planView(
 /**
  * Resolves an include path to the files it names: the groups are tried in order and the first that
  * names any file gives all of them. A file a recipe reference reaches through a link that leaves
- * the recipe is refused.
+ * the recipe is refused; a virtual file counts as inside the recipe when its own path is.
  *
  * @param rawPath - The include path without its `@`.
  */
 export function resolveIncludeFiles(rawPath: string, context: IncludeContext, env: IncludeEnvironment): IncludeResolution {
     const plan = planInclude(rawPath, context, env);
-    const exists = env.exists ?? ((file: string) => fs.existsSync(file));
-    const expand = (pattern: string) => expandPattern(env.globs, pattern, { dot: true });
+    const files = env.files ?? SourceFiles.disk;
+    const exists = (file: string) => files.exists(file);
+    const expand = (pattern: string) => expandPattern(env.globs, pattern, { dot: true, files });
     const base = {
         candidates: plan.candidates,
         glob: plan.glob,
@@ -232,9 +233,9 @@ export function resolveIncludeFiles(rawPath: string, context: IncludeContext, en
                     return [];
                 }
 
-                const files = group.glob ? expand(entry) : exists(entry) ? [entry] : [];
+                const matched = group.glob ? expand(entry) : exists(entry) ? [entry] : [];
 
-                return files.filter((file) => !isRealPathInside(env.globs, file, root.dir)).map(() => root);
+                return matched.filter((file) => !files.isInside(file, root.dir, (inner, dir) => env.globs.realPathInside(inner, dir))).map(() => root);
             });
 
             if (leaving.length > 0) {
@@ -258,11 +259,6 @@ export function resolveIncludeFiles(rawPath: string, context: IncludeContext, en
     }
 
     return { ...base, files: [] };
-}
-
-/** Whether a file's real path is inside a directory's real path, links followed. */
-function isRealPathInside(globs: Globs, file: string, dir: string): boolean {
-    return globs.realPathInside(file, dir) !== undefined;
 }
 
 /** The namespace of a `namespace/recipe` key. */
