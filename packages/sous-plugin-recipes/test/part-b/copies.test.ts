@@ -152,6 +152,29 @@ describe("a project's own recipe with copies", () => {
         );
     });
 
+    /**
+     * Two builds in one process (a long-lived process such as the MCP server, or watch mode after
+     * a change that rebuilds the config) never share a listing: each build has its own harness
+     * objects and its own built config, so a copied file added between them is seen by the second.
+     *
+     * build; add and commit docs/new.md; build again
+     * // the second config's lookup answers <recipe>/skills/widget/references/new.md
+     */
+    it("should see a copied file added between two builds in one process", async () => {
+        const dir = project();
+        const { engine } = await startEngine({ root, home, data: userConfig() });
+        const landing = path.join(dir, "skills/widget/references/new.md");
+
+        expect(engine.config.services.get("compiler.file-lookup").virtualFile(landing)).toBeUndefined();
+
+        write(root, { "docs/new.md": "new\n" });
+        git(root, "add", "docs/new.md");
+        await engine.buildConfig();
+
+        expect(engine.config.services.get("compiler.file-lookup").virtualFile(landing)).toEqual({ realPath: path.join(root, "docs/new.md"), verbatim: true });
+        expect(engine.config.services.get("recipes.contents").of(engine.config, "skills")[0]?.files.map((file) => file.path)).toContain("skills/widget/references/new.md");
+    });
+
     /** A copied file that is a symbolic link stops the build, naming the recipe and the path. */
     it("should refuse a symbolic link a copy matches", async () => {
         project();
