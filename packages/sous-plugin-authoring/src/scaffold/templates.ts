@@ -114,6 +114,22 @@ description: >-
 #   - ref: quality/test-coverage
 #     reason: Lets this recipe flag untested changes.
 
+# Copies: files from elsewhere in this repository that this recipe ships as its
+# own, such as the project's docs carried as a skill's reference files. The
+# 'include' and 'exclude' patterns start at the repository's root, and only
+# files git tracks are taken. The files land under 'destination', a folder
+# inside this recipe, where 'contents' below publishes them like any file here.
+# 'verbatim: true' writes them byte for byte, never rendered as templates.
+# Needs sous 1.8.0 or later on every subscriber; an older sous builds this
+# recipe without the copied files.
+# copies:
+#   - include:
+#       - docs/**/*.md
+#     exclude:
+#       - docs/adrs/**
+#     destination: skills/example-skill/references/docs
+#     verbatim: true
+
 # The files this recipe contributes, grouped by what they are. Paths are
 # relative to this folder.
 contents:
