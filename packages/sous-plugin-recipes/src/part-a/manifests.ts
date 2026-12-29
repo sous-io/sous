@@ -4,6 +4,9 @@
  * to, never a root key:
  *
  * - each `contents` group of a recipe held through `subscribes`, as one entry of `recipes.contents`;
+ * - each `copies` entry of every active recipe (those held through `depends` too, since other
+ *   recipes' templates can include their files), as one entry of `recipes.copies`, with the
+ *   recipe's folder and repository, so the `recipes.copies` service never reads the manifest;
  * - each `edits` entry, appended to `editor.edits` with the recipe that declared it;
  * - what each recipe `requires` (Sous versions and npm plugins), as one entry of
  *   `recipes.requirements`, which `sous build` and `sous update` check before writing anything.
@@ -20,9 +23,9 @@
 
 import { type ConfigBuilder, ConfigError, type ContributorDefinition, type JsonValue, type ServiceReader, type Sous, jsonSchema } from "@sous-io/sous-plugin-api";
 import type { Requirements } from "@sous-io/sous-plugin-formats/types";
-import { parseRecipeContentGroup } from "@sous-io/sous-plugin-formats";
-import type { ActiveRecipeEntity, ContentKindEntity, RecipeContentsEntry } from "../types.js";
-import { RECIPES_CONTENTS_KEY } from "./contents.js";
+import { parseRecipeContentGroup, parseRecipeCopy } from "@sous-io/sous-plugin-formats";
+import type { ActiveRecipeEntity, ContentKindEntity, RecipeContentsEntry, RecipeCopiesEntry } from "../types.js";
+import { RECIPES_CONTENTS_KEY, RECIPES_COPIES_KEY } from "./contents.js";
 import { compareBytewise } from "./util.js";
 
 /** The contributor's id. */
@@ -118,6 +121,10 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
                 for (const edit of declared.edits) {
                     config.atPath(EDITOR_EDITS_KEY).append(editEntry(recipe, edit));
                 }
+
+                for (const entry of copiesEntries(recipe)) {
+                    config.atPath(RECIPES_COPIES_KEY).append(entry);
+                }
             }
         },
     };
@@ -176,6 +183,27 @@ export function contentsEntry(recipe: Pick<ActiveRecipeEntity, "id" | "dir">, gr
         include: checked.include,
         ...(checked.exclude === undefined ? {} : { exclude: checked.exclude }),
     };
+}
+
+/**
+ * The `recipes.copies` entries of one active recipe: one per entry of its manifest's `copies`, as
+ * `parseRecipeCopy` checks it (copies hold plain values only, so nothing is evaluated). A working
+ * copy (a linked recipe, one of the project's own) takes only files git tracks; a store entry
+ * holds only what was released.
+ */
+export function copiesEntries(recipe: ActiveRecipeEntity | Pick<ActiveRecipeEntity, "id" | "dir" | "manifest" | "source" | "repository">): RecipeCopiesEntry[] {
+    const tracked = recipe.source === "project" || recipe.source === "link";
+    const unavailable = "copiesUnavailable" in recipe ? recipe.copiesUnavailable?.reason : undefined;
+
+    return (recipe.manifest.copies ?? []).map((copy, index) => ({
+        recipe: recipe.id,
+        dir: recipe.dir,
+        ...(recipe.repository === undefined ? {} : { repository: { root: recipe.repository.root, recipePath: recipe.repository.recipePath } }),
+        tracked,
+        ...(unavailable === undefined ? {} : { unavailable }),
+        index,
+        copy: parseRecipeCopy(copy, `${manifestLabel(recipe)} copies[${index}]`),
+    }));
 }
 
 /**
@@ -239,6 +267,48 @@ export const recipesRequirementsConfigKey = {
                 file: { type: "string" },
                 sous: { type: "string" },
                 plugins: { type: "object", additionalProperties: { type: "string" } },
+            },
+        },
+    }),
+};
+
+/** The `recipes.copies` config key. */
+export const recipesCopiesConfigKey = {
+    id: RECIPES_COPIES_KEY,
+    description:
+        "What each active recipe's manifest copies in from elsewhere in its repository, one entry per copies entry, with the recipe's folder and repository, added by sous-plugin-recipes (read-only in practice).",
+    schema: jsonSchema({
+        type: "array",
+        default: [],
+        items: {
+            type: "object",
+            required: ["recipe", "dir", "tracked", "index", "copy"],
+            properties: {
+                recipe: { type: "string" },
+                dir: { type: "string" },
+                repository: {
+                    type: "object",
+                    required: ["root", "recipePath"],
+                    properties: { root: { type: "string" }, recipePath: { type: "string" } },
+                },
+                tracked: { type: "boolean" },
+                unavailable: { type: "string" },
+                index: { type: "integer", minimum: 0 },
+                copy: {
+                    type: "object",
+                    required: ["relativeTo", "include", "destination", "verbatim"],
+                    properties: {
+                        relativeTo: { enum: ["repo", "recipe"] },
+                        include: { type: "array", items: { type: "string" } },
+                        exclude: { type: "array", items: { type: "string" } },
+                        destination: { type: "string" },
+                        verbatim: { type: "boolean" },
+                        modifyPath: {
+                            type: "array",
+                            items: { type: "object", required: ["find", "replace"], properties: { find: { type: "string" }, replace: { type: "string" } } },
+                        },
+                    },
+                },
             },
         },
     }),

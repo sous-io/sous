@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConfigBuilder, JsonValue } from "@sous-io/sous-plugin-api";
 import type { ActiveRecipeEntity } from "../types.js";
-import { BUILT_IN_CONTENT_KINDS, contentsEntry, manifestsContributor, requirementsEntry, unknownKindsError } from "./manifests.js";
+import { BUILT_IN_CONTENT_KINDS, contentsEntry, copiesEntries, manifestsContributor, requirementsEntry, unknownKindsError } from "./manifests.js";
 
 /** An active recipe with the given manifest parts. */
 function recipe(id: string, parts: Partial<ActiveRecipeEntity["manifest"]>, kind: "subscribes" | "depends" = "subscribes"): ActiveRecipeEntity {
@@ -128,6 +128,78 @@ describe("the recipes.manifests contributor", () => {
         expect(calls[0]?.data).toEqual({ contents: written, edits: [] });
         expect(calls[0]?.options).toMatchObject({ file: "acme/widget/sous.recipe.yaml", fromRecipe: true, baseDir: "/store/acme/widget", scopeKey: "acme/widget" });
         expect(appended["recipes.contents"]).toEqual([{ recipe: "acme/widget", dir: "/store/acme/widget", kind: "skills", include: ["claude/**"] }]);
+    });
+});
+
+describe("the recipes.manifests contributor's copies", () => {
+    const docs = { relativeTo: "repo" as const, include: ["docs/**/*"], exclude: ["docs/adrs/**"], destination: "skills/w/references", verbatim: true };
+
+    /**
+     * Every active recipe's copies become recipes.copies entries, a recipe held through depends
+     * included, in recipe-key order then manifest order, with the recipe's folder and repository.
+     *
+     * copies: [{ include: [docs/**\/*], destination: skills/w/references, verbatim: true }]
+     * // recipes.copies -> [{ recipe: "acme/widget", dir, repository, tracked: false, index: 0, copy: {...} }]
+     */
+    it("should add one recipes.copies entry per copy of every active recipe, dependencies included", () => {
+        const widget = { ...recipe("acme/widget", { copies: [docs, { relativeTo: "recipe", include: ["../shared/*.md"], destination: "partials", verbatim: false }] }), repository: { root: "/plus", recipePath: "recipes/widget" } };
+        const library = { ...recipe("acme/library", { copies: [docs] }, "depends"), repository: { root: "/lib", recipePath: "library" } };
+        const { config, appended } = builder([widget, library, recipe("acme/plain", {})]);
+
+        manifestsContributor(services(), []).contribute(config);
+
+        expect(appended["recipes.copies"]).toEqual([
+            { recipe: "acme/library", dir: "/store/acme/library", repository: { root: "/lib", recipePath: "library" }, tracked: false, index: 0, copy: docs },
+            { recipe: "acme/widget", dir: "/store/acme/widget", repository: { root: "/plus", recipePath: "recipes/widget" }, tracked: false, index: 0, copy: docs },
+            {
+                recipe: "acme/widget",
+                dir: "/store/acme/widget",
+                repository: { root: "/plus", recipePath: "recipes/widget" },
+                tracked: false,
+                index: 1,
+                copy: { relativeTo: "recipe", include: ["../shared/*.md"], destination: "partials", verbatim: false },
+            },
+        ]);
+    });
+
+    /** A recipe without copies adds no recipes.copies entry. */
+    it("should add nothing to recipes.copies for recipes without copies", () => {
+        const { config, appended } = builder([recipe("acme/plain", { contents: [{ kind: "skills", include: ["skills/**"] }] })]);
+
+        manifestsContributor(services(), []).contribute(config);
+
+        expect(appended["recipes.copies"]).toBeUndefined();
+    });
+});
+
+describe("copiesEntries()", () => {
+    const one = { relativeTo: "repo" as const, include: ["docs/*"], destination: "d", verbatim: false };
+
+    /** A working copy (a project's own recipe, a linked one) takes only tracked files; a store entry everything. */
+    it("should take only tracked files for a working copy", () => {
+        const base = recipe("acme/widget", { copies: [one] });
+
+        expect(copiesEntries({ ...base, source: "project", repository: { root: "/p", recipePath: ".sous/recipes/widget" } })[0]?.tracked).toBe(true);
+        expect(copiesEntries({ ...base, source: "link", repository: { root: "/l", recipePath: "widget" } })[0]?.tracked).toBe(true);
+        expect(copiesEntries({ ...base, source: "store" })[0]?.tracked).toBe(false);
+        expect(copiesEntries({ ...base, source: "core" })[0]?.tracked).toBe(false);
+    });
+
+    /** An installed recipe with no repository (an older release) keeps its entries, with no repository. */
+    it("should leave repository out when the recipe has none", () => {
+        expect(copiesEntries(recipe("acme/widget", { copies: [one] }))).toEqual([{ recipe: "acme/widget", dir: "/store/acme/widget", tracked: false, index: 0, copy: one }]);
+    });
+
+    /** The reason the fetch gives for missing copied files is kept on each entry. */
+    it("should keep the reason the store has no copied files", () => {
+        const entries = copiesEntries({ ...recipe("acme/widget", { copies: [one] }), copiesUnavailable: { reason: "host-cannot-fetch" } } as never);
+
+        expect(entries[0]?.unavailable).toBe("host-cannot-fetch");
+    });
+
+    /** Each copy is checked again, and a bad one names the manifest and the copy. */
+    it("should refuse a copy that is not valid, naming it", () => {
+        expect(() => copiesEntries(recipe("acme/widget", { copies: [{ include: [], destination: "d" } as never] }))).toThrow("acme/widget/sous.recipe.yaml copies[0]");
     });
 });
 

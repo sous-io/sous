@@ -2,7 +2,10 @@
  * `recipes.contents`: which files recipes publish, read from the config key `recipes.contents`
  * (law L8, declarations as config). The `recipes.manifests` contributor adds one entry per
  * `contents` group of each active recipe held through `subscribes`; this service only reads those
- * entries and lists each one's files. It never reads a manifest.
+ * entries and lists each one's files. It never reads a manifest. Given the config, the files the
+ * recipe's `copies` bring in (`recipes.copies`) are among them at their landing paths, matched by
+ * the same `include` and `exclude` patterns; a copied file has `source` (its real file) and
+ * `verbatim`, and no file is at its `file`.
  *
  * ```ts
  * const contents = services.get("recipes.contents");
@@ -18,10 +21,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ServiceReader } from "@sous-io/sous-plugin-api";
 import type { ContentKind, InlineContent } from "@sous-io/sous-plugin-formats/types";
-import type { ActiveRecipeContent, ContentsConfig, RecipeContentFile, RecipeContentsEntry, RecipesContents } from "../types.js";
+import type { ActiveRecipeContent, ContentsConfig, CopiedFile, RecipeContentFile, RecipeContentsEntry, RecipesContents } from "../types.js";
 
 /** The config key the entries live under. */
 export const RECIPES_CONTENTS_KEY = "recipes.contents";
+
+/** The config key of the entries the `recipes.copies` service (`./copies.ts`) reads. */
+export const RECIPES_COPIES_KEY = "recipes.copies";
 
 /** Reads a config path from a built config or through a contributor's builder. */
 export function readConfig(config: ContentsConfig, key: string): unknown {
@@ -70,11 +76,12 @@ export class RecipeContents implements RecipesContents {
     }
 
     of(config: ContentsConfig, kind: ContentKind): ActiveRecipeContent[] {
-        return this.entries(config, kind).map((entry) => ({ recipe: entry.recipe, kind: entry.kind, entry, files: this.files(entry) }));
+        return this.entries(config, kind).map((entry) => ({ recipe: entry.recipe, kind: entry.kind, entry, files: this.files(entry, config) }));
     }
 
-    files(entry: RecipeContentsEntry): RecipeContentFile[] {
+    files(entry: RecipeContentsEntry, config?: ContentsConfig): RecipeContentFile[] {
         const globs = this.services.get("host.globs");
+        const copied = config === undefined ? [] : this.copiedFiles(config, entry.recipe);
         const seen = new Set<string>();
         const files: RecipeContentFile[] = [];
 
@@ -94,20 +101,37 @@ export class RecipeContents implements RecipesContents {
             const staticBase = globs.hasGlob(include) ? globs.staticBase(include) : path.posix.dirname(include);
             const base = path.join(entry.dir, staticBase === "/" ? "." : staticBase);
             const relative = globs.matchSync(include, { cwd: entry.dir, dot: true, ignore: [...(entry.exclude ?? [])] });
+            const own = relative.map((file) => globs.toPosix(file)).filter((file) => isFile(path.join(entry.dir, file)));
+            const landed = copied.filter((file) => globs.isMatch(file.path, include, { dot: true }) && !(entry.exclude ?? []).some((pattern) => globs.isMatch(file.path, pattern, { dot: true })));
+            const byPath = new Map(landed.map((file) => [file.path, file]));
 
-            for (const file of globs.sortBytewise(relative)) {
+            for (const file of globs.sortBytewise(new Set([...own, ...byPath.keys()]))) {
                 const absolute = path.join(entry.dir, file);
 
-                if (seen.has(absolute) || !isFile(absolute)) {
+                if (seen.has(absolute)) {
                     continue;
                 }
 
+                const copy = byPath.get(file);
+
                 seen.add(absolute);
-                files.push({ path: globs.toPosix(file), file: absolute, base });
+                // A copied file replaces the recipe's own file at the same path.
+                files.push(copy === undefined ? { path: file, file: absolute, base } : { path: file, file: absolute, base, source: copy.source, verbatim: copy.verbatim });
             }
         }
 
         return files;
+    }
+
+    /** The files the recipe's copies bring in; nothing is read when the config has no `recipes.copies` entry. */
+    private copiedFiles(config: ContentsConfig, recipe: string): readonly CopiedFile[] {
+        const value = readConfig(config, RECIPES_COPIES_KEY);
+
+        if (!Array.isArray(value) || value.length === 0) {
+            return [];
+        }
+
+        return this.services.get("recipes.copies").ofRecipe(config, recipe).files;
     }
 }
 

@@ -1,0 +1,488 @@
+/**
+ * `recipes.copies`: the one owner of the files a recipe manifest's `copies` bring in (law L1). It
+ * lists them under a root, settles which file wins at one landing path, says what the copies hash
+ * covers and which recipes own a repository path, and reports problems as data. The path rule
+ * itself (repository patterns, `modifyPath`, landing paths, matching) is formats' `copy-paths.ts`.
+ *
+ * The build reads the `recipes.copies` config entries the `recipes.manifests` contributor adds
+ * (law L8, declarations as config), through `ofRecipe` and `ofAll`; a release, which works on a
+ * working tree or a checked-out tag with no active recipes, calls `list` with explicit inputs.
+ *
+ * ```ts
+ * const listing = copies.list({ root: "/r", recipePath: "recipes/widget", copies, recipe: "acme/widget", tracked: true });
+ * listing.files;  // [{ repoPath: "docs/install.md", source: "/r/docs/install.md", path: "references/install.md", verbatim: false, copy: 0 }]
+ * ```
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { ConfigError, type ServiceReader } from "@sous-io/sous-plugin-api";
+import type {} from "@sous-io/sous-plugin-git/types";
+import { copyLanding, copySourceMatches, copySourceOf } from "@sous-io/sous-plugin-formats";
+import type { CopySource, HashedFile, RecipeCopy } from "@sous-io/sous-plugin-formats/types";
+import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
+import type {
+    ActiveRecipeRepository,
+    ContentsConfig,
+    CopiedFile,
+    CopiesContentsPatterns,
+    CopiesListing,
+    CopiesListInput,
+    CopiesOwnerCandidate,
+    CopyCollision,
+    CopyCollisionSide,
+    CopyProblem,
+    RecipeCopiesEntry,
+    RecipeContentsEntry,
+    RecipesCopies,
+} from "../types.js";
+import { readConfig, RECIPES_CONTENTS_KEY, RECIPES_COPIES_KEY } from "./contents.js";
+import { compareBytewise } from "./util.js";
+
+export { RECIPES_COPIES_KEY };
+
+/** The index file at a repository's root, never copied. */
+const INDEX_FILE = "sous.index.json";
+
+/** The store's marker file, never copied (the content hash skips it too). */
+const STORE_MARKER = ".sous.entry.json";
+
+/** What a listing with nothing in it gives. */
+const EMPTY_LISTING: CopiesListing = Object.freeze({ files: [], matched: [], collisions: [] });
+
+/** What `RecipeCopiesService` needs from outside. */
+export interface CopiesDeps {
+    readonly globs: Pick<HostGlobs, "matchSync" | "realPathInside" | "isMatch" | "hasGlob" | "staticBase">;
+    /**
+     * The files git tracks under `root`, relative to it with `/` separators, limited to the given
+     * paths (every file when `paths` is empty), or `undefined` when `root` is in no git checkout.
+     */
+    trackedFiles(root: string, paths: readonly string[]): string[] | undefined;
+}
+
+/** How one copy is read: its repository patterns, and where its files land. */
+interface CompiledCopy {
+    readonly index: number;
+    readonly copy: RecipeCopy;
+    readonly source: CopySource;
+    readonly landing: (repoFile: string) => string;
+}
+
+/** `recipes.copies`. */
+export class RecipeCopiesService implements RecipesCopies {
+    /** Listings by build (see `cacheScope`), then by recipe and its entries. */
+    private readonly cache = new WeakMap<object, Map<string, CopiesListing>>();
+
+    constructor(private readonly deps: CopiesDeps) {}
+
+    list(input: CopiesListInput): CopiesListing {
+        if (input.copies.length === 0) {
+            return EMPTY_LISTING;
+        }
+
+        const compiled = input.copies.map((copy, index) => compileCopy(copy, index, input));
+        const candidates = this.candidates(input, compiled);
+        const real = new Map<string, string | undefined>();
+        const matched: CopiedFile[] = [];
+
+        for (const one of compiled) {
+            for (const repoPath of candidates) {
+                if (!copySourceMatches(one.source, repoPath)) {
+                    continue;
+                }
+
+                const source = real.has(repoPath) ? real.get(repoPath) : checkedSource(input, repoPath, this.deps.globs);
+
+                real.set(repoPath, source);
+
+                if (source !== undefined) {
+                    matched.push({ repoPath, source, path: one.landing(repoPath), verbatim: one.copy.verbatim, copy: one.index });
+                }
+            }
+        }
+
+        return settle(input, matched);
+    }
+
+    entries(config: ContentsConfig, recipe?: string): RecipeCopiesEntry[] {
+        const value = readConfig(config, RECIPES_COPIES_KEY);
+
+        if (!Array.isArray(value) || value.length === 0) {
+            return [];
+        }
+
+        return value.filter((entry): entry is RecipeCopiesEntry => isEntry(entry) && (recipe === undefined || entry.recipe === recipe));
+    }
+
+    ofRecipe(config: ContentsConfig, recipe: string): CopiesListing {
+        const entries = this.entries(config, recipe);
+        const repository = entries[0]?.repository;
+
+        if (entries.length === 0 || repository === undefined) {
+            return EMPTY_LISTING;
+        }
+
+        const scope = cacheScope(config);
+        const key = `${recipe}\n${JSON.stringify(entries)}`;
+        let listings = this.cache.get(scope);
+        const cached = listings?.get(key);
+
+        if (cached !== undefined) {
+            return cached;
+        }
+
+        const ordered = [...entries].sort((left, right) => left.index - right.index);
+        const listing = this.list({
+            root: repository.root,
+            recipePath: repository.recipePath,
+            recipeDir: ordered[0]!.dir,
+            copies: ordered.map((entry) => entry.copy),
+            recipe,
+            tracked: ordered[0]!.tracked,
+        });
+
+        if (listings === undefined) {
+            listings = new Map();
+            this.cache.set(scope, listings);
+        }
+
+        listings.set(key, listing);
+
+        return listing;
+    }
+
+    ofAll(config: ContentsConfig): ReadonlyMap<string, CopiesListing> {
+        const recipes = [...new Set(this.entries(config).map((entry) => entry.recipe))].sort(compareBytewise);
+
+        return new Map(recipes.map((recipe) => [recipe, this.ofRecipe(config, recipe)]));
+    }
+
+    hashInput(listing: CopiesListing): HashedFile[] {
+        const byPath = new Map<string, string>();
+
+        for (const file of listing.matched) {
+            byPath.set(file.repoPath, file.source);
+        }
+
+        return [...byPath.keys()].sort(compareBytewise).map((repoPath) => ({ path: repoPath, file: byPath.get(repoPath)! }));
+    }
+
+    owners(repoPath: string, recipes: readonly CopiesOwnerCandidate[]): string[] {
+        const owning = recipes.filter((candidate) => insideFolder(repoPath, candidate.recipePath) || ownsThroughCopies(repoPath, candidate));
+
+        return [...new Set(owning.map((candidate) => candidate.recipe))].sort(compareBytewise);
+    }
+
+    unmatched(recipe: string, listing: CopiesListing, contents: readonly CopiesContentsPatterns[]): CopyProblem[] {
+        const byCopy = new Map<number, { all: number; left: string[] }>();
+
+        for (const file of listing.files) {
+            const counts = byCopy.get(file.copy) ?? { all: 0, left: [] };
+
+            counts.all += 1;
+
+            if (!contents.some((group) => this.publishes(group, file.path))) {
+                counts.left.push(file.path);
+            }
+
+            byCopy.set(file.copy, counts);
+        }
+
+        return [...byCopy.entries()]
+            .filter(([, counts]) => counts.left.length > 0)
+            .sort(([left], [right]) => left - right)
+            .map(([copy, counts]) => unmatchedProblem(recipe, copy, counts.left, counts.left.length === counts.all));
+    }
+
+    problems(config: ContentsConfig): CopyProblem[] {
+        const entries = this.entries(config);
+
+        if (entries.length === 0) {
+            return [];
+        }
+
+        const contents = contentsEntries(config);
+        const problems: CopyProblem[] = [];
+
+        for (const recipe of [...new Set(entries.map((entry) => entry.recipe))].sort(compareBytewise)) {
+            const first = entries.find((entry) => entry.recipe === recipe)!;
+
+            if (first.repository === undefined) {
+                // Another reason, when known, is the fetch's to report.
+                if (first.unavailable === undefined) {
+                    problems.push(releasedWithoutCopies(recipe));
+                }
+
+                continue;
+            }
+
+            const listing = this.ofRecipe(config, recipe);
+            const groups = contents.filter((entry) => entry.recipe === recipe);
+
+            problems.push(...listing.collisions.map((collision): CopyProblem => ({ kind: "collision", recipe, collision, message: collision.message })));
+
+            if (groups.length > 0) {
+                problems.push(...this.unmatched(recipe, listing, groups));
+            }
+        }
+
+        return problems;
+    }
+
+    /** Whether a `contents` group's string patterns take a landing path. */
+    private publishes(group: CopiesContentsPatterns, landing: string): boolean {
+        const options = { dot: true };
+        const include = group.include.filter((item): item is string => typeof item === "string");
+
+        return include.some((pattern) => this.deps.globs.isMatch(landing, pattern, options)) && !(group.exclude ?? []).some((pattern) => this.deps.globs.isMatch(landing, pattern, options));
+    }
+
+    /**
+     * Every repository path the copies could take, bytewise, with `.git`, `sous.index.json` at the
+     * root and store markers left out: what git tracks under the copies' folders, or every file on
+     * disk the include patterns match.
+     */
+    private candidates(input: CopiesListInput, compiled: readonly CompiledCopy[]): string[] {
+        const includes = compiled.flatMap((one) => one.source.include);
+        const tracked = input.tracked ? this.deps.trackedFiles(input.root, pathspecs(includes, this.deps.globs)) : undefined;
+        const found =
+            tracked ??
+            this.deps.globs.matchSync(includes, { cwd: input.root, dot: true, followSymlinks: false, ignore: [".git/**", "**/.git/**"] });
+
+        return [...new Set(found)].filter(mayBeCopied).sort(compareBytewise);
+    }
+}
+
+/**
+ * The `repository` of a recipe read from a working copy (a linked checkout, the project): the
+ * working copy's root, and the recipe folder's path inside it with `/` separators.
+ *
+ * ```ts
+ * workingCopyRepository("/home/me/widget-api", "/home/me/widget-api/recipes/widget");
+ * // -> { root: "/home/me/widget-api", recipePath: "recipes/widget" }
+ * ```
+ */
+export function workingCopyRepository(root: string, recipeDir: string): ActiveRecipeRepository {
+    return { root, recipePath: path.relative(root, recipeDir).split(path.sep).join("/") };
+}
+
+/**
+ * `CopiesDeps.trackedFiles` through sous-plugin-git: `git ls-files` in `root`, when
+ * `git.checkouts` finds a checkout holding it (read from files, no process); `undefined` when none
+ * does, when git is missing, or when git fails, so the listing falls back to the disk.
+ */
+export function trackedFilesThroughGit(services: Pick<ServiceReader, "get" | "has">): CopiesDeps["trackedFiles"] {
+    return (root, paths) => {
+        if (!services.has("git.checkouts") || !services.has("git.runner") || services.get("git.checkouts").find(root) === undefined) {
+            return undefined;
+        }
+
+        try {
+            const result = services.get("git.runner").runSync(["--literal-pathspecs", "ls-files", "-z", "--", ...paths], { cwd: root, reject: false });
+
+            return result.exitCode === 0 ? result.stdout.split("\0").filter((file) => file.length > 0) : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+}
+
+/**
+ * What a listing is cached under: one build. A contributor is handed a new builder on every run,
+ * but the build's harness object is made once per build, so it is the same for every contributor
+ * of one build and new in the next (a rebuild in the same process sees edited files). A built
+ * config is its own scope.
+ */
+export function cacheScope(config: ContentsConfig): object {
+    const harness = (config as { harness?: unknown }).harness;
+
+    return "atPath" in config && typeof harness === "object" && harness !== null ? harness : config;
+}
+
+/** One copy, read: its repository patterns and its landing function, with the label errors name it by. */
+function compileCopy(copy: RecipeCopy, index: number, input: CopiesListInput): CompiledCopy {
+    const label = `${input.recipe} copies[${index}]`;
+
+    return { index, copy, source: copySourceOf(copy, input.recipePath, label), landing: copyLanding(copy, input.recipePath, label) };
+}
+
+/**
+ * The paths git is asked about: each include pattern's static folder (a pattern naming one file,
+ * that file). `[]`, meaning everything, when a pattern starts with a wildcard.
+ */
+function pathspecs(includes: readonly string[], globs: CopiesDeps["globs"]): string[] {
+    const bases = includes.map((pattern) => (globs.hasGlob(pattern) ? globs.staticBase(pattern) : pattern));
+
+    return bases.some((base) => base === "/" || base === "." || base === "") ? [] : [...new Set(bases)].sort(compareBytewise);
+}
+
+/** Whether a repository path may ever be copied: never inside `.git`, never the root's index, never a store marker. */
+function mayBeCopied(repoPath: string): boolean {
+    const segments = repoPath.split("/");
+
+    return repoPath !== INDEX_FILE && !segments.includes(".git") && segments[segments.length - 1] !== STORE_MARKER;
+}
+
+/**
+ * The real path of a matched file, or `undefined` when nothing (or no file) is there: a file git
+ * still tracks but the working copy deleted, or a folder (a submodule).
+ *
+ * @throws ConfigError when the file is a symbolic link, when its real path leaves the root, or when
+ *   it is reached through a linked folder.
+ */
+function checkedSource(input: CopiesListInput, repoPath: string, globs: CopiesDeps["globs"]): string | undefined {
+    const absolute = path.join(input.root, ...repoPath.split("/"));
+    let stat: fs.Stats;
+
+    try {
+        stat = fs.lstatSync(absolute);
+    } catch {
+        return undefined;
+    }
+
+    if (stat.isSymbolicLink()) {
+        throw refused(input, repoPath, "is a symbolic link", "A copy takes only real files; copy the file the link points at instead.");
+    }
+
+    if (!stat.isFile()) {
+        return undefined;
+    }
+
+    const real = globs.realPathInside(absolute, input.root);
+
+    if (real === undefined) {
+        throw refused(input, repoPath, `leaves the repository: its real path is ${fs.realpathSync(absolute)}`, "A copy can only take files inside its own repository.");
+    }
+
+    // Inside the root, but through a linked folder: the file is not where the repository says.
+    if (real !== path.join(globs.realPathInside(input.root, input.root) ?? input.root, ...repoPath.split("/"))) {
+        throw refused(input, repoPath, `is reached through a symbolic link (its real path is ${real})`, "A copy takes only real files; name the real folder in the copy's patterns instead.");
+    }
+
+    return real;
+}
+
+/** The error for a matched file a copy may not take. */
+function refused(input: CopiesListInput, repoPath: string, why: string, fix: string): ConfigError {
+    return new ConfigError(`The recipe ${input.recipe} copies '${repoPath}', which ${why}.`, { details: [fix, `The repository's root is ${input.root}.`] });
+}
+
+/** The files that land, one per path (the later wins), and every collision on the way. */
+function settle(input: CopiesListInput, matched: readonly CopiedFile[]): CopiesListing {
+    const landed = new Map<string, CopiedFile>();
+    const collisions: CopyCollision[] = [];
+
+    for (const file of matched) {
+        const before = landed.get(file.path);
+
+        if (before !== undefined && before.repoPath !== file.repoPath) {
+            collisions.push(collision(input.recipe, file.path, copySide(file), copySide(before)));
+        }
+
+        landed.set(file.path, file);
+    }
+
+    const files = [...landed.values()].sort((left, right) => compareBytewise(left.path, right.path));
+
+    if (input.recipeDir !== undefined) {
+        for (const file of files) {
+            const own = path.join(input.recipeDir, ...file.path.split("/"));
+
+            if (isFile(own)) {
+                collisions.push(collision(input.recipe, file.path, copySide(file), { kind: "recipe", file: own }));
+            }
+        }
+    }
+
+    collisions.sort((left, right) => compareBytewise(left.path, right.path));
+
+    return { files, matched: [...matched], collisions };
+}
+
+/** Whether a file (not a folder) is at a path. */
+function isFile(candidate: string): boolean {
+    try {
+        return fs.statSync(candidate).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/** A copied file as one side of a collision. */
+function copySide(file: CopiedFile): CopyCollisionSide {
+    return { kind: "copy", copy: file.copy, repoPath: file.repoPath };
+}
+
+/**
+ * A collision with its sentence.
+ *
+ * ```text
+ * In the recipe acme/widget, two copied files land at 'references/x.md': 'notes/x.md' (copies[1]) replaces 'docs/x.md' (copies[0]).
+ * In the recipe acme/widget, the copied file 'docs/x.md' (copies[0]) replaces the recipe's own file 'references/x.md'.
+ * ```
+ */
+function collision(recipe: string, landing: string, kept: CopyCollisionSide, replaced: CopyCollisionSide): CopyCollision {
+    const describe = (side: CopyCollisionSide) => (side.kind === "copy" ? `'${side.repoPath}' (copies[${side.copy}])` : `the recipe's own file '${landing}'`);
+    const message =
+        replaced.kind === "recipe"
+            ? `In the recipe ${recipe}, the copied file ${describe(kept)} replaces ${describe(replaced)}.`
+            : `In the recipe ${recipe}, two copied files land at '${landing}': ${describe(kept)} replaces ${describe(replaced)}.`;
+
+    return { path: landing, kept, replaced, message };
+}
+
+/** Whether a repository path is a recipe's folder or inside it. */
+function insideFolder(repoPath: string, recipePath: string): boolean {
+    const folder = path.posix.normalize(recipePath.length === 0 ? "." : recipePath).replace(/\/+$/, "");
+
+    return folder === "." || repoPath === folder || repoPath.startsWith(`${folder}/`);
+}
+
+/** Whether one of a recipe's copies' sources matches a repository path. */
+function ownsThroughCopies(repoPath: string, candidate: CopiesOwnerCandidate): boolean {
+    return candidate.copies.some((copy, index) => mayBeCopied(repoPath) && copySourceMatches(copySourceOf(copy, candidate.recipePath, `${candidate.recipe} copies[${index}]`), repoPath));
+}
+
+/** The `unmatched` problem of one copy. */
+function unmatchedProblem(recipe: string, copy: number, files: readonly string[], whole: boolean): CopyProblem {
+    const count = files.length === 1 ? "1 file" : `${files.length} files`;
+    const message = whole
+        ? `No contents entry of the recipe ${recipe} publishes any file of copies[${copy}] (${count}); templates of the recipe can still include them.`
+        : `No contents entry of the recipe ${recipe} publishes ${count} of copies[${copy}]: ${files.join(", ")}. Templates of the recipe can still include them.`;
+
+    return { kind: "unmatched", recipe, copy, files: [...files], whole, message };
+}
+
+/** The `released-without-copies` problem of an installed recipe. */
+function releasedWithoutCopies(recipe: string): CopyProblem {
+    return {
+        kind: "released-without-copies",
+        recipe,
+        message:
+            `The recipe ${recipe} declares copies, but its version was released by a version of Sous older than 1.8.0, which recorded no copied files, ` +
+            "so it is built without them. Releasing the recipe again with Sous 1.8.0 or later records them.",
+    };
+}
+
+/** The `recipes.contents` entries of a config, unchecked beyond their shape. */
+function contentsEntries(config: ContentsConfig): RecipeContentsEntry[] {
+    const value = readConfig(config, RECIPES_CONTENTS_KEY);
+
+    return Array.isArray(value) ? (value as RecipeContentsEntry[]).filter((entry) => typeof entry?.recipe === "string" && Array.isArray(entry.include)) : [];
+}
+
+/** Whether a value has the shape of a `recipes.copies` entry. */
+function isEntry(value: unknown): value is RecipeCopiesEntry {
+    const entry = value as RecipeCopiesEntry;
+
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        typeof entry.recipe === "string" &&
+        typeof entry.dir === "string" &&
+        typeof entry.index === "number" &&
+        typeof entry.copy === "object" &&
+        entry.copy !== null &&
+        Array.isArray(entry.copy.include)
+    );
+}

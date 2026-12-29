@@ -9,7 +9,9 @@ import { jsonSchema, NeedsNewerSousError, type ServiceReader, type Sous } from "
 import { createDirectories } from "@sous-io/sous-plugin-host";
 import type { HostDirectories } from "@sous-io/sous-plugin-host/types";
 import { RECIPES_CONTENTS_KEY, RecipeContents } from "./contents.js";
-import { CONTENT_KIND, manifestsContributor, recipesContentsConfigKey, recipesRequirementsConfigKey, registerContentKinds, unknownKindsError } from "./manifests.js";
+import { CONTENT_KIND, manifestsContributor, recipesContentsConfigKey, recipesCopiesConfigKey, recipesRequirementsConfigKey, registerContentKinds, unknownKindsError } from "./manifests.js";
+import { RecipeCopiesService, trackedFilesThroughGit } from "./copies.js";
+import { copyWarningsContributor } from "./copy-warnings.js";
 import { ActiveRecipes } from "./active.js";
 import { configKeys, DEFAULT_STORE_MAX_BYTES } from "./config-keys.js";
 import { Declarations } from "./declarations.js";
@@ -55,12 +57,14 @@ export function registerPartA(sous: Sous, partB: PartBAccess): void {
         sous.entities.add("config-key", key);
     }
 
-    // Manifests as config (law L8): each active recipe's contents, edits and requirements become
-    // config values.
+    // Manifests as config (law L8): each active recipe's contents, copies, edits and requirements
+    // become config values.
     sous.entities.add("config-key", recipesContentsConfigKey);
+    sous.entities.add("config-key", recipesCopiesConfigKey);
     sous.entities.add("config-key", recipesRequirementsConfigKey);
     registerContentKinds(sous);
     sous.config.contribute(manifestsContributor(sous.services, ["recipes.fetch", "recipes.project"]));
+    sous.config.contribute(copyWarningsContributor(sous.services));
 
     // A kind nobody registered is judged once the config has settled: a plugin a recipe ships may
     // register its kind in a later pass than the one that first read the manifest.
@@ -80,6 +84,12 @@ export function registerPartA(sous: Sous, partB: PartBAccess): void {
         { lifetime: "config" },
     );
     sous.services.add("recipes.contents",(_config, ctx) => new RecipeContents(ctx.services), { lifetime: "singleton" });
+    // A singleton, so contributors can list copies while the config is built; its cache is per build.
+    sous.services.add(
+        "recipes.copies",
+        (_config, ctx) => new RecipeCopiesService({ globs: ctx.services.get("host.globs"), trackedFiles: trackedFilesThroughGit(ctx.services) }),
+        { lifetime: "singleton" },
+    );
     sous.services.add("recipes.declarations", (_config, ctx) => new Declarations(() => ctx.services.get("refs.resolver"), () => ctx.services.get("refs.format")), {
         lifetime: "singleton",
     });

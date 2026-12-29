@@ -18,6 +18,7 @@ import type {
     ContentKind,
     CopySource,
     DependencyKind,
+    HashedFile,
     InlineContent,
     IndexContentItem,
     IndexDependency,
@@ -29,6 +30,7 @@ import type {
     LockedRecipe,
     Lockfile,
     NamespaceManifest,
+    RecipeCopy,
     RecipeManifest,
     RepoManifest,
     RepoManifestLocation,
@@ -431,6 +433,28 @@ interface ActiveRecipeBase {
     /** The directory holding its files. */
     dir: string;
     manifest: RecipeManifest;
+    /**
+     * Where the files its manifest's `copies` bring in are, for every way a recipe is used:
+     *
+     * - `root` is a folder holding the copied files AT THEIR REPOSITORY PATHS: the working copy's
+     *   root for a linked recipe (the folder holding `sous.repo.yaml`) or for one of the project's
+     *   own recipes (the project root); the `+copies` store entry's folder for an installed recipe.
+     * - `recipePath` is the recipe folder's path inside the repository (relative, `/` separators,
+     *   `""` for a recipe at the root), which `relativeTo: recipe` patterns and `modifyPath` start
+     *   from.
+     *
+     * Absent for an installed recipe that has no copies entry: its manifest has no `copies`, or its
+     * version was released by an older Sous, which recorded none.
+     */
+    repository?: ActiveRecipeRepository;
+}
+
+/** Where an active recipe's copied files are; see `ActiveRecipeBase.repository`. */
+export interface ActiveRecipeRepository {
+    /** Absolute: the folder holding the copied files at their repository paths. */
+    root: string;
+    /** The recipe folder's path inside the repository: relative, `/` separators. */
+    recipePath: string;
 }
 
 /**
@@ -519,7 +543,11 @@ export interface StillBuiltRecipe {
 export interface RecipeContentFile {
     /** Relative to the recipe, `/`-separated. For inline content, its `path`. */
     readonly path: string;
-    /** Absolute. For inline content, where it would be: the recipe's folder joined with its `path`; no file exists there. */
+    /**
+     * Absolute: the recipe's folder joined with `path`. For inline content and for a copied file
+     * no file exists there; a copied file's bytes are in `source`, and the compiler reads it at this
+     * path through `compiler.file-lookup`.
+     */
     readonly file: string;
     /**
      * The absolute directory a consumer names the file relative to: the static part of the include
@@ -538,6 +566,10 @@ export interface RecipeContentFile {
  *
  * ```ts
  * sous.entities.add("content-kind", { id: "claude-code-plugin", description: "A Claude Code plugin folder." });
+    /** Set for a file a copy brought in (`copies`): the real file whose bytes it has, absolute. */
+    readonly source?: string;
+    /** Set for a copied file: true when its copy is `verbatim`, so it is written byte for byte, its name unchanged. */
+    readonly verbatim?: boolean;
  * ```
  */
 export interface ContentKindEntity {
@@ -596,9 +628,14 @@ export type ContentsConfig = { get(path: string): unknown } | { atPath(path: str
 export interface RecipesContents {
     /** The `recipes.contents` entries of one kind, in config order. */
     entries(config: ContentsConfig, kind: ContentKind): RecipeContentsEntry[];
-    /** One entry's files. */
-    files(entry: RecipeContentsEntry): RecipeContentFile[];
-    /** The entries of one kind, each with its files: `entries` then `files`. */
+    /**
+     * One entry's files. Given the config, the files the entry's recipe copies in (`recipes.copies`)
+     * whose landing paths match the entry's `include` patterns, and not its `exclude`, are among
+     * them at those paths; a copied file replaces the recipe's own file at the same path. Without
+     * the config, only the recipe's own files and inline content.
+     */
+    files(entry: RecipeContentsEntry, config?: ContentsConfig): RecipeContentFile[];
+    /** The entries of one kind, each with its files: `entries` then `files`, copied files included. */
     of(config: ContentsConfig, kind: ContentKind): ActiveRecipeContent[];
 }
 
@@ -611,6 +648,211 @@ export interface RecipesActive {
     skipped(): SkippedRecipe[];
     /**
      * Recipes of switched-off subscriptions that are active anyway, because switched-on recipes
+// =============================================================================================
+// Copies: recipes.copies
+// =============================================================================================
+
+/**
+ * One entry of the config key `recipes.copies`: one entry of an active recipe's manifest `copies`,
+ * with what acting on it needs, so nothing reads the manifest again (law L8). The
+ * `recipes.manifests` contributor adds one per copy of every active recipe, those held through
+ * `depends` too, in recipe-key order then manifest order.
+ *
+ * ```jsonc
+ * {
+ *     "recipe": "acme/widget",
+ *     "dir": "/home/me/widget-api/recipes/widget",
+ *     "repository": { "root": "/home/me/widget-api", "recipePath": "recipes/widget" },
+ *     "tracked": true,
+ *     "index": 0,
+ *     "copy": { "relativeTo": "repo", "include": ["docs/**\/*"], "destination": "skills/w/references", "verbatim": true }
+ * }
+ * ```
+ */
+export interface RecipeCopiesEntry {
+    /** The recipe: `namespace/recipe`. */
+    readonly recipe: string;
+    /** The recipe's folder, absolute; landing paths are relative to it. */
+    readonly dir: string;
+    /** The entity's `repository`; absent when there is none (no copied files can be found). */
+    readonly repository?: ActiveRecipeRepository;
+    /** True when only files git tracks are taken: a working copy (a linked recipe, a project's own). False for a store entry. */
+    readonly tracked: boolean;
+    /**
+     * Set when `repository` is absent because the store has no copied files for a version that may
+     * have some: the reason `LockedActiveRecipe.copiesUnavailable` gives (`host-cannot-fetch`,
+     * `index-unknown`, `not-downloaded`). Absent with no `repository` means an older Sous released
+     * the version, recording no copies.
+     */
+    readonly unavailable?: string;
+    /** The copy's place in the manifest's `copies`, from 0. */
+    readonly index: number;
+    /** The copy, as `parseRecipeCopy` checks it. */
+    readonly copy: RecipeCopy;
+}
+
+/** What listing a set of copies needs, given explicitly (a release works without an active-recipe config). */
+export interface CopiesListInput {
+    /** Absolute: the folder holding the files at their repository paths. */
+    readonly root: string;
+    /** The recipe folder's path inside the repository: relative, `/` separators. */
+    readonly recipePath: string;
+    /**
+     * The recipe's own folder, absolute. When given, a copied file landing where the recipe has a
+     * file of its own is reported as a collision (the copied file wins).
+     */
+    readonly recipeDir?: string;
+    /** The copies, in manifest order. */
+    readonly copies: readonly RecipeCopy[];
+    /** The recipe, `namespace/recipe`, for messages. */
+    readonly recipe: string;
+    /**
+     * True: only files git tracks under `root` (every file on disk when `root` is in no git
+     * checkout). False: every file on disk (a `+copies` store entry).
+     */
+    readonly tracked: boolean;
+}
+
+/** One file a copy brings into a recipe. */
+export interface CopiedFile {
+    /** Its path in the repository: relative, `/` separators (`docs/guides/install.md`). */
+    readonly repoPath: string;
+    /** The real file, absolute, its links resolved. */
+    readonly source: string;
+    /** Where it lands inside the recipe folder: relative, `/` separators (`skills/w/references/guides/install.md`). */
+    readonly path: string;
+    /** True when its copy is `verbatim`. */
+    readonly verbatim: boolean;
+    /** The copy that brought it: its place in the manifest's `copies`, from 0. */
+    readonly copy: number;
+}
+
+/** One side of a collision: a copied file, or a file of the recipe's own. */
+export type CopyCollisionSide =
+    | { readonly kind: "copy"; readonly copy: number; readonly repoPath: string }
+    | { readonly kind: "recipe"; readonly file: string };
+
+/**
+ * Two files at one landing path. The rule: a copied file wins over the recipe's own file; between
+ * two copies the one listed later wins; within one copy, the file later in bytewise order of its
+ * repository path wins.
+ */
+export interface CopyCollision {
+    /** The landing path inside the recipe. */
+    readonly path: string;
+    /** The file kept. */
+    readonly kept: CopyCollisionSide;
+    /** The file it replaces. */
+    readonly replaced: CopyCollisionSide;
+    /** One plain sentence naming both sources. */
+    readonly message: string;
+}
+
+/** The files a set of copies brings in. */
+export interface CopiesListing {
+    /** The files that land, one per landing path (collisions settled), bytewise by `path`. */
+    readonly files: readonly CopiedFile[];
+    /** Every file the copies' sources match, losers of collisions included, in copy order then bytewise; what the copies hash covers. */
+    readonly matched: readonly CopiedFile[];
+    /** Every collision, bytewise by `path`. */
+    readonly collisions: readonly CopyCollision[];
+}
+
+/** A recipe with its copies, for asking which recipes own a repository path. */
+export interface CopiesOwnerCandidate {
+    /** `namespace/recipe`. */
+    readonly recipe: string;
+    /** The recipe folder's path inside the repository. */
+    readonly recipePath: string;
+    readonly copies: readonly RecipeCopy[];
+}
+
+/** A `contents` group's patterns, for asking which copied files no group publishes. */
+export interface CopiesContentsPatterns {
+    readonly include: ReadonlyArray<string | InlineContent>;
+    readonly exclude?: readonly string[];
+}
+
+/**
+ * Something about a recipe's copies worth telling, as data; the command layer (or the build, as
+ * a warning) presents it.
+ *
+ * - `collision`: two files at one landing path; see `CopyCollision`.
+ * - `unmatched`: files of a copy that no `contents` group matches, so they are written nowhere,
+ *   though a template of the recipe can still include them. `whole` is true when none of the
+ *   copy's files is matched.
+ * - `released-without-copies`: an installed recipe whose manifest has `copies`, but whose version
+ *   was released by an older Sous, which recorded no copies, so it is built without them.
+ *   Reported only when no other reason is known (`RecipeCopiesEntry.unavailable` is absent).
+ */
+export type CopyProblem =
+    | { readonly kind: "collision"; readonly recipe: string; readonly collision: CopyCollision; readonly message: string }
+    | { readonly kind: "unmatched"; readonly recipe: string; readonly copy: number; readonly files: readonly string[]; readonly whole: boolean; readonly message: string }
+    | { readonly kind: "released-without-copies"; readonly recipe: string; readonly message: string };
+
+/**
+ * `recipes.copies`: the one owner of everything about the files a recipe's `copies` bring in.
+ * Listing them (only files git tracks in a working copy; never `sous.index.json` at the root,
+ * anything under a `.git` folder or a store marker; a symbolic link or a real path leaving the
+ * root refused), where each lands, which wins at one path, what the copies hash covers, and which
+ * recipes own a repository path. The build, the fetch, the index and the release all use it.
+ * It never prints; problems are data.
+ *
+ * ```ts
+ * const copies = services.get("recipes.copies");
+ *
+ * // Explicitly, as a release does on a working tree or a checked-out tag:
+ * const listing = copies.list({ root: repo, recipePath: "recipes/widget", recipeDir, copies: manifest.copies ?? [], recipe: "acme/widget", tracked: true });
+ * const hash = await services.get("formats.recipe-hash").hashFiles(copies.hashInput(listing));
+ *
+ * // From the finished config, for one active recipe (cached for the life of the config):
+ * copies.ofRecipe(config, "acme/widget").files;  // [{ repoPath: "docs/install.md", path: "skills/w/references/install.md", ... }]
+ * ```
+ */
+export interface RecipesCopies {
+    /**
+     * The files of a set of copies under a root: each file's repository path, real path, landing
+     * path, `verbatim` and copy; collisions settled and listed. Reads the disk (and git, when
+     * `tracked`).
+     *
+     * @throws ConfigError naming the recipe and the path, when a matched file is a symbolic link or
+     *   its real path leaves `root`; what `copySourceOf` and `copyLanding` throw for a copy that is
+     *   not valid.
+     */
+    list(input: CopiesListInput): CopiesListing;
+    /** The `recipes.copies` entries of a config, in config order; of one recipe when `recipe` is given. */
+    entries(config: ContentsConfig, recipe?: string): RecipeCopiesEntry[];
+    /**
+     * `list` for one active recipe, from its `recipes.copies` entries: cached for the life of the
+     * config (one build), and empty, without touching the disk, for a recipe with no copies or no
+     * `repository`.
+     */
+    ofRecipe(config: ContentsConfig, recipe: string): CopiesListing;
+    /** `ofRecipe` for every recipe that has copies, by recipe key. */
+    ofAll(config: ContentsConfig): ReadonlyMap<string, CopiesListing>;
+    /**
+     * What the copies hash covers, for `formats.recipe-hash` `hashFiles`: every file the sources
+     * match (collision losers too) at its repository path, once each.
+     */
+    hashInput(listing: CopiesListing): HashedFile[];
+    /**
+     * Which recipes own a repository path: those whose folder holds it, or one of whose copies'
+     * sources match it. Bytewise. A release maps a changed file to recipes with it.
+     */
+    owners(repoPath: string, recipes: readonly CopiesOwnerCandidate[]): string[];
+    /**
+     * The files of each copy that no `contents` group matches, as `unmatched` problems: one per
+     * copy with any such file.
+     */
+    unmatched(recipe: string, listing: CopiesListing, contents: readonly CopiesContentsPatterns[]): CopyProblem[];
+    /**
+     * Every problem with the copies of the config's active recipes: collisions, recipes released
+     * without their copies, and (for recipes with `recipes.contents` entries) copied files no entry
+     * publishes. A build warns about the first two.
+     */
+    problems(config: ContentsConfig): CopyProblem[];
+}
+
      * depend on them. Optional, so a stand-in may leave it out.
      */
     switchedOffButBuilt?(): StillBuiltRecipe[];
@@ -2670,6 +2912,8 @@ declare module "@sous-io/sous-plugin-api" {
         "namespace.list": { input: BrowsingFlags; result: NamespaceListResult };
         "namespace.show": { input: CatalogShowInput; result: NamespaceDetail };
         "recipe.list": { input: BrowsingFlags; result: RecipeListResult };
+        /** The files recipes' copies bring in. */
+        "recipes.copies": RecipesCopies;
         "recipe.show": { input: CatalogShowInput; result: RecipeDetail };
     }
 
