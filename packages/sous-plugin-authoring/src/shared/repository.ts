@@ -127,7 +127,11 @@ export interface ManifestFeature {
     where(manifest: PublishableRecipeManifest): string | undefined;
 }
 
-/** The first sous that reads a recipe manifest's `copies`. */
+/**
+ * The first sous that reads a recipe manifest's `copies`. A recipe using it gets a note from
+ * `--check` rather than a `MANIFEST_FEATURES` warning (`copiesReportOutputs`), because an older
+ * sous still builds it and a `requires.sous` covering this version silences the note.
+ */
 export const COPIES_SINCE = "1.8.0";
 
 /** Every recipe manifest feature a release warns about, with the first sous that reads it. */
@@ -156,12 +160,6 @@ export const MANIFEST_FEATURES: readonly ManifestFeature[] = [
 
             return index === -1 ? undefined : `variables[${index}] ('${manifest.variables![index]!.name}') allowEmpty`;
         },
-    },
-    {
-        uses: "uses 'copies'",
-        since: COPIES_SINCE,
-        whenDropped: "drops 'copies' and builds this recipe without the files they bring in",
-        where: (manifest) => ((manifest.copies ?? []).length === 0 ? undefined : "copies"),
     },
 ];
 

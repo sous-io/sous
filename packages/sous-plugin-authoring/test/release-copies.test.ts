@@ -395,8 +395,9 @@ describe("what --check lists about copies", () => {
                 requiresCopiesSupport: false,
             },
         ]);
-        // Nothing about copies is said on stderr except the warning every release gives for the feature.
-        expect(LOG_LEVELS.flatMap((level) => reporter.at(level)).join("\n")).not.toMatch(/ships|landing at|requires\.sous does not limit/);
+        // The note is the only message about older Sous versions: nothing about copies is said on stderr.
+        expect(LOG_LEVELS.flatMap((level) => reporter.at(level)).join("\n")).not.toMatch(/copies|ships|landing at|requires\.sous does not limit/);
+        expect(result.problems.filter((problem) => problem.message.includes("copies"))).toEqual([]);
     });
 
     /** A `requires.sous` that admits only Sous 1.8.0 or later leaves the note out. */
