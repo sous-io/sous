@@ -50,6 +50,8 @@ When the covered code changes so that the exception is no longer needed, the ent
 
   > "[O-1] Refused everywhere, with the exception to L6 recorded. Release and build both stop with
   > an error naming the recipe and the path."
+  >
+  >   -- the agent's option, in an agent session (2026-12-28)
 
   > "o1"
   >
