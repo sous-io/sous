@@ -1,9 +1,12 @@
+import fs from "node:fs";
 import path from "node:path";
 import { parseManifestText } from "@sous-io/sous-plugin-formats";
 import { hostGlobs } from "@sous-io/sous-plugin-host";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanTemp, tempDir, writeRecipe } from "../../../test/part-b/helpers.js";
-import type { ActiveRecipeEntity } from "../../types.js";
+import { RecipeContents } from "../../part-a/contents.js";
+import { RecipeCopiesService } from "../../part-a/copies.js";
+import type { ActiveRecipeEntity, RecipeContentsEntry, RecipeCopiesEntry } from "../../types.js";
 import { filterRecipeConfigLayer, plainContentsEntries, readRecipeConfigLayers, RECIPE_CONFIG_ALLOWED_KEYS } from "./config-layers.js";
 
 afterEach(() => cleanTemp());
@@ -79,8 +82,11 @@ function active(dir: string, id: string, contents: ActiveRecipeEntity["manifest"
     return { id, namespace, name, repo: "acme", identity: "fake.test/acme", version: "1.0.0", hash: "sha256-0", kind, requestedBy: ["project"], dir, source: "store", manifest: { formatVersion: 1, namespace, name, version: "1.0.0", contents } };
 }
 
+/** The recipe's own files, as the `recipes.contents` service lists them. */
+const contents = new RecipeContents({ get: () => hostGlobs } as unknown as ConstructorParameters<typeof RecipeContents>[0]);
+
 const io = {
-    match: (patterns: readonly string[], cwd: string, ignore: readonly string[]) => hostGlobs.matchSync(patterns, { cwd, ignore, absolute: true }),
+    files: (entry: RecipeContentsEntry) => contents.files(entry),
     parse: (text: string, file: string) => parseManifestText(text, file),
 };
 
@@ -136,5 +142,36 @@ describe("readRecipeConfigLayers()", () => {
 
         expect(layers).toEqual([]);
         expect(warnings[0]).toContain("could not read");
+    });
+});
+
+describe("readRecipeConfigLayers() with copied files", () => {
+    /**
+     * A layer a copy brings in is named by its path in the recipe and read from its real file, and
+     * it replaces the recipe's own layer at the same path.
+     *
+     * shared/override.yaml copied to config/b.yaml // -> the layer config/b.yaml holds shared/override.yaml's keys
+     */
+    it("should read a copied layer from its real file, at its path in the recipe", () => {
+        const root = fs.realpathSync(tempDir());
+        const dir = writeRecipe(path.join(root, "recipes/a"), { namespace: "acme", name: "a", version: "1.0.0" }, { "config/a.yaml": "_vars:\n  own: 1\n", "config/b.yaml": "_vars:\n  replaced: 1\n" });
+
+        fs.mkdirSync(path.join(root, "shared"));
+        fs.writeFileSync(path.join(root, "shared/b.yaml"), "_vars:\n  copied: 1\n");
+
+        const entries: RecipeContentsEntry[] = [{ recipe: "acme/a", dir, kind: "config", include: ["config/*"] }];
+        const copiesEntries: RecipeCopiesEntry[] = [
+            { recipe: "acme/a", dir, repository: { root, recipePath: "recipes/a" }, tracked: false, index: 0, copy: { relativeTo: "repo", include: ["shared/*"], destination: "config", verbatim: false } },
+        ];
+        const values: Record<string, unknown> = { "recipes.contents": entries, "recipes.copies": copiesEntries };
+        const built = { get: (key: string) => values[key] };
+        const copies = new RecipeCopiesService({ globs: hostGlobs, trackedFiles: () => undefined });
+        const withCopies = new RecipeContents({ get: (name: string) => (name === "recipes.copies" ? copies : hostGlobs) } as never);
+        const { layers } = readRecipeConfigLayers(entries, { ...io, files: (entry) => withCopies.files(entry, built) });
+
+        expect(layers.map((layer) => [path.relative(dir, layer.path), layer.config])).toEqual([
+            [path.join("config", "a.yaml"), { _vars: { own: 1 } }],
+            [path.join("config", "b.yaml"), { _vars: { copied: 1 } }],
+        ]);
     });
 });

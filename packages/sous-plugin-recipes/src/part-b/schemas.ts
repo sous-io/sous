@@ -84,6 +84,7 @@ export const activeRecipeSchema: SousSchema<ActiveRecipeEntity> = jsonSchema<Act
         manifest: { type: "object" },
         namespaceFrom: { enum: ["manifest", "namespace-file", "folder", "config-name", "package-json", "git-origin", "project-folder"] },
         namespaceFile: { type: "string" },
+        repository: { type: "object", required: ["root", "recipePath"], properties: { root: { type: "string" }, recipePath: { type: "string" } } },
     },
     // A project recipe has a version and hash only when its manifest names a version.
     required: ["id", "namespace", "name", "repo", "identity", "kind", "requestedBy", "dir", "source", "manifest"],

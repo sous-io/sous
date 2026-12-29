@@ -36,6 +36,7 @@ import { messageOf, publishedOrRetired, splitStoredKey } from "../support.js";
 import { readLockfileFile } from "../lock/lock-service.js";
 import { createVersionUsability, pinnedUnusableError, pinnedUnusableFactsOf, sousVersionFacts, whyUnusable, type VersionUsability } from "../resolver/usability.js";
 import { mapLinkedRecipes, type LinkedRecipe } from "./linked-recipes.js";
+import { workingCopyRepository } from "../../part-a/copies.js";
 import { byIndexRead, describeFailures, downloadFailureError, type RecipeFailure } from "./download-failures.js";
 import { ensureInStore, findInStore } from "./restore.js";
 import { notInForceAfterMove, trustedWithMoved } from "../moved/moved.js";
@@ -337,7 +338,10 @@ async function activeRecipes(
                             one.holder === undefined ? [] : [{ holder: one.holder, version: one.version, hash: one.hash, dir: found.dir, manifest: found.manifest }],
                         );
 
-                        return { active: { ...base, dir: found.dir, source: "link", manifest: found.manifest, ...(pins.length === 0 ? {} : { pins }) } };
+                        // A linked recipe copies from the linked working copy, whose root holds sous.repo.yaml.
+                        const repository = workingCopyRepository(link.path, found.dir);
+
+                        return { active: { ...base, dir: found.dir, source: "link", manifest: found.manifest, repository, ...(pins.length === 0 ? {} : { pins }) } };
                     }
                 }
 
