@@ -411,7 +411,10 @@ describe("what --check lists about copies", () => {
         expect(copiesText()).not.toContain("requires.sous does not limit it");
     });
 
-    /** Paths where two files land, with both sources and which wins: a copy over the recipe's own file, a later copy over an earlier one. */
+    /**
+     * Paths where two files land, with both sources and which wins: a copy over the recipe's own
+     * file, a later copy over an earlier one. A copy every file of which is replaced says so.
+     */
     it("should list every path where two files land", async () => {
         writeRepository({
             manifest:
@@ -428,6 +431,8 @@ describe("what --check lists about copies", () => {
         expect(text).toContain("In the recipe core/example, two copied files land at 'skills/example/install.md': 'notes/install.md' (copies[1]) replaces 'docs/install.md' (copies[0]).");
         expect(text).toContain("In the recipe core/example, the copied file 'notes/install.md' (copies[1]) replaces the recipe's own file 'skills/example/install.md'.");
         expect(result.copies![0]!.collisions).toHaveLength(2);
+        // Every file copies[0] matches is replaced, so it ships none, and says why.
+        expect(text).toContain("The copy copies[0] of core/example ships no files into skills/example: a later copy replaces every file it matches, as listed below.");
     });
 
     /** A copy no `contents` entry publishes is listed plainly, never as a warning. */

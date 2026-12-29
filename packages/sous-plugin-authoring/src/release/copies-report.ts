@@ -52,7 +52,7 @@ export function requiresCopiesSupport(recipe: Pick<ValidatedRecipe, "raw">): boo
 /** The outputs `--check` shows for the reports, in order: each recipe's copies, its collisions, its unpublished copies, its note. */
 export function copiesReportOutputs(reports: readonly ReleaseCopiesReport[]): IntentOutput[] {
     return reports.flatMap((report) => [
-        ...report.copies.map((copy) => copyOutput(report.recipe, copy)),
+        ...report.copies.map((copy) => copyOutput(report, copy)),
         ...collisionsOutput(report),
         ...unpublishedOutput(report),
         ...(report.requiresCopiesSupport ? [] : [olderSousNote(report.recipe)]),
@@ -89,17 +89,22 @@ function shippedBy(listing: CopiesListing, copy: number): ReleaseCopy["files"] {
     return listing.files.filter((file) => file.copy === copy).map((file) => ({ repoPath: file.repoPath, path: file.path, size: fs.statSync(file.source).size }));
 }
 
-function copyOutput(recipe: string, copy: ReleaseCopy): IntentOutput {
-    const which = `The copy copies[${copy.index}] of ${recipe}`;
+function copyOutput(report: ReleaseCopiesReport, copy: ReleaseCopy): IntentOutput {
+    const which = `The copy copies[${copy.index}] of ${report.recipe}`;
 
     if (copy.files.length === 0) {
-        return textOutput(`${which} ships no files into ${copy.destination}: its patterns match no file git tracks.`);
+        return textOutput(`${which} ships no files into ${copy.destination}: ${replacesAll(report, copy) ? "a later copy replaces every file it matches, as listed below." : "its patterns match no file git tracks."}`);
     }
 
     return listOutput(
         copy.files.map((file) => `${file.repoPath}, landing at ${file.path}`),
         { title: `${which} ships ${describeCount(copy.files.length, "file")} (${describeSize(copy.size)}) into ${copy.destination}:` },
     );
+}
+
+/** Whether the copy matched files, every one of them replaced by a later copy's file at the same path. */
+function replacesAll(report: ReleaseCopiesReport, copy: ReleaseCopy): boolean {
+    return report.collisions.some((collision) => collision.replaced.kind === "copy" && collision.replaced.copy === copy.index);
 }
 
 function collisionsOutput(report: ReleaseCopiesReport): IntentOutput[] {
