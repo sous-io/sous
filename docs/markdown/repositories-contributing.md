@@ -127,7 +127,12 @@ contribution guide says its maintainers raise versions themselves, raise the rec
 or a new optional variable, and a major step for anything that breaks an existing subscriber (removing a file,
 renaming a variable, or tightening a variable's validation). The changelog `sous repo submit` generates lists any
 recipe your change touches without a version raise, with a warning that a `--ci` release refuses it, so a missed
-one is visible in the proposal. The repository's
+one is visible in the proposal. A file a recipe
+[copies](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) from elsewhere in the repository
+(a docs page shipped inside a skill, for example) belongs to every recipe that copies it: a change to it alone is
+a change to each of those recipes, so raise each one's version, and the changelog lists any you missed. A recipe
+whose `submissions` block takes no proposals refuses a change to a file it copies, as it refuses a change to its
+own folder. The repository's
 own guide is named by the `contribute` field of its `sous.repo.yaml`; for `the-pantry` it is its
 `CONTRIBUTING.md`, and a repository `sous repo init` created starts with a `CONTRIBUTING.md` of the same kind.
 

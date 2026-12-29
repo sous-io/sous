@@ -101,6 +101,9 @@ The rules for a recipe's handlers:
   it is code in the project itself.
 - **One self-contained file each.** sous never runs `npm install` for a recipe, so a handler file cannot
   import packages. Bundle anything it needs into the file.
+- **In the recipe's own folder.** A handler file is looked up in the recipe's folder only, so a file the
+  recipe [copies](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) in from elsewhere in its
+  repository cannot be one; neither can the recipe's plugin bundle.
 - **Only subscribed recipes.** A recipe held only through `depends` is a library and contributes no
   handlers.
 - **A plugin a recipe ships is covered by the recipe's handlers**, `migrate` included: it changes only when
