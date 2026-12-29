@@ -541,7 +541,10 @@ export interface RecipeTag {
     readonly version: string;
 }
 
-/** Release tag names, and the `Sous-Hash: sha256-...` line of an annotated tag's message. */
+/**
+ * Release tag names, and the `Sous-Hash: sha256-...` and `Sous-Copies-Hash: sha256-...` lines of
+ * an annotated tag's message.
+ */
 export interface FormatsTags {
     /** `namespace/name@version`. */
     tagFor(namespace: string, name: string, version: string): string;
@@ -553,10 +556,17 @@ export interface FormatsTags {
     parse(tag: string): RecipeTag | undefined;
     /** `Sous-Hash: sha256-...`. */
     hashTrailer(hash: ContentHash): string;
-    /** A whole tag message: the subject, a blank line, the hash line. */
-    messageWithHash(subject: string, hash: ContentHash): string;
+    /** `Sous-Copies-Hash: sha256-...`. */
+    copiesHashTrailer(hash: ContentHash): string;
+    /**
+     * A whole tag message: the subject, a blank line, the hash line, then the copies hash line
+     * when `copiesHash` is given. Without it the message is what a release with no copies writes.
+     */
+    messageWithHash(subject: string, hash: ContentHash, copiesHash?: ContentHash): string;
     /** The hash a tag message carries, or `undefined`. */
     parseHash(message: string): ContentHash | undefined;
+    /** The copies hash a tag message carries, or `undefined` (no copies, or released before them). */
+    parseCopiesHash(message: string): ContentHash | undefined;
 }
 
 /** What a repository manifest says about one recipe it retired. */
@@ -611,6 +621,22 @@ export interface IndexVersion {
     manifestFormatVersion?: number;
     /** The version's manifest `requires` block, unchanged; absent when the manifest states none. */
     requires?: Requirements;
+    /**
+     * The files the version's copies bring in. Absent when the manifest has no copies, and on a
+     * version released before copies (1.8.0). `hash` stays the hash of the recipe folder alone.
+     */
+    copies?: IndexCopies;
+}
+
+/** What a version's copies bring in, as a release recorded it. */
+export interface IndexCopies {
+    /**
+     * The content hash of the copied files at their repository paths, in the record format of the
+     * recipe hash (`FormatsRecipeHash.hashFiles`).
+     */
+    hash: ContentHash;
+    /** One entry per copy, in manifest order. */
+    sources: CopySource[];
 }
 
 /** One recipe an index lists. */
@@ -767,12 +793,25 @@ export interface FormatsManifests {
     readFile(path: string): Promise<unknown>;
 }
 
+/** One file given to `FormatsRecipeHash.hashFiles`. */
+export interface HashedFile {
+    /** Its path in the hash: relative, `/` separators (`docs/guide.md`). */
+    readonly path: string;
+    /** Where it is on disk: an absolute path. */
+    readonly file: string;
+}
+
 /** The content hash a release writes and the store checks. */
 export interface FormatsRecipeHash {
     /** The hash of a recipe directory's files, names and contents, in bytewise order. */
     hashDirectory(directory: string): Promise<ContentHash>;
     /** The same, blocking. */
     hashDirectorySync(directory: string): ContentHash;
+    /**
+     * The hash of the given files, each recorded under its `path`: equal to `hashDirectory` of a
+     * folder holding exactly those files at those paths. Throws when two files share a path.
+     */
+    hashFiles(files: readonly HashedFile[]): Promise<ContentHash>;
     /** Whether two hashes are equal, ignoring case. */
     equal(left: string, right: string): boolean;
     /** Whether text is a well-formed content hash. */

@@ -133,11 +133,14 @@ export {
 } from "./parsers.js";
 export { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES, repoManifestCandidates } from "./repo-location.js";
 export {
+    formatCopiesHashTrailer,
     formatHashTrailer,
+    parseCopiesHashTrailer,
     parseHashTrailer,
     parseRecipeTag,
     recipeTagKey,
     recipeTags,
+    SOUS_COPIES_HASH_TRAILER,
     SOUS_HASH_TRAILER,
     tagFor,
     tagMessageWithHash,
@@ -159,7 +162,7 @@ export {
     REPO_MANIFEST_HEADER,
     stringifyRepoManifest,
 } from "./formats/repo-manifest.js";
-export { hashDirectory, hashDirectorySync, hashesEqual, isContentHash, recipeHash } from "./recipe-hash.js";
+export { hashDirectory, hashDirectorySync, hashesEqual, hashFiles, isContentHash, recipeHash } from "./recipe-hash.js";
 export { compileModifyPath, copyLanding, copySourceOf, modifyPath } from "./copy-paths.js";
 export { mergeLinksMaps } from "./formats/links-map.js";
 export { storeEntryKey } from "./formats/store-entry.js";
