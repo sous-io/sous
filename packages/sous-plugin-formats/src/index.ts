@@ -163,7 +163,7 @@ export {
     stringifyRepoManifest,
 } from "./formats/repo-manifest.js";
 export { hashDirectory, hashDirectorySync, hashesEqual, hashFiles, isContentHash, recipeHash } from "./recipe-hash.js";
-export { compileModifyPath, copyLanding, copySourceMatches, copySourceOf, modifyPath } from "./copy-paths.js";
+export { compileModifyPath, copyGitPaths, copyLanding, copySourceMatches, copySourceOf, modifyPath, patternBase } from "./copy-paths.js";
 export { mergeLinksMaps } from "./formats/links-map.js";
 export { storeEntryKey } from "./formats/store-entry.js";
 export {

@@ -1,15 +1,16 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitCloneOptions } from "@sous-io/sous-plugin-git/types";
 import { pathToFileURL } from "node:url";
+import { copyGitPaths, copySourceMatches } from "@sous-io/sous-plugin-formats";
 import {
     cloneAttempt,
     copyListedFiles,
     copyRecipeTree,
-    copySparseFolders,
     copyWorkingTreeFiles,
     fetchCopiedFiles,
     fetchRecipeTree,
@@ -300,28 +301,128 @@ function docsRepository() {
     return repo;
 }
 
-describe("copySparseFolders()", () => {
+describe("copyGitPaths() with a real git", () => {
+    /** Every file of the repository the shapes are tried on. */
+    const FILES = [
+        "CHANGELOG.md",
+        "README.md",
+        "notes.txt",
+        "deep/nested/README.md",
+        "docs/adrs/0001.md",
+        "docs/guides/setup.md",
+        "docs/install.md",
+        "guides/README.md",
+        "guides/intro.md",
+        "shared/layer.yaml",
+        "shared/other.yaml",
+        "src/index.ts",
+    ];
+
+    /** One pattern of each shape a copy can be written in. */
+    const SHAPES = [
+        ["a file at the root", ["README.md"]],
+        ["a wildcard at the root", ["*.md"]],
+        ["a wildcard below every folder", ["**/*.md"]],
+        ["a folder, whole", ["docs/**/*"]],
+        ["a file in a folder", ["shared/layer.yaml"]],
+        ["a brace pattern at the root", ["{docs,guides}/*.md"]],
+        ["a brace pattern in a folder", ["docs/{guides,adrs}/*.md"]],
+        ["a wildcard folder at the root", ["*/README.md"]],
+    ] as const;
+
+    /** Runs the machine's git in `cwd` without the user's settings, with `env` added. */
+    function git(cwd: string, args: string[], env: Record<string, string> = {}): string {
+        return execFileSync("git", args, {
+            cwd,
+            encoding: "utf8",
+            env: { PATH: process.env.PATH, HOME: tmpdir(), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull, ...env },
+        });
+    }
+
+    /** The repository, tagged `shapes@1.0.0`. */
+    function shapesRepository() {
+        const repo = gitRepository(path.join(root, "origin"));
+
+        repo.commit(Object.fromEntries(FILES.map((file) => [file, file])), ["shapes@1.0.0"]);
+
+        return repo;
+    }
+
     /**
-     * Each include pattern needs the folder it starts in: its static base, or its own folder for a
-     * pattern with no wildcard. A pattern that names only root files needs none.
+     * For every shape, a cone-mode sparse clone of `sparseFolders` holds every file the pattern
+     * matches, as git's clone wrapper makes it.
      *
-     * copySparseFolders([{ include: ["docs/**\/*", "README.md"] }, { include: ["shared/partials/intro.md"] }]);
-     * // -> ["docs", "shared/partials"]
+     * copyGitPaths([{ include: ["shared/layer.yaml"] }]).sparseFolders;  // -> ["shared"]
+     * // git clone --sparse; git sparse-checkout set -- shared  -> shared/layer.yaml checked out
      */
-    it("should list the folder each include pattern starts in, and none for root files", () => {
-        expect(copySparseFolders([{ include: ["docs/**/*", "README.md", "*.md"], exclude: ["docs/adrs/**"] }, { include: ["shared/partials/intro.md"] }])).toEqual(["docs", "shared/partials"]);
-        expect(copySparseFolders([{ include: ["README.md"] }])).toEqual([]);
+    it.each(SHAPES)("should check out every file of %s in a sparse clone", async (_shape, include) => {
+        shapesRepository();
+        const matched = FILES.filter((file) => copySourceMatches({ include: [...include] }, file));
+        const checkout = path.join(root, "clone");
+        const sparsePaths = copyGitPaths([{ include: [...include] }]).sparseFolders;
+
+        await realGitRunner().clone(pathToFileURL(path.join(root, "origin")).href, checkout, {
+            branch: "shapes@1.0.0",
+            depth: 1,
+            ...(sparsePaths === undefined ? {} : { sparsePaths }),
+        });
+
+        expect(matched.length).toBeGreaterThan(0);
+        expect(await filesUnder(checkout)).toEqual(expect.arrayContaining(matched));
     });
 
     /**
-     * A pattern that starts at the root and reaches below it needs the whole tree.
+     * For every shape, `git ls-files` of `pathspecs`, read literally, lists every file the pattern
+     * matches.
      *
-     * copySparseFolders([{ include: ["**\/*.md"] }]);  // -> undefined
+     * copyGitPaths([{ include: ["README.md"] }]).pathspecs;  // -> ["README.md"]
      */
-    it("should need the whole tree for a root-based pattern that reaches below the root", () => {
-        expect(copySparseFolders([{ include: ["docs/**"] }, { include: ["**/*.md"] }])).toBeUndefined();
-        expect(copySparseFolders([{ include: ["*/README.md"] }])).toBeUndefined();
-        expect(copySparseFolders([{ include: ["**"] }])).toBeUndefined();
+    it.each(SHAPES)("should list every file of %s with git ls-files", (_shape, include) => {
+        const repo = shapesRepository();
+        const matched = FILES.filter((file) => copySourceMatches({ include: [...include] }, file));
+        const listed = git(repo.dir, ["--literal-pathspecs", "ls-files", "-z", "--", ...copyGitPaths([{ include: [...include] }]).pathspecs]).split("\0");
+
+        expect(listed).toEqual(expect.arrayContaining(matched));
+    });
+
+    /**
+     * For every shape, `git checkout <commit> -- <pathspecs>` into an empty work tree, read
+     * literally, writes every file the pattern matches.
+     *
+     * git --literal-pathspecs --work-tree <tree> checkout shapes@1.0.0 -- docs
+     */
+    it.each(SHAPES)("should write every file of %s with git checkout of the pathspecs", async (_shape, include) => {
+        const repo = shapesRepository();
+        const matched = FILES.filter((file) => copySourceMatches({ include: [...include] }, file));
+        const specs = copyGitPaths([{ include: [...include] }]).pathspecs;
+        const tree = path.join(root, "tree");
+
+        await mkdir(tree);
+        git(repo.dir, ["--literal-pathspecs", "--work-tree", tree, "checkout", "shapes@1.0.0", "--", ...(specs.length === 0 ? ["."] : specs)], {
+            GIT_INDEX_FILE: path.join(root, "index"),
+        });
+
+        expect(await filesUnder(tree)).toEqual(expect.arrayContaining(matched));
+    });
+
+    /**
+     * The shapes give these paths: no folder for root files (cone mode always has them), the
+     * whole tree only for a root wildcard that can cross a `/`, and literal pathspecs except for a
+     * root wildcard.
+     *
+     * copyGitPaths([{ include: ["*.md"] }]);  // -> { sparseFolders: [], pathspecs: [] }
+     */
+    it("should give each shape its folders and pathspecs", () => {
+        expect(SHAPES.map(([, include]) => copyGitPaths([{ include: [...include] }]))).toEqual([
+            { sparseFolders: [], pathspecs: ["README.md"] },
+            { sparseFolders: [], pathspecs: [] },
+            { sparseFolders: undefined, pathspecs: [] },
+            { sparseFolders: ["docs"], pathspecs: ["docs"] },
+            { sparseFolders: ["shared"], pathspecs: ["shared/layer.yaml"] },
+            { sparseFolders: undefined, pathspecs: [] },
+            { sparseFolders: ["docs"], pathspecs: ["docs"] },
+            { sparseFolders: undefined, pathspecs: [] },
+        ]);
     });
 });
 

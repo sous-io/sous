@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileModifyPath, copyLanding, copySourceMatches, copySourceOf, modifyPath } from "./copy-paths.js";
+import { compileModifyPath, copyGitPaths, copyLanding, copySourceMatches, copySourceOf, modifyPath, patternBase } from "./copy-paths.js";
 import { isConfigError } from "../test/errors.js";
 import type { RecipeCopy } from "./types.js";
 
@@ -23,6 +23,44 @@ function configErrorOf(run: () => unknown): string {
   }
   throw new Error("expected a ConfigError, but nothing was thrown");
 }
+
+describe("patternBase()", () => {
+    /**
+     * A pattern's base is its static base, or its own folder for a pattern with no wildcard, and
+     * `""` for the root.
+     *
+     * patternBase("docs/**\/*");  // -> "docs"
+     * patternBase("README.md");   // -> ""
+     */
+    it("should give the static base, the folder of a plain path, or the root as an empty string", () => {
+        expect(patternBase("docs/**/*")).toBe("docs");
+        expect(patternBase("docs/guides/*.md")).toBe("docs/guides");
+        expect(patternBase("shared/layer.yaml")).toBe("shared");
+        expect(patternBase("README.md")).toBe("");
+        expect(patternBase("*.md")).toBe("");
+        expect(patternBase("**/*.md")).toBe("");
+        expect(patternBase("{docs,guides}/*.md")).toBe("");
+    });
+});
+
+describe("copyGitPaths()", () => {
+    /**
+     * The paths of several sources together: each folder once, bytewise, and every pattern's
+     * pathspec; a root wildcard anywhere makes the pathspecs everything, and one that can cross a
+     * `/` makes the sparse checkout the whole tree. `exclude` changes nothing.
+     *
+     * copyGitPaths([{ include: ["docs/**\/*", "README.md"], exclude: ["docs/adrs/**"] }, { include: ["shared/layer.yaml"] }]);
+     * // -> { sparseFolders: ["docs", "shared"], pathspecs: ["README.md", "docs", "shared/layer.yaml"] }
+     */
+    it("should join the folders and pathspecs of several sources", () => {
+        expect(copyGitPaths([{ include: ["docs/**/*", "README.md"], exclude: ["docs/adrs/**"] }, { include: ["shared/layer.yaml", "docs/*.md"] }])).toEqual({
+            sparseFolders: ["docs", "shared"],
+            pathspecs: ["README.md", "docs", "shared/layer.yaml"],
+        });
+        expect(copyGitPaths([{ include: ["docs/**/*"] }, { include: ["*.md"] }])).toEqual({ sparseFolders: ["docs"], pathspecs: [] });
+        expect(copyGitPaths([{ include: ["docs/**/*"] }, { include: ["**"] }])).toEqual({ sparseFolders: undefined, pathspecs: [] });
+    });
+});
 
 describe("copySourceOf()", () => {
   /**

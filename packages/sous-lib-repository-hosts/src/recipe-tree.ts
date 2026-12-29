@@ -10,7 +10,7 @@ import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { Environment } from "@sous-io/sous-plugin-api";
 import type { CopySource } from "@sous-io/sous-plugin-formats/types";
-import { hasGlob, staticBase } from "@sous-io/sous-plugin-host";
+import { copyGitPaths } from "@sous-io/sous-plugin-formats";
 import type {
     CopySourceFile,
     RecipeDownloadAttempt,
@@ -149,7 +149,7 @@ export async function fetchCopiedFiles(request: CopiedFilesRequest, ctx: Reposit
     const failure = `Could not fetch the files the recipe copies from its repository at the tag '${request.tag}'.`;
     const copies = recipesCopies(ctx);
 
-    return withCheckout(request, copySparseFolders(request.sources), request.destination, ctx, failure, async (checkout) => {
+    return withCheckout(request, copyGitPaths(request.sources).sparseFolders, request.destination, ctx, failure, async (checkout) => {
         await rm(request.destination, { recursive: true, force: true });
         await copyListedFiles(copies.listSources({ root: checkout, sources: request.sources, tracked: false, links: "leave-out" }), request.destination);
     });
@@ -207,35 +207,6 @@ function recipesCopies(ctx: RepositoryHostContext): RecipesCopies {
     }
 
     return ctx.services.get("recipes.copies");
-}
-
-/**
- * The sparse folders that hold every file `sources` can match, or `undefined` when one needs the
- * whole tree. A sparse checkout always holds the root's own files, so a pattern that names only
- * files in the root (`README.md`, `*.md`) needs no folder; one that starts at the root and reaches
- * below it (`**\/*.md`, `*\/README.md`) needs the whole tree. Every other pattern needs the folder
- * it starts in: its static base, or its own folder when it has no wildcard.
- *
- * ```ts
- * copySparseFolders([{ include: ["docs/**\/*", "README.md"] }, { include: ["shared/partials/*.md"] }]);
- * // -> ["docs", "shared/partials"]
- * copySparseFolders([{ include: ["**\/*.md"] }]);   // -> undefined
- * ```
- */
-export function copySparseFolders(sources: readonly CopySource[]): string[] | undefined {
-    const folders = new Set<string>();
-
-    for (const pattern of sources.flatMap((source) => source.include)) {
-        const base = hasGlob(pattern) ? staticBase(pattern) : path.posix.dirname(pattern);
-
-        if (base !== "/" && base !== "." && base !== "") {
-            folders.add(base.replace(/\/+$/, ""));
-        } else if (hasGlob(pattern) && (pattern.includes("/") || pattern.includes("**"))) {
-            return undefined;
-        }
-    }
-
-    return [...folders].sort();
 }
 
 /**

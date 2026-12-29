@@ -335,6 +335,14 @@ export interface CopySource {
     exclude?: string[];
 }
 
+/** What git is given to reach every file a set of copy sources can match (`copyGitPaths`). */
+export interface CopyGitPaths {
+    /** The folders of a cone-mode sparse checkout; `undefined` for the whole tree. */
+    readonly sparseFolders: readonly string[] | undefined;
+    /** Literal paths for `git ls-files` and `git checkout <commit> --`; `[]` for everything. */
+    readonly pathspecs: readonly string[];
+}
+
 /**
  * One declared edit to a document file, as a manifest writes it: `file` and
  * one or more operation keys, or a file-less operation. The editor plugin checks the operations.

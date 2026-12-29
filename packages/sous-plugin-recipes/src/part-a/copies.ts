@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, type ServiceReader } from "@sous-io/sous-plugin-api";
 import type {} from "@sous-io/sous-plugin-git/types";
-import { copyLanding, copySourceMatches, copySourceOf } from "@sous-io/sous-plugin-formats";
+import { copyGitPaths, copyLanding, copySourceMatches, copySourceOf } from "@sous-io/sous-plugin-formats";
 import type { CopySource, HashedFile, RecipeCopy } from "@sous-io/sous-plugin-formats/types";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
 import type {
@@ -58,7 +58,7 @@ const EMPTY_LISTING: CopiesListing = Object.freeze({ files: [], matched: [], col
 
 /** What `RecipeCopiesService` needs from outside. */
 export interface CopiesDeps {
-    readonly globs: Pick<HostGlobs, "matchSync" | "realPathInside" | "isMatch" | "hasGlob" | "staticBase">;
+    readonly globs: Pick<HostGlobs, "matchSync" | "realPathInside" | "isMatch">;
     /**
      * The files git tracks under `root`, relative to it with `/` separators, limited to the given
      * paths (every file when `paths` is empty), or `undefined` when `root` is in no git checkout.
@@ -288,7 +288,7 @@ export class RecipeCopiesService implements RecipesCopies {
             return [];
         }
 
-        const tracked = input.tracked ? this.deps.trackedFiles(input.root, copyPathspecs(includes, this.deps.globs)) : undefined;
+        const tracked = input.tracked ? this.deps.trackedFiles(input.root, copyGitPaths(input.sources).pathspecs) : undefined;
         const found =
             tracked ??
             this.deps.globs.matchSync(includes, { cwd: input.root, dot: true, followSymlinks: false, ignore: [".git/**", "**/.git/**"] });
@@ -352,22 +352,6 @@ function compileCopy(copy: RecipeCopy, index: number, input: CopiesListInput): C
     const label = `${input.recipe} copies[${index}]`;
 
     return { index, copy, source: copySourceOf(copy, input.recipePath, label), landing: copyLanding(copy, input.recipePath, label) };
-}
-
-/**
- * The paths git is asked about for a set of include patterns (repository-relative): each pattern's
- * static folder (a pattern naming one file, that file), bytewise. `[]`, meaning everything, when a
- * pattern starts with a wildcard. The tags index checks these paths out to hash a tag's copies.
- *
- * ```ts
- * copyPathspecs(["docs/**\/*", "shared/layer.yaml"], hostGlobs);  // -> ["docs", "shared/layer.yaml"]
- * copyPathspecs(["**\/*.md"], hostGlobs);                          // -> []
- * ```
- */
-export function copyPathspecs(includes: readonly string[], globs: Pick<HostGlobs, "hasGlob" | "staticBase">): string[] {
-    const bases = includes.map((pattern) => (globs.hasGlob(pattern) ? globs.staticBase(pattern) : pattern));
-
-    return bases.some((base) => base === "/" || base === "." || base === "") ? [] : [...new Set(bases)].sort(compareBytewise);
 }
 
 /** Whether a repository path may ever be copied: never inside `.git`, never the root's index, never a store marker. */

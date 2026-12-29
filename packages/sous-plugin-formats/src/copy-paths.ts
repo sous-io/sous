@@ -12,7 +12,8 @@ import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import { compileRegexSpelling, hasGlob, hostGlobs, staticBase } from "@sous-io/sous-plugin-host";
 import { leadingParentCount } from "./formats/common.js";
-import type { CopySource, PathModification, RecipeCopy } from "./types.js";
+import { bytewiseCompare } from "./recipe-hash.js";
+import type { CopyGitPaths, CopySource, PathModification, RecipeCopy } from "./types.js";
 
 /** What names a copy in messages when the caller gives no label. */
 const DEFAULT_LABEL = "a copy";
@@ -202,11 +203,73 @@ function belowBase(repoFile: string, include: readonly string[], label: string):
     return base.length === 0 ? repoFile : repoFile.slice(base.length + 1);
 }
 
-/** The folder a pattern's files are kept below: its static base, or its own folder for a pattern with no wildcard; `""` for the root. */
-function patternBase(pattern: string): string {
-    const base = hasGlob(pattern) ? staticBase(pattern) : path.posix.dirname(pattern);
+/**
+ * The folder a copy pattern's files are kept below: its static base, or its own folder for a
+ * pattern with no wildcard; `""` for the repository's root. A copied file's default landing path
+ * is its path below this folder, and git is asked about the files below it.
+ *
+ * ```ts
+ * patternBase("docs/**\/*");          // -> "docs"
+ * patternBase("shared/layer.yaml");   // -> "shared"
+ * patternBase("README.md");           // -> ""
+ * patternBase("**\/*.md");            // -> ""
+ * ```
+ */
+export function patternBase(pattern: string): string {
+    const base = (hasGlob(pattern) ? staticBase(pattern) : path.posix.dirname(pattern)).replace(/\/+$/, "");
 
     return base === "/" || base === "." ? "" : base;
+}
+
+/**
+ * What git is given to reach every file a set of copy sources can match, without the whole tree
+ * where it can be avoided:
+ *
+ * - `sparseFolders`: the folders of a cone-mode sparse checkout, bytewise. Cone mode always holds
+ *   the root's own files, so a pattern that names only root files adds no folder. `undefined`
+ *   when a pattern can match below the root from the root (`**\/*.md`, `*\/README.md`): the
+ *   whole tree is checked out.
+ * - `pathspecs`: the paths `git ls-files` and `git checkout <commit> --` are given, read as
+ *   literal paths (`--literal-pathspecs`), bytewise: a pattern's base folder, or the file itself
+ *   for a pattern with no wildcard. `[]`, meaning everything, when a pattern with a wildcard
+ *   starts at the root, since a literal path cannot say `*.md`.
+ *
+ * Patterns are repository-relative (`copySourceOf`). Only `include` counts: `exclude` is applied
+ * to the files listed.
+ *
+ * ```ts
+ * copyGitPaths([{ include: ["docs/**\/*", "README.md", "shared/layer.yaml"] }]);
+ * // -> { sparseFolders: ["docs", "shared"], pathspecs: ["README.md", "docs", "shared/layer.yaml"] }
+ * copyGitPaths([{ include: ["*.md"] }]);     // -> { sparseFolders: [], pathspecs: [] }
+ * copyGitPaths([{ include: ["**\/*.md"] }]);  // -> { sparseFolders: undefined, pathspecs: [] }
+ * ```
+ */
+export function copyGitPaths(sources: readonly Pick<CopySource, "include">[]): CopyGitPaths {
+    const folders = new Set<string>();
+    const pathspecs = new Set<string>();
+    let wholeTree = false;
+    let everything = false;
+
+    for (const pattern of sources.flatMap((source) => source.include)) {
+        const base = patternBase(pattern);
+        const wildcard = hasGlob(pattern);
+
+        if (base !== "") {
+            folders.add(base);
+            pathspecs.add(wildcard ? base : pattern);
+        } else if (!wildcard) {
+            pathspecs.add(pattern);
+        } else {
+            everything = true;
+            // A wildcard pattern at the root reaches below it when it can cross a `/`.
+            wholeTree ||= pattern.includes("/") || pattern.includes("**");
+        }
+    }
+
+    return {
+        sparseFolders: wholeTree ? undefined : [...folders].sort(bytewiseCompare),
+        pathspecs: everything ? [] : [...pathspecs].sort(bytewiseCompare),
+    };
 }
 
 /** Why a path cannot be placed under the destination, or `undefined` when it can. */

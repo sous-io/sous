@@ -39,7 +39,7 @@ import os from "node:os";
 import path from "node:path";
 import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { stableJsonStringify } from "@sous-io/sous-plugin-formats";
+import { copyGitPaths, stableJsonStringify } from "@sous-io/sous-plugin-formats";
 import type { ContentHash, IndexCopies, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion, RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import type {
@@ -54,7 +54,6 @@ import type {
     TreeReader,
     VersionDescription,
 } from "../../types.js";
-import { copyPathspecs } from "../../part-a/copies.js";
 import { copySourcesOf, describeCopies } from "../published/copies-of.js";
 import { PublishedData } from "../published/published-data.js";
 import { settleDependencyLocations } from "../published/settle.js";
@@ -649,7 +648,7 @@ export class TagsIndexBuilder {
 
         for (const one of work) {
             const listing = await listTree(tools.git, gitDir, one.commit);
-            const paths = [...(one.folder === undefined ? [] : [one.folder]), ...(one.copies === undefined ? [] : copyCheckoutPaths(tools, one.copies, listing))];
+            const paths = [...(one.folder === undefined ? [] : [one.folder]), ...(one.copies === undefined ? [] : copyCheckoutPaths(one.copies, listing))];
             const inPaths = (file: string) => paths.some((wanted) => wanted === "" || file === wanted || file.startsWith(`${wanted}/`));
 
             pathsOf.set(one.name, paths);
@@ -796,15 +795,12 @@ function indexFieldsOf(described: CachedDescription | undefined): Partial<IndexV
 }
 
 /**
- * The paths a tag's copies are checked out from: each pattern's static folder the tag's listing
- * holds (a folder the tag lacks would fail the checkout, and holds nothing to copy anyway), or
- * `""`, the whole tree, for a pattern that starts with a wildcard.
+ * The paths a tag's copies are checked out from: the copies' pathspecs (`copyGitPaths`) the tag's
+ * listing holds (a path the tag lacks would fail the checkout, and holds nothing to copy anyway),
+ * or `""`, the whole tree, when the pathspecs are everything.
  */
-function copyCheckoutPaths(tools: PublishedTools, recipe: PublishedRecipe, listing: TreeListing): string[] {
-    const specs = copyPathspecs(
-        copySourcesOf(recipe).flatMap((source) => source.include),
-        tools.globs,
-    );
+function copyCheckoutPaths(recipe: PublishedRecipe, listing: TreeListing): string[] {
+    const specs = copyGitPaths(copySourcesOf(recipe)).pathspecs;
 
     if (specs.length === 0) {
         return [""];
