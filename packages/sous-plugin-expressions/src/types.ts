@@ -98,6 +98,13 @@ export interface EvaluateLayerOptions {
      */
     baseDir?: string;
     /**
+     * Where a file a `$file` names has its bytes when no file is at its path: a recipe's copied
+     * file (`compiler.file-lookup`'s answer, which is the same). Called with the absolute path;
+     * `undefined` means the disk, at that path. A `verbatim` file is never rendered, `.tpl.` in its
+     * name or not. Default: the disk only.
+     */
+    virtualFile?: (file: string) => { readonly realPath: string; readonly verbatim: boolean } | undefined;
+    /**
      * A named variable scope laid over the root (a recipe's own answers: `namespace/recipe`), for
      * data a recipe declared.
      */

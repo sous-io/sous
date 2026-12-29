@@ -77,7 +77,10 @@ function write(name: string, text: string): string {
 }
 
 /** Evaluates data whose `$file` paths are relative to the temporary folder. */
-function run(data: unknown, options: { vars?: Record<string, string>; harness?: string; env?: Record<string, string> } = {}) {
+function run(
+    data: unknown,
+    options: { vars?: Record<string, string>; harness?: string; env?: Record<string, string>; virtualFile?: (file: string) => { realPath: string; verbatim: boolean } | undefined } = {},
+) {
     const evaluator = createEvaluator({
         services: services(),
         entities: noEntities,
@@ -88,7 +91,12 @@ function run(data: unknown, options: { vars?: Record<string, string>; harness?: 
 
     // The engine gives each config build its harness on the builder.
     Object.assign(builder, { harness: { id: options.harness ?? "" } });
-    const result = evaluator.evaluateLayer(data as JsonValue, { file: "sous.recipe.yaml", config: builder, baseDir: dir });
+    const result = evaluator.evaluateLayer(data as JsonValue, {
+        file: "sous.recipe.yaml",
+        config: builder,
+        baseDir: dir,
+        ...(options.virtualFile === undefined ? {} : { virtualFile: options.virtualFile }),
+    });
 
     return { ...result, evaluator };
 }
@@ -157,6 +165,33 @@ describe("$file", () => {
 
         expect(result.value).toEqual({});
         expect(result.pending).toBe(true);
+    });
+
+    /**
+     * A path `virtualFile` knows (a recipe's copied file) is read from its real file, though no
+     * file is at the path, and the files read name the real file.
+     *
+     * { $file: "references/rules.json" } with references/rules.json copied from shared/rules.json
+     * // value -> ["a"]
+     */
+    it("should read a virtual file from its real file", () => {
+        const real = write("shared/rules.json", '["a"]');
+        const { value, evaluator } = run({ v: { $file: "references/rules.json" } }, { virtualFile: (file) => (file === path.join(dir, "references/rules.json") ? { realPath: real, verbatim: false } : undefined) });
+
+        expect(value).toEqual({ v: ["a"] });
+        expect(evaluator.files()).toEqual([real]);
+    });
+
+    /**
+     * A verbatim virtual file is never rendered, `.tpl.` in its name or not.
+     *
+     * { $file: "notes.tpl.md" } copied verbatim // value -> "{{ mode }}" as written
+     */
+    it("should not render a verbatim virtual file", () => {
+        const real = write("shared/notes.tpl.md", "{{ mode }}");
+
+        expect(run({ v: { $file: "notes.tpl.md" } }, { vars: { mode: "strict" }, virtualFile: () => ({ realPath: real, verbatim: true }) }).value).toEqual({ v: "{{ mode }}" });
+        expect(run({ v: { $file: "notes.tpl.md" } }, { vars: { mode: "strict" }, virtualFile: () => ({ realPath: real, verbatim: false }) }).value).toEqual({ v: "strict" });
     });
 
     /** A `.tpl.` file is rendered as Liquid first, with the variables and `host` and `harness`. */

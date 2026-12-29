@@ -382,8 +382,9 @@ class LayerRun {
     /**
      * The value of a `$file` object: the file's content, parsed by its extension. The path is
      * interpolated for `${name}` variables, a leading `~` is the home directory, and a relative path
-     * is relative to the data's own folder. A `.tpl.` file is rendered as Liquid first; no other
-     * file's content is interpolated. Every `${` in what the file gives is escaped as `$${`, so the
+     * is relative to the data's own folder. A path `virtualFile` knows is read from its real file. A
+     * `.tpl.` file is rendered as Liquid first, unless it is verbatim; no other file's content is
+     * interpolated. Every `${` in what the file gives is escaped as `$${`, so the
      * value reaches its reader exactly as the file holds it.
      */
     private fileValue(plan: Extract<Plan, { kind: "file" }>, path: readonly PathSegment[], levelVars: VarScope): JsonValue | undefined {
@@ -418,12 +419,16 @@ class LayerRun {
             throw new ExpressionError(this.file, plan.path, `reads ${absolute}, which is already being read: a $file cannot read itself.`);
         }
 
-        this.files.add(absolute);
+        // A recipe's copied file has its bytes elsewhere; it is still named by its path in the recipe.
+        const virtual = this.options.virtualFile?.(absolute);
+        const source = virtual?.realPath ?? absolute;
+
+        this.files.add(source);
 
         let text: string;
 
         try {
-            text = fs.readFileSync(absolute, "utf8");
+            text = fs.readFileSync(source, "utf8");
         } catch (error) {
             throw new ExpressionError(this.file, plan.path, `names the file ${absolute}, which could not be read: ${(error as Error).message}`, { cause: error });
         }
@@ -433,7 +438,7 @@ class LayerRun {
         this.reading.push(absolute);
 
         try {
-            if (name.includes(".tpl.")) {
+            if (name.includes(".tpl.") && virtual?.verbatim !== true) {
                 text = renderLiquidTemplate(text, { ...this.typed(vars ?? this.scope(path, levelVars)), ...this.builtIns() }, {
                     project: this.deps.project,
                     file: this.file,

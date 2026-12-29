@@ -5,6 +5,7 @@
  * registers is an error once the config has settled.
  */
 
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ConfigBuilder, JsonValue } from "@sous-io/sous-plugin-api";
 import type { ActiveRecipeEntity } from "../types.js";
@@ -128,6 +129,58 @@ describe("the recipes.manifests contributor", () => {
         expect(calls[0]?.data).toEqual({ contents: written, edits: [] });
         expect(calls[0]?.options).toMatchObject({ file: "acme/widget/sous.recipe.yaml", fromRecipe: true, baseDir: "/store/acme/widget", scopeKey: "acme/widget" });
         expect(appended["recipes.contents"]).toEqual([{ recipe: "acme/widget", dir: "/store/acme/widget", kind: "skills", include: ["claude/**"] }]);
+    });
+});
+
+describe("the recipes.manifests contributor and $file of a copied file", () => {
+    /**
+     * A `$file` in a manifest may name a file a copy brings in, at its path in the recipe: the
+     * recipe's copies are in the config before its expressions run, and the evaluator is handed a
+     * lookup from the path to the real file, listed on its first question.
+     *
+     * copies: [{ include: [shared/rules.json], destination: refs }]
+     * edits: [{ ..., value: { $file: refs/rules.json } }]
+     * // virtualFile("/store/acme/widget/refs/rules.json") -> { realPath: "/repo/shared/rules.json", verbatim: false }
+     */
+    it("should hand the evaluator the recipe's copied files, its copies already in the config", () => {
+        const one = { relativeTo: "repo" as const, include: ["shared/rules.json"], destination: "refs", verbatim: false };
+        const seen: { copiesWhenListed?: unknown; lookup?: (file: string) => unknown } = {};
+        const { config, appended } = builder([recipe("acme/widget", { copies: [one], edits: [{ $file: "refs/rules.json" }] as never })]);
+        const copies = {
+            ofVersion: (_config: unknown, id: string, dir: string) => {
+                seen.copiesWhenListed = appended["recipes.copies"]?.length;
+
+                return id === "acme/widget" && dir === "/store/acme/widget"
+                    ? { files: [{ repoPath: "shared/rules.json", source: "/repo/shared/rules.json", path: "refs/rules.json", verbatim: false, copy: 0 }], matched: [], collisions: [] }
+                    : { files: [], matched: [], collisions: [] };
+            },
+        };
+        const evaluator = {
+            hasExpressions: () => true,
+            evaluateLayer(_data: JsonValue, options: { virtualFile?: (file: string) => unknown }) {
+                seen.lookup = options.virtualFile;
+
+                return { value: { contents: [], edits: [] } };
+            },
+        };
+        const withCopies = { has: (name: string) => name === "expressions.evaluator" || name === "recipes.copies", get: (name: string) => (name === "recipes.copies" ? copies : evaluator) } as never;
+
+        manifestsContributor(withCopies, []).contribute(config);
+
+        expect(seen.lookup?.(path.join("/store/acme/widget", "refs", "rules.json"))).toEqual({ realPath: "/repo/shared/rules.json", verbatim: false });
+        expect(seen.lookup?.("/store/acme/widget/refs/other.json")).toBeUndefined();
+        expect(seen.copiesWhenListed).toBe(1);
+    });
+
+    /** A recipe without copies gets no lookup, so `$file` reads the disk alone. */
+    it("should hand no lookup for a recipe without copies", () => {
+        const options: Array<Record<string, unknown>> = [];
+        const evaluator = { hasExpressions: () => true, evaluateLayer: (_data: JsonValue, given: Record<string, unknown>) => (options.push(given), { value: { contents: [], edits: [] } }) };
+        const { config } = builder([recipe("acme/plain", { edits: [{ $file: "x.json" }] as never })]);
+
+        manifestsContributor(services(evaluator), []).contribute(config);
+
+        expect(options[0]).not.toHaveProperty("virtualFile");
     });
 });
 

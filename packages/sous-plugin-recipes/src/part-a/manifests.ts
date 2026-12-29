@@ -14,7 +14,8 @@
  *
  * Expressions in them (`$if`, `$elseif`, `$else`, `$expr`, `$file`) are evaluated by
  * `expressions.evaluator`, the machinery that evaluates them in config files, so they can read
- * recipe answers (the recipe's own scope), `host.platform` and `harness.id`. A recipe's name,
+ * recipe answers (the recipe's own scope), `host.platform` and `harness.id`; a `$file` can name a
+ * file a copy brings in, at its path in the recipe, since the copies are added first. A recipe's name,
  * version, dependencies and variables stay fixed values: they are read before any project exists.
  *
  * Plugins respond to the entries: sous-plugin-skills to `skills`, sous-plugin-memories to `memories`, the
@@ -22,6 +23,7 @@
  * which kinds exist; a kind nobody registered is an error once the config has settled.
  */
 
+import path from "node:path";
 import { type ConfigBuilder, ConfigError, type ContributorDefinition, type JsonValue, type ServiceReader, type Sous, jsonSchema } from "@sous-io/sous-plugin-api";
 import type { Requirements } from "@sous-io/sous-plugin-formats/types";
 import { parseRecipeContentGroup, parseRecipeCopy } from "@sous-io/sous-plugin-formats";
@@ -66,13 +68,40 @@ export const BUILT_IN_CONTENT_KINDS: readonly ContentKindEntity[] = [
     { id: "config", description: "Config layers merged into the subscriber's config, limited to the keys a recipe may set." },
 ];
 
+/** Where a path in a recipe folder has its bytes when a copy brought it in: the real file, and whether the copy is verbatim. */
+export type VirtualFileLookup = (file: string) => { readonly realPath: string; readonly verbatim: boolean } | undefined;
+
 /** The part of `expressions.evaluator` this file uses; sous-plugin-recipes does not depend on sous-plugin-expressions. */
 interface ManifestEvaluator {
     hasExpressions(value: unknown): boolean;
     evaluateLayer(
         data: JsonValue,
-        options: { file: string; config: ConfigBuilder; fromRecipe?: boolean; baseDir?: string; scopeKey?: string },
+        options: { file: string; config: ConfigBuilder; fromRecipe?: boolean; baseDir?: string; scopeKey?: string; virtualFile?: VirtualFileLookup },
     ): { value: JsonValue | undefined };
+}
+
+/**
+ * The copied files of a recipe's shared version, by their absolute paths in its folder, for a
+ * `$file` in its manifest; listed on the first question only, so a manifest whose `$file` names no
+ * file of a recipe with copies lists nothing. `undefined` when the recipe has no copies.
+ */
+function copiedFileLookup(services: Pick<ServiceReader, "get" | "has">, config: ConfigBuilder, recipe: ActiveRecipeEntity): VirtualFileLookup | undefined {
+    if ((recipe.manifest.copies ?? []).length === 0 || !services.has("recipes.copies")) {
+        return undefined;
+    }
+
+    let files: Map<string, { realPath: string; verbatim: boolean }> | undefined;
+
+    return (file) => {
+        files ??= new Map(
+            services
+                .get("recipes.copies")
+                .ofVersion(config, recipe.id, recipe.dir)
+                .files.map((copied) => [path.resolve(recipe.dir, ...copied.path.split("/")), { realPath: copied.source, verbatim: copied.verbatim }]),
+        );
+
+        return files.get(path.resolve(file));
+    };
 }
 
 /** Defines the `content-kind` entity kind and registers the built-in kinds. */
@@ -106,7 +135,13 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
             const recipes = [...config.entities("active-recipe")].sort((left, right) => compareBytewise(left.id, right.id));
 
             for (const recipe of recipes) {
-                const declared = evaluateManifest(recipe, config, evaluator);
+                // Copies hold plain values, so they are in the config before the expressions that
+                // may read a copied file (`$file`) run.
+                for (const entry of [...copiesEntries(recipe), ...pinnedCopiesEntries(recipe)]) {
+                    config.atPath(RECIPES_COPIES_KEY).append(entry);
+                }
+
+                const declared = evaluateManifest(recipe, config, evaluator, copiedFileLookup(services, config, recipe));
                 const requirements = requirementsEntry(recipe);
 
                 if (requirements !== undefined) {
@@ -122,10 +157,6 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
                 for (const edit of declared.edits) {
                     config.atPath(EDITOR_EDITS_KEY).append(editEntry(recipe, edit));
                 }
-
-                for (const entry of [...copiesEntries(recipe), ...pinnedCopiesEntries(recipe)]) {
-                    config.atPath(RECIPES_COPIES_KEY).append(entry);
-                }
             }
         },
     };
@@ -137,15 +168,19 @@ export interface DeclaredValues {
     readonly edits: unknown[];
 }
 
-/** Evaluates a manifest's `contents` and `edits` as config, in the recipe's own variable scope. */
-export function evaluateManifest(recipe: ActiveRecipeEntity, config: ConfigBuilder, evaluator: ManifestEvaluator | undefined): DeclaredValues {
+/**
+ * Evaluates a manifest's `contents` and `edits` as config, in the recipe's own variable scope. A
+ * `$file` is relative to the recipe's folder, and reads a copied file through `virtualFile`.
+ */
+export function evaluateManifest(recipe: ActiveRecipeEntity, config: ConfigBuilder, evaluator: ManifestEvaluator | undefined, virtualFile?: VirtualFileLookup): DeclaredValues {
     const data = { contents: recipe.manifest.contents ?? [], edits: recipe.manifest.edits ?? [] } as unknown as JsonValue;
 
     if (evaluator === undefined || !evaluator.hasExpressions(data)) {
         return data as unknown as DeclaredValues;
     }
 
-    const value = evaluator.evaluateLayer(data, { file: manifestLabel(recipe), config, fromRecipe: true, baseDir: recipe.dir, scopeKey: recipe.id }).value as
+    const options = { file: manifestLabel(recipe), config, fromRecipe: true, baseDir: recipe.dir, scopeKey: recipe.id, ...(virtualFile === undefined ? {} : { virtualFile }) };
+    const value = evaluator.evaluateLayer(data, options).value as
         | Partial<DeclaredValues>
         | undefined;
 
