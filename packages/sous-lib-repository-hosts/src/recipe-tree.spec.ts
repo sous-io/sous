@@ -1,11 +1,22 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitCloneOptions } from "@sous-io/sous-plugin-git/types";
-import { cloneAttempt, copyRecipeTree, fetchRecipeTree, RecipeDownloadError, tokenEnvironment } from "./recipe-tree.js";
-import { fakeGit, hostContext } from "./testing.js";
+import { pathToFileURL } from "node:url";
+import {
+    cloneAttempt,
+    copyMatchedFiles,
+    copyRecipeTree,
+    copySparseFolders,
+    copyWorkingTreeFiles,
+    fetchCopiedFiles,
+    fetchRecipeTree,
+    RecipeDownloadError,
+    tokenEnvironment,
+} from "./recipe-tree.js";
+import { fakeGit, gitRepository, hostContext, realGitRunner } from "./testing.js";
 
 let root: string;
 
@@ -252,5 +263,238 @@ describe("copyRecipeTree()", () => {
         await copyRecipeTree(source, destination);
 
         expect(await readdir(destination)).toEqual(["SKILL.md"]);
+    });
+});
+
+/** Every file under a folder, posix and relative, sorted. */
+async function filesUnder(dir: string): Promise<string[]> {
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+
+    return entries
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .sort();
+}
+
+/** A repository tagged `widget/api@1.0.0`, with docs, a recipe, sources and root files. */
+function docsRepository() {
+    const repo = gitRepository(path.join(root, "origin"));
+
+    repo.commit(
+        {
+            "README.md": "# readme",
+            "notes.md": "notes",
+            "sous.index.json": "{}",
+            "docs/install.md": "install",
+            "docs/guides/deep/setup.md": "setup",
+            "docs/adrs/0001.md": "adr",
+            "docs/.hidden/x.md": "hidden",
+            "shared/partials/intro.md": "intro",
+            "recipes/widget/sous.recipe.yaml": "name: widget",
+            "src/index.ts": "code",
+            "src/nested/README.md": "nested readme",
+        },
+        ["widget/api@1.0.0"],
+    );
+
+    return repo;
+}
+
+describe("copySparseFolders()", () => {
+    /**
+     * Each include pattern needs the folder it starts in: its static base, or its own folder for a
+     * pattern with no wildcard. A pattern that names only root files needs none.
+     *
+     * copySparseFolders([{ include: ["docs/**\/*", "README.md"] }, { include: ["shared/partials/intro.md"] }]);
+     * // -> ["docs", "shared/partials"]
+     */
+    it("should list the folder each include pattern starts in, and none for root files", () => {
+        expect(copySparseFolders([{ include: ["docs/**/*", "README.md", "*.md"], exclude: ["docs/adrs/**"] }, { include: ["shared/partials/intro.md"] }])).toEqual(["docs", "shared/partials"]);
+        expect(copySparseFolders([{ include: ["README.md"] }])).toEqual([]);
+    });
+
+    /**
+     * A pattern that starts at the root and reaches below it needs the whole tree.
+     *
+     * copySparseFolders([{ include: ["**\/*.md"] }]);  // -> undefined
+     */
+    it("should need the whole tree for a root-based pattern that reaches below the root", () => {
+        expect(copySparseFolders([{ include: ["docs/**"] }, { include: ["**/*.md"] }])).toBeUndefined();
+        expect(copySparseFolders([{ include: ["*/README.md"] }])).toBeUndefined();
+        expect(copySparseFolders([{ include: ["**"] }])).toBeUndefined();
+    });
+});
+
+describe("fetchCopiedFiles()", () => {
+    /** Fetches with a real git from the repository `docsRepository` built. */
+    async function fetchFrom(sources: Parameters<typeof fetchCopiedFiles>[0]["sources"], tag = "widget/api@1.0.0"): Promise<{ destination: string; files: string[] }> {
+        const destination = path.join(root, "store", "copies");
+
+        await fetchCopiedFiles({ urls: [pathToFileURL(path.join(root, "origin")).href], tag, sources, destination }, hostContext({ services: { "git.runner": realGitRunner() } }));
+
+        return { destination, files: await filesUnder(destination) };
+    }
+
+    /**
+     * One source brings every file it matches, nested folders included, at its repository path,
+     * and nothing else; the work folder is gone afterwards.
+     *
+     * fetchCopiedFiles({ sources: [{ include: ["docs/**\/*"] }], ... });
+     * // destination/docs/install.md, destination/docs/guides/deep/setup.md, ...
+     */
+    it("should fetch every file one source matches at its repository path", async () => {
+        docsRepository();
+
+        const { destination, files } = await fetchFrom([{ include: ["docs/**/*"] }]);
+
+        expect(files).toEqual(["docs/.hidden/x.md", "docs/adrs/0001.md", "docs/guides/deep/setup.md", "docs/install.md"]);
+        expect(await readFile(path.join(destination, "docs", "guides", "deep", "setup.md"), "utf8")).toBe("setup");
+        expect(await readdir(path.join(root, "store"))).toEqual(["copies"]);
+    });
+
+    /**
+     * Several sources come from one clone, each applying its own exclude.
+     *
+     * fetchCopiedFiles({ sources: [{ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }, { include: ["shared/partials/*.md"] }] });
+     */
+    it("should fetch several sources in one clone and apply each exclude", async () => {
+        docsRepository();
+
+        const git = realGitRunner();
+        const clones: unknown[] = [];
+        const counting = { ...git, clone: (...args: Parameters<typeof git.clone>) => (clones.push(args[2]), git.clone(...args)) };
+        const destination = path.join(root, "store", "copies");
+
+        await fetchCopiedFiles(
+            {
+                urls: [pathToFileURL(path.join(root, "origin")).href],
+                tag: "widget/api@1.0.0",
+                sources: [{ include: ["docs/**/*"], exclude: ["docs/adrs/**", "**/.*/**"] }, { include: ["shared/partials/*.md"] }],
+                destination,
+            },
+            hostContext({ services: { "git.runner": counting } }),
+        );
+
+        expect(await filesUnder(destination)).toEqual(["docs/guides/deep/setup.md", "docs/install.md", "shared/partials/intro.md"]);
+        expect(clones).toEqual([{ branch: "widget/api@1.0.0", depth: 1, sparsePaths: ["docs", "shared/partials"] }]);
+    });
+
+    /**
+     * A root-based pattern reaches into every folder; the root's `sous.index.json` is never taken.
+     *
+     * fetchCopiedFiles({ sources: [{ include: ["**\/*.md", "*.json"] }] });  // README.md, src/nested/README.md, ...
+     */
+    it("should fetch a root-based pattern across the whole tree, without the index file", async () => {
+        docsRepository();
+
+        const { files } = await fetchFrom([{ include: ["**/*.md", "*.json"], exclude: ["docs/**"] }]);
+
+        expect(files).toEqual(["README.md", "notes.md", "shared/partials/intro.md", "src/nested/README.md"]);
+    });
+
+    /**
+     * A pattern with no wildcard takes exactly that file, from the root or from a folder.
+     *
+     * fetchCopiedFiles({ sources: [{ include: ["README.md", "src/index.ts"] }] });  // -> those two files
+     */
+    it("should fetch exactly the file a pattern with no wildcard names", async () => {
+        docsRepository();
+
+        const { files } = await fetchFrom([{ include: ["README.md", "src/index.ts"] }]);
+
+        expect(files).toEqual(["README.md", "src/index.ts"]);
+    });
+
+    /**
+     * A symbolic link among the matched files is left out.
+     *
+     * // docs/link.md -> install.md is committed as a link -> not fetched
+     */
+    it("should leave a symbolic link out", async () => {
+        const repo = docsRepository();
+
+        await symlink("install.md", path.join(root, "origin", "docs", "link.md"));
+        repo.commit({}, ["widget/api@1.1.0"]);
+
+        const { files } = await fetchFrom([{ include: ["docs/*.md"] }], "widget/api@1.1.0");
+
+        expect(files).toEqual(["docs/install.md"]);
+    });
+
+    /**
+     * A tag that is not there is a download error naming the tag.
+     *
+     * // -> "Could not fetch the files the recipe copies from its repository at the tag 'widget/api@9.9.9'."
+     */
+    it("should fail with a download error for a missing tag", async () => {
+        docsRepository();
+
+        const error = await fetchFrom([{ include: ["docs/**"] }], "widget/api@9.9.9").catch((thrown: unknown) => thrown);
+
+        expect(error).toBeInstanceOf(RecipeDownloadError);
+        expect((error as Error).message).toBe("Could not fetch the files the recipe copies from its repository at the tag 'widget/api@9.9.9'.");
+        expect((error as InstanceType<typeof RecipeDownloadError>).attempts[0]?.problem).toBe("missing-tag");
+    });
+});
+
+describe("copyMatchedFiles()", () => {
+    /**
+     * Copies what a source matches, limited to `only` when given, leaving out the root's index
+     * file, `.git` folders and links, and returns the paths copied in bytewise order.
+     *
+     * copyMatchedFiles(src, out, [{ include: ["**"] }], new Set(["a.md"]));  // -> ["a.md"]
+     */
+    it("should copy only matched, listed, regular files", async () => {
+        const source = path.join(root, "tree");
+
+        await mkdir(path.join(source, ".git"), { recursive: true });
+        await mkdir(path.join(source, "docs"), { recursive: true });
+        await writeFile(path.join(source, ".git", "config"), "x");
+        await writeFile(path.join(source, "sous.index.json"), "{}");
+        await writeFile(path.join(source, "docs", "sous.index.json"), "{}");
+        await writeFile(path.join(source, "docs", "a.md"), "a");
+        await writeFile(path.join(source, "docs", "B.md"), "b");
+        await symlink("a.md", path.join(source, "docs", "link.md"));
+
+        expect(await copyMatchedFiles(source, path.join(root, "all"), [{ include: ["**"] }])).toEqual(["docs/B.md", "docs/a.md", "docs/sous.index.json"]);
+        expect(await copyMatchedFiles(source, path.join(root, "only"), [{ include: ["**"] }], new Set(["docs/a.md"]))).toEqual(["docs/a.md"]);
+        expect(await filesUnder(path.join(root, "only"))).toEqual(["docs/a.md"]);
+    });
+});
+
+describe("copyWorkingTreeFiles()", () => {
+    /**
+     * In a git checkout, only the files git tracks are copied; an untracked file is left out.
+     *
+     * // docs/draft.md untracked -> not copied
+     */
+    it("should copy only tracked files from a git checkout", async () => {
+        docsRepository();
+        await writeFile(path.join(root, "origin", "docs", "draft.md"), "draft");
+
+        const destination = path.join(root, "out");
+
+        await copyWorkingTreeFiles(path.join(root, "origin"), [{ include: ["docs/*.md"] }], destination, hostContext({ services: { "git.runner": realGitRunner() } }));
+
+        expect(await filesUnder(destination)).toEqual(["docs/install.md"]);
+    });
+
+    /**
+     * A folder that is not a git checkout has every file on disk copied.
+     *
+     * // plain folder: docs/a.md, docs/b.md -> both copied
+     */
+    it("should copy every file from a folder that is not a git checkout", async () => {
+        const plain = path.join(root, "plain");
+
+        await mkdir(path.join(plain, "docs"), { recursive: true });
+        await writeFile(path.join(plain, "docs", "a.md"), "a");
+        await writeFile(path.join(plain, "docs", "b.md"), "b");
+
+        const destination = path.join(root, "out");
+
+        await copyWorkingTreeFiles(plain, [{ include: ["docs/**"] }], destination, hostContext({ services: { "git.runner": realGitRunner() } }));
+
+        expect(await filesUnder(destination)).toEqual(["docs/a.md", "docs/b.md"]);
     });
 });

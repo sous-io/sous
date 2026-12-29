@@ -16,6 +16,7 @@ import type { CheckSwitchSource, NeedsNewerSousError, Prompter, Reporter, Servic
 import type {
     ContentHash,
     ContentKind,
+    CopySource,
     DependencyKind,
     InlineContent,
     IndexContentItem,
@@ -366,6 +367,22 @@ export interface RepositoryHostEntity extends RepositoryLocator {
         repository: CanonicalRepository,
         recipePath: string,
         tag: string,
+        destination: string,
+        ctx: RepositoryHostContext,
+        options?: RecipeTreeOptions,
+    ): Promise<RecipeTreeFetched | void>;
+    /**
+     * Fetches the files a recipe version copies from elsewhere in its repository, at the version's
+     * tag, into a directory: every file one of `sources` matches (`copySourceMatches`), at its
+     * repository path (`<destination>/docs/guides/install.md`). Only files git tracks at the tag;
+     * never `sous.index.json` at the root, a `.git` folder or a symbolic link. The sources are the
+     * index version entry's `copies.sources`. Optional: a host without it cannot fetch copied files,
+     * and a recipe it serves is built without them.
+     */
+    fetchCopiedFiles?(
+        repository: CanonicalRepository,
+        tag: string,
+        sources: readonly CopySource[],
         destination: string,
         ctx: RepositoryHostContext,
         options?: RecipeTreeOptions,

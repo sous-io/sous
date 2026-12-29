@@ -30,6 +30,7 @@ import {
     cliAuthStatus,
     cliTokenSource,
     envTokenSource,
+    fetchCopiedFiles,
     fetchRecipeTree,
     formatHostedLocator,
     gitCredentialTokenSource,
@@ -183,6 +184,11 @@ export function createGitlabHost(options: GitlabPluginOptions = {}): GitlabRepos
             const settled = await instances.settle(repository, ctx);
 
             return fetchRecipeTree({ urls: [settled.httpsUrl, settled.sshUrl], tag, recipePath, destination, ...options, tokenUser: "oauth2" }, ctx);
+        },
+        fetchCopiedFiles: async (repository, tag, sources, destination, ctx, options = {}) => {
+            const settled = await instances.settle(repository, ctx);
+
+            return fetchCopiedFiles({ urls: [settled.httpsUrl, settled.sshUrl], tag, sources, destination, ...options, tokenUser: "oauth2" }, ctx);
         },
 
         // Tags are read from the settled project, with the token as a recipe download sends it.

@@ -1,13 +1,19 @@
 /**
  * Stand-ins for the services a repository host uses (`host.http`, `host.processes`, `git.runner`,
  * `host.sous-home`), for tests. HTTP answers come from recorded responses; nothing touches the
- * network or runs a process.
+ * network or runs a process, except `realGitRunner` and `gitRepository`, which run the machine's
+ * git on repositories a test builds in a temporary directory.
  */
 
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createGitRunner } from "@sous-io/sous-plugin-git";
 import { BufferedReporter, definePlugin, NotFoundError } from "@sous-io/sous-plugin-api";
 import type { BuiltConfig, Environment, PluginDefinition, ProjectInfo, SousSchema } from "@sous-io/sous-plugin-api";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
-import { expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
+import { createProcesses, expandHome, homeDirectory } from "@sous-io/sous-plugin-host";
 import type { HostHttp, HostProcesses, HostSousHome, HttpRequest, HttpResponse, ProcessOptions, ProcessResult } from "@sous-io/sous-plugin-host/types";
 import type { RepositoryHostContext, RepositoryHostEntity, RepositoryReadOutcome, RepositoryReadRequest, RepositoryToken } from "@sous-io/sous-plugin-recipes/types";
 import packageJson from "../package.json" with { type: "json" };
@@ -329,4 +335,80 @@ export async function readWith(
     }
 
     return strategy.read(request, ctx);
+}
+
+/**
+ * The environment the machine's git runs in for a test: no user or system settings, a home
+ * directory that is the temporary directory, and a fixed author.
+ */
+function testGitEnvironment(): Environment {
+    return {
+        PATH: process.env.PATH,
+        HOME: os.tmpdir(),
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.test",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.test",
+    };
+}
+
+/**
+ * The real `git.runner`, running the machine's git without the user's settings, for a test that
+ * clones a repository it built in a temporary directory (`gitRepository`).
+ *
+ * ```ts
+ * const ctx = hostContext({ services: { "git.runner": realGitRunner() } });
+ * ```
+ */
+export function realGitRunner(): GitRunner {
+    const env = testGitEnvironment();
+
+    return createGitRunner({ processes: createProcesses({ env }), env });
+}
+
+/** A git repository a test built, with a way to commit more and tag. */
+export interface TestGitRepository {
+    readonly dir: string;
+    /** Writes files (posix paths relative to `dir`) and commits every change, tagging the commit with each of `tags`. */
+    commit(files: Record<string, string>, tags?: readonly string[]): void;
+    /** Runs git in the repository and returns its output. */
+    git(...args: string[]): string;
+}
+
+/**
+ * Makes a git repository in `dir` with the machine's git, without the user's settings.
+ *
+ * ```ts
+ * const repo = gitRepository(path.join(tmp, "origin"));
+ * repo.commit({ "docs/install.md": "# Install" }, ["widget/api@1.0.0"]);
+ * ```
+ */
+export function gitRepository(dir: string): TestGitRepository {
+    const env = testGitEnvironment();
+    const git = (...args: string[]): string => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: env as NodeJS.ProcessEnv }).trim();
+
+    mkdirSync(dir, { recursive: true });
+    git("init", "--quiet", "--initial-branch=main");
+
+    return {
+        dir,
+        git,
+        commit(files, tags = []) {
+            for (const [file, text] of Object.entries(files)) {
+                const target = path.join(dir, ...file.split("/"));
+
+                mkdirSync(path.dirname(target), { recursive: true });
+                writeFileSync(target, text);
+            }
+
+            git("add", "--all");
+            git("commit", "--quiet", "--allow-empty", "-m", "change");
+
+            for (const tag of tags) {
+                git("tag", tag);
+            }
+        },
+    };
 }
