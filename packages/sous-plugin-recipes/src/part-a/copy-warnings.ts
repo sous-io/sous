@@ -1,9 +1,12 @@
 /**
  * The `recipes.copy-warnings` contributor: a build warns, through the reporter the command layer
- * supplies (`config.warn`), about two of the problems `recipes.copies` reports as data: two files
- * at one landing path (with both sources), and an installed recipe built without its copied
- * files because an older Sous released it. It adds nothing to the config, and lists nothing when
- * no recipe has copies.
+ * supplies (`config.warn`), about the problems `recipes.copies` reports as data that change what is
+ * built: two files at one landing path (with both sources), and an installed recipe built without
+ * its copied files, with the reason (an older Sous released it, its host cannot download them, no
+ * index on this machine lists it). Copied files no `contents` entry publishes are not a warning,
+ * and neither are copied files a command that downloads nothing left in the repository: only a
+ * command that reads no recipe files downloads nothing, so nothing is built without them. It adds
+ * nothing to the config, and lists nothing when no recipe has copies.
  *
  * ```text
  * warning: recipes.copy-warnings: In the recipe acme/widget, the copied file 'docs/x.md' (copies[0]) replaces the recipe's own file 'references/x.md'.
@@ -11,6 +14,7 @@
  */
 
 import type { ContributorDefinition, ServiceReader } from "@sous-io/sous-plugin-api";
+import type { CopyProblem } from "../types.js";
 import { MANIFESTS_CONTRIBUTOR } from "./manifests.js";
 
 /** The contributor's id. */
@@ -32,10 +36,15 @@ export function copyWarningsContributor(services: Pick<ServiceReader, "get">): C
             const copies = services.get("recipes.copies");
 
             for (const problem of copies.problems(config)) {
-                if (problem.kind !== "unmatched") {
+                if (isWarning(problem)) {
                     config.warn(problem.message);
                 }
             }
         },
     };
+}
+
+/** Whether a build warns about a problem with copies. */
+function isWarning(problem: CopyProblem): boolean {
+    return problem.kind !== "unmatched" && !(problem.kind === "copies-unavailable" && problem.unavailable.reason === "not-downloaded");
 }

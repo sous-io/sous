@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConfigBuilder, JsonValue } from "@sous-io/sous-plugin-api";
 import type { ActiveRecipeEntity } from "../types.js";
-import { BUILT_IN_CONTENT_KINDS, contentsEntry, copiesEntries, manifestsContributor, requirementsEntry, unknownKindsError } from "./manifests.js";
+import { BUILT_IN_CONTENT_KINDS, contentsEntry, copiesEntries, manifestsContributor, pinnedCopiesEntries, requirementsEntry, unknownKindsError } from "./manifests.js";
 
 /** An active recipe with the given manifest parts. */
 function recipe(id: string, parts: Partial<ActiveRecipeEntity["manifest"]>, kind: "subscribes" | "depends" = "subscribes"): ActiveRecipeEntity {
@@ -149,11 +149,12 @@ describe("the recipes.manifests contributor's copies", () => {
         manifestsContributor(services(), []).contribute(config);
 
         expect(appended["recipes.copies"]).toEqual([
-            { recipe: "acme/library", dir: "/store/acme/library", repository: { root: "/lib", recipePath: "library" }, tracked: false, index: 0, copy: docs },
-            { recipe: "acme/widget", dir: "/store/acme/widget", repository: { root: "/plus", recipePath: "recipes/widget" }, tracked: false, index: 0, copy: docs },
+            { recipe: "acme/library", dir: "/store/acme/library", version: "1.0.0", repository: { root: "/lib", recipePath: "library" }, tracked: false, index: 0, copy: docs },
+            { recipe: "acme/widget", dir: "/store/acme/widget", version: "1.0.0", repository: { root: "/plus", recipePath: "recipes/widget" }, tracked: false, index: 0, copy: docs },
             {
                 recipe: "acme/widget",
                 dir: "/store/acme/widget",
+                version: "1.0.0",
                 repository: { root: "/plus", recipePath: "recipes/widget" },
                 tracked: false,
                 index: 1,
@@ -187,14 +188,58 @@ describe("copiesEntries()", () => {
 
     /** An installed recipe with no repository (an older release) keeps its entries, with no repository. */
     it("should leave repository out when the recipe has none", () => {
-        expect(copiesEntries(recipe("acme/widget", { copies: [one] }))).toEqual([{ recipe: "acme/widget", dir: "/store/acme/widget", tracked: false, index: 0, copy: one }]);
+        expect(copiesEntries(recipe("acme/widget", { copies: [one] }))).toEqual([{ recipe: "acme/widget", dir: "/store/acme/widget", version: "1.0.0", tracked: false, index: 0, copy: one }]);
     });
 
     /** The reason the fetch gives for missing copied files is kept on each entry. */
     it("should keep the reason the store has no copied files", () => {
-        const entries = copiesEntries({ ...recipe("acme/widget", { copies: [one] }), copiesUnavailable: { reason: "host-cannot-fetch" } } as never);
+        const entries = copiesEntries({ ...recipe("acme/widget", { copies: [one] }), copiesUnavailable: { reason: "host-cannot-fetch", host: "gitlab" } } as never);
 
-        expect(entries[0]?.unavailable).toBe("host-cannot-fetch");
+        expect(entries[0]?.unavailable).toEqual({ reason: "host-cannot-fetch", host: "gitlab" });
+    });
+
+    /**
+     * Each version pinned for some holders alone gets its own entries, from its own folder,
+     * manifest and repository, with its holders; pins sharing one folder share one set, and a pin
+     * at the shared version's folder (a linked working copy) adds none.
+     *
+     * pins: [{ holder: "acme/app", version: "1.0.0", dir: "/store/acme/widget/1.0.0" }, ...]
+     * // -> [{ recipe: "acme/widget", dir: "/store/acme/widget/1.0.0", version: "1.0.0", holders: ["acme/app", "acme/tool"], ... }]
+     */
+    it("should give each pinned version its own entries", () => {
+        const old = { relativeTo: "repo" as const, include: ["old/*"], destination: "d", verbatim: false };
+        const pin = (holder: string, dir: string, extra: Record<string, unknown> = {}) => ({
+            holder,
+            version: "1.0.0",
+            hash: "sha256-bb",
+            dir,
+            manifest: { formatVersion: 1, namespace: "acme", name: "widget", version: "1.0.0", contents: [], copies: [old] },
+            ...extra,
+        });
+        const widget = {
+            ...recipe("acme/widget", { copies: [one] }),
+            version: "2.0.0",
+            pins: [
+                pin("acme/tool", "/store/acme/widget/1.0.0", { repository: { root: "/store/acme/widget/1.0.0+copies", recipePath: "widget" } }),
+                pin("acme/app", "/store/acme/widget/1.0.0", { repository: { root: "/store/acme/widget/1.0.0+copies", recipePath: "widget" } }),
+                pin("acme/linked", "/store/acme/widget"),
+                pin("acme/gone", "/store/acme/widget/0.9.0", { version: "0.9.0", copiesUnavailable: { reason: "index-unknown" } }),
+            ],
+        } as ActiveRecipeEntity;
+
+        expect(pinnedCopiesEntries(widget)).toEqual([
+            {
+                recipe: "acme/widget",
+                dir: "/store/acme/widget/1.0.0",
+                version: "1.0.0",
+                holders: ["acme/app", "acme/tool"],
+                repository: { root: "/store/acme/widget/1.0.0+copies", recipePath: "widget" },
+                tracked: false,
+                index: 0,
+                copy: old,
+            },
+            { recipe: "acme/widget", dir: "/store/acme/widget/0.9.0", version: "0.9.0", holders: ["acme/gone"], tracked: false, unavailable: { reason: "index-unknown" }, index: 0, copy: old },
+        ]);
     });
 
     /** Each copy is checked again, and a bad one names the manifest and the copy. */

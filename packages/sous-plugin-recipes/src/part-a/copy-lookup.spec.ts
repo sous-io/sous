@@ -18,18 +18,17 @@ function listing(files: Array<{ path: string; source: string; verbatim?: boolean
 describe("CopiedFileLookup", () => {
     const widget = path.resolve("/r/acme/widget");
     const gadget = path.resolve("/r/acme/gadget");
+    const pinned = path.resolve("/store/acme/widget/1.0.0");
 
     /** A lookup over two recipes' copied files. */
     function lookup() {
-        const ofAll = vi.fn(
-            () =>
-                new Map([
-                    ["acme/gadget", listing([{ path: "partials/p.md", source: "/r/shared/p.md" }])],
-                    ["acme/widget", listing([{ path: "skills/w/references/install.md", source: "/r/docs/install.md", verbatim: true }])],
-                ]),
-        );
+        const ofVersions = vi.fn(() => [
+            { dir: gadget, listing: listing([{ path: "partials/p.md", source: "/r/shared/p.md" }]) },
+            { dir: widget, listing: listing([{ path: "skills/w/references/install.md", source: "/r/docs/install.md", verbatim: true }]) },
+            { dir: pinned, listing: listing([{ path: "skills/w/references/install.md", source: "/r/old/docs/install.md" }]) },
+        ]);
 
-        return { lookup: new CopiedFileLookup({ entries: () => [entry("acme/widget", widget), entry("acme/gadget", gadget)], ofAll }), ofAll };
+        return { lookup: new CopiedFileLookup({ entries: () => [entry("acme/widget", widget), entry("acme/gadget", gadget)], ofVersions }), ofVersions };
     }
 
     /**
@@ -45,6 +44,19 @@ describe("CopiedFileLookup", () => {
         expect(files.virtualFile(path.join(widget, "partials/p.md"))).toBeUndefined();
     });
 
+    /**
+     * A version pinned for some holders alone has its own folder, and its copied files are virtual
+     * files there, beside the shared version's.
+     *
+     * virtualFile("/store/acme/widget/1.0.0/skills/w/references/install.md") // -> { realPath: "/r/old/docs/install.md", verbatim: false }
+     */
+    it("should answer a pinned version's copied files in that version's folder", () => {
+        const { lookup: files } = lookup();
+
+        expect(files.virtualFile(path.join(pinned, "skills/w/references/install.md"))).toEqual({ realPath: "/r/old/docs/install.md", verbatim: false });
+        expect(files.virtualFile(path.join(widget, "skills/w/references/install.md"))).toEqual({ realPath: "/r/docs/install.md", verbatim: true });
+    });
+
     /** virtualFilesUnder lists the virtual files at any depth inside a folder, and none in a folder that only shares a prefix. */
     it("should list the virtual files inside a folder", () => {
         const { lookup: files } = lookup();
@@ -56,21 +68,21 @@ describe("CopiedFileLookup", () => {
 
     /** The map is made once, on the first question. */
     it("should list the copies once, on the first question", () => {
-        const { lookup: files, ofAll } = lookup();
+        const { lookup: files, ofVersions } = lookup();
 
-        expect(ofAll).not.toHaveBeenCalled();
+        expect(ofVersions).not.toHaveBeenCalled();
         files.virtualFile("/a");
         files.virtualFilesUnder("/b");
-        expect(ofAll).toHaveBeenCalledTimes(1);
+        expect(ofVersions).toHaveBeenCalledTimes(1);
     });
 
     /** With no recipes.copies entry nothing is listed. */
     it("should list nothing when no recipe has copies", () => {
-        const ofAll = vi.fn(() => new Map());
-        const files = new CopiedFileLookup({ entries: () => [], ofAll });
+        const ofVersions = vi.fn(() => []);
+        const files = new CopiedFileLookup({ entries: () => [], ofVersions });
 
         expect(files.virtualFile("/r/x")).toBeUndefined();
         expect(files.virtualFilesUnder("/r")).toEqual([]);
-        expect(ofAll).not.toHaveBeenCalled();
+        expect(ofVersions).not.toHaveBeenCalled();
     });
 });

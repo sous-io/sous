@@ -98,8 +98,8 @@ describe("a project's own recipe with copies", () => {
 
         expect(recipe).toMatchObject({ id: "acme/widget", source: "project", repository: { root, recipePath: ".sous/recipes/widget" } });
         expect(engine.config.get("recipes.copies")).toEqual([
-            { recipe: "acme/widget", dir, repository: { root, recipePath: ".sous/recipes/widget" }, tracked: true, index: 0, copy: DOCS_COPY },
-            { recipe: "acme/widget", dir, repository: { root, recipePath: ".sous/recipes/widget" }, tracked: true, index: 1, copy: LAYER_COPY },
+            { recipe: "acme/widget", dir, version: "1.0.0", repository: { root, recipePath: ".sous/recipes/widget" }, tracked: true, index: 0, copy: DOCS_COPY },
+            { recipe: "acme/widget", dir, version: "1.0.0", repository: { root, recipePath: ".sous/recipes/widget" }, tracked: true, index: 1, copy: LAYER_COPY },
         ]);
     });
 

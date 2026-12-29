@@ -8,8 +8,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hashFiles } from "@sous-io/sous-plugin-formats";
-import type { CopySource, IndexCopies } from "@sous-io/sous-plugin-formats/types";
+import type { CopySource, IndexCopies, RecipeCopy } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { IntentDefinition, RunPlan } from "@sous-io/sous-plugin-api";
 import type { LockedActiveRecipe, RepositoryHostEntity } from "../../src/types.js";
 import { cleanTemp, fakeHost, fakeUrl, hashOf, indexFile, startEngine, tempDir, writeLockfile, writeRecipe, type FakeHostCalls, type FakeRepo } from "./helpers.js";
 
@@ -36,10 +37,14 @@ async function checkoutAt(tag: string, text: string): Promise<IndexCopies> {
     return { hash: await hashFiles([{ path: "docs/install.md", file }]), sources: SOURCES };
 }
 
-/** Publishes a recipe version, with copies when given. */
+/** The manifest's copy of a version released with copies: the repository's docs, as the recipe's references. */
+const DOCS_COPY: RecipeCopy = { relativeTo: "repo", include: ["docs/**"], destination: "references", verbatim: false };
+
+/** Publishes a recipe version, with copies (in its manifest and its index entry) when given. */
 function publish(key: string, version: string, copies?: IndexCopies): void {
     const [namespace, name] = key.split("/") as [string, string];
-    const dir = writeRecipe(path.join(tempDir(), name), { namespace, name, version }, { [`skills/${name}.md`]: `# ${name} ${version}\n` });
+    const manifest = { namespace, name, version, ...(copies === undefined ? {} : { copies: [DOCS_COPY] }) };
+    const dir = writeRecipe(path.join(tempDir(), name), manifest, { [`skills/${name}.md`]: `# ${name} ${version}\n` });
     const recipes = repo.index!.recipes;
 
     hashes[`${key}@${version}`] = hashOf(dir);
@@ -78,11 +83,25 @@ function pinAll(): void {
     );
 }
 
+/** An engine for the project, subscribed to alpha and beta. */
+function engineWith(hosts: RepositoryHostEntity[], plan?: RunPlan) {
+    return startEngine({ root, home, data: config({ "workflow/alpha": {}, "workflow/beta": {} }), hosts, ...(plan === undefined ? {} : { plan }) });
+}
+
 /** The active-recipe entity of a key. */
 async function activeOf(key: string, hosts: RepositoryHostEntity[]): Promise<LockedActiveRecipe> {
-    const { engine } = await startEngine({ root, home, data: config({ "workflow/alpha": {}, "workflow/beta": {} }), hosts });
+    const { engine } = await engineWith(hosts);
 
     return engine.config.entities.list("active-recipe").find((recipe) => recipe.id === key) as LockedActiveRecipe;
+}
+
+/** A host that cannot fetch copied files (a host plugin older than Sous 1.8.0). */
+function hostWithoutCopies(): RepositoryHostEntity {
+    const host = fakeHost([repo], calls);
+
+    delete (host as { fetchCopiedFiles?: unknown }).fetchCopiedFiles;
+
+    return host;
 }
 
 beforeEach(async () => {
@@ -161,14 +180,67 @@ describe("recipes.fetch and copied files", () => {
      * // workflow/lib: no repository; copiesUnavailable { reason: "host-cannot-fetch", host: "fake" }
      */
     it("should say why on the entity when the host cannot fetch copied files", async () => {
-        const host = fakeHost([repo], calls);
-
-        delete (host as { fetchCopiedFiles?: unknown }).fetchCopiedFiles;
-
-        const lib = await activeOf("workflow/lib", [host]);
+        const lib = await activeOf("workflow/lib", [hostWithoutCopies()]);
 
         expect(lib.repository).toBeUndefined();
         expect(lib.copiesUnavailable).toEqual({ reason: "host-cannot-fetch", host: "fake" });
         expect(lib.pins?.[0]?.copiesUnavailable).toEqual({ reason: "host-cannot-fetch", host: "fake" });
+    });
+
+    /**
+     * A version pinned for one holder alone has recipes.copies entries of its own, from its own
+     * folder and its own copies entry, and compiler.file-lookup finds its copied files in that
+     * version's folder, so the holder's includes read the files of the version it pins.
+     *
+     * // workflow/lib 2.0.0: <dir>/references/install.md -> <2.0.0+copies>/docs/install.md ("lib two")
+     * // workflow/lib 1.0.0 for workflow/alpha: <pin dir>/references/install.md -> <1.0.0+copies>/docs/install.md ("lib one")
+     */
+    it("should list a pinned version's copied files and find them in that version's folder", async () => {
+        const { engine } = await engineWith([fakeHost([repo], calls)]);
+        const lib = engine.config.entities.list("active-recipe").find((recipe) => recipe.id === "workflow/lib") as LockedActiveRecipe;
+        const pin = lib.pins![0]!;
+        const entries = engine.config.get<Array<{ dir: string; holders?: string[]; repository?: { root: string } }>>("recipes.copies")!;
+        const lookup = engine.config.services.get("compiler.file-lookup");
+
+        expect(entries.map((entry) => [entry.dir, entry.holders, entry.repository?.root])).toEqual([
+            [lib.dir, undefined, lib.repository!.root],
+            [pin.dir, ["workflow/alpha"], pin.repository!.root],
+        ]);
+        expect(fs.readFileSync(lookup.virtualFile(path.join(lib.dir, "references", "install.md"))!.realPath, "utf8")).toBe("lib two");
+        expect(fs.readFileSync(lookup.virtualFile(path.join(pin.dir, "references", "install.md"))!.realPath, "utf8")).toBe("lib one");
+    });
+
+    /**
+     * A build whose host cannot fetch copied files warns once for each version, naming the recipe,
+     * the version (and a pinned version's holder), the host, that it is built without them, and
+     * what to do.
+     */
+    it("should warn, for each version, that the host cannot download its copied files", async () => {
+        const { reporter } = await engineWith([hostWithoutCopies()]);
+        const warnings = reporter.at("warning").filter((line) => line.includes("copies files from elsewhere"));
+
+        expect(warnings).toEqual([
+            "recipes.copy-warnings: The recipe workflow/lib 2.0.0 copies files from elsewhere in its repository, but the repository host fake cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides fake to a version made for Sous 1.8.0 or later, then build again.",
+            "recipes.copy-warnings: The recipe workflow/lib 1.0.0 (the version pinned for workflow/alpha) copies files from elsewhere in its repository, but the repository host fake cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides fake to a version made for Sous 1.8.0 or later, then build again.",
+        ]);
+    });
+
+    /**
+     * A command that reads no recipe files downloads nothing: copied files missing from the store
+     * give `not-downloaded`, the recipe stays active, and nothing is printed about them, since such
+     * a command builds nothing.
+     *
+     * // first run: recipe files stored, copied files not (the host cannot fetch them)
+     * // `sous repo list`: workflow/lib active, copiesUnavailable { reason: "not-downloaded" }, no warning
+     */
+    it("should say nothing about copied files a command that downloads nothing did not download", async () => {
+        await engineWith([hostWithoutCopies()]);
+
+        const { engine, reporter } = await engineWith([fakeHost([repo], calls)], { intent: { intent: "repo.list" } as IntentDefinition });
+        const lib = engine.config.entities.list("active-recipe").find((recipe) => recipe.id === "workflow/lib") as LockedActiveRecipe;
+
+        expect(lib.copiesUnavailable).toEqual({ reason: "not-downloaded" });
+        expect(reporter.at("warning").filter((line) => line.includes("workflow/lib"))).toEqual([]);
+        expect(calls.copyFetches).toEqual([]);
     });
 });

@@ -81,7 +81,7 @@ export class RecipeContents implements RecipesContents {
 
     files(entry: RecipeContentsEntry, config?: ContentsConfig): RecipeContentFile[] {
         const globs = this.services.get("host.globs");
-        const copied = config === undefined ? [] : this.copiedFiles(config, entry.recipe);
+        const copied = config === undefined ? [] : this.copiedFiles(config, entry);
         const seen = new Set<string>();
         const files: RecipeContentFile[] = [];
 
@@ -124,14 +124,14 @@ export class RecipeContents implements RecipesContents {
     }
 
     /** The files the recipe's copies bring in; nothing is read when the config has no `recipes.copies` entry. */
-    private copiedFiles(config: ContentsConfig, recipe: string): readonly CopiedFile[] {
+    private copiedFiles(config: ContentsConfig, entry: RecipeContentsEntry): readonly CopiedFile[] {
         const value = readConfig(config, RECIPES_COPIES_KEY);
 
         if (!Array.isArray(value) || value.length === 0) {
             return [];
         }
 
-        return this.services.get("recipes.copies").ofRecipe(config, recipe).files;
+        return this.services.get("recipes.copies").ofVersion(config, entry.recipe, entry.dir).files;
     }
 }
 

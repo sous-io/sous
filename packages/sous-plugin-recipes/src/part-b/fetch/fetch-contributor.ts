@@ -339,12 +339,13 @@ async function activeRecipes(
 
                     // A linked working copy answers for every version pinned, a holder's own included.
                     if (found !== undefined) {
-                        const pins = versions.flatMap((one) =>
-                            one.holder === undefined ? [] : [{ holder: one.holder, version: one.version, hash: one.hash, dir: found.dir, manifest: found.manifest }],
-                        );
-
-                        // A linked recipe copies from the linked working copy, whose root holds sous.repo.yaml.
+                        // A linked recipe copies from the linked working copy: the folder `sous repo link`
+                        // checked holds the repository manifest (at its root or in `.sous/`), the same root
+                        // a release takes repository paths from.
                         const repository = workingCopyRepository(link.path, found.dir);
+                        const pins = versions.flatMap((one) =>
+                            one.holder === undefined ? [] : [{ holder: one.holder, version: one.version, hash: one.hash, dir: found.dir, manifest: found.manifest, repository }],
+                        );
 
                         return { active: { ...base, dir: found.dir, source: "link", manifest: found.manifest, repository, ...(pins.length === 0 ? {} : { pins }) } };
                     }

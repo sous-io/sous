@@ -1,6 +1,7 @@
 /**
  * `compiler.file-lookup`, answered from `recipes.copies`: each file a recipe's copies bring in is a
- * virtual file at its landing path inside the recipe folder, with its bytes in the real file. The
+ * virtual file at its landing path inside the folder of the version it belongs to (the shared one,
+ * or one pinned for some holders alone), with its bytes in the real file. The
  * compiler asks about every file it reads, so each answer is one map lookup; the map is made on
  * the first question, from the config's `recipes.copies` entries, and is empty, at the cost of
  * one config read, when no recipe has copies.
@@ -12,12 +13,12 @@
 
 import path from "node:path";
 import type { CompilerFileLookup, VirtualFile } from "@sous-io/sous-plugin-compiler/types";
-import type { CopiesListing, RecipeCopiesEntry } from "../types.js";
+import type { CopiesVersionListing, RecipeCopiesEntry } from "../types.js";
 
-/** What the lookup reads: each recipe's folder and its copies' listing. */
+/** What the lookup reads: whether any recipe has copies, and the listing of each version with copies, with its folder. */
 export interface CopyLookupSource {
     entries(): readonly RecipeCopiesEntry[];
-    ofAll(): ReadonlyMap<string, CopiesListing>;
+    ofVersions(): readonly Pick<CopiesVersionListing, "dir" | "listing">[];
 }
 
 /** `compiler.file-lookup` over the active recipes' copied files. */
@@ -52,11 +53,10 @@ export class CopiedFileLookup implements CompilerFileLookup {
         const entries = this.source.entries();
 
         if (entries.length > 0) {
-            const dirs = new Map(entries.map((entry) => [entry.recipe, entry.dir]));
-
-            for (const [recipe, listing] of this.source.ofAll()) {
+            // A version pinned for some holders alone has its own folder, so its files are found there.
+            for (const { dir, listing } of this.source.ofVersions()) {
                 for (const file of listing.files) {
-                    files.set(path.resolve(dirs.get(recipe)!, ...file.path.split("/")), { realPath: file.source, verbatim: file.verbatim });
+                    files.set(path.resolve(dir, ...file.path.split("/")), { realPath: file.source, verbatim: file.verbatim });
                 }
             }
         }

@@ -527,12 +527,104 @@ describe("RecipeCopiesService", () => {
             expect(copies.problems(built)[0]!.message).toContain("released by a version of Sous older than 1.8.0");
         });
 
-        /** A recipe whose copies are missing for another known reason is the fetch's to report, not called an older release. */
-        it("should not call a recipe released by an older Sous when another reason is known", () => {
+        /**
+         * A recipe whose copies are missing for a known reason gets a problem of its own, naming the
+         * recipe and version, saying it is built without them and what to do; never "released by an
+         * older Sous".
+         *
+         * { unavailable: { reason: "host-cannot-fetch", host: "gitlab" } }
+         * // -> "... the repository host gitlab cannot download them ... Update the plugin that provides gitlab ..."
+         */
+        it("should report each known reason copied files are missing in its own words", () => {
             const { copies } = counted();
-            const built = config({ "recipes.copies": [{ recipe: "acme/new", dir: "/store/acme/new/1.0.0", tracked: false, unavailable: "not-downloaded", index: 0, copy: copy({ include: ["docs/*"], destination: "d" }) }] });
+            const missing = (recipe: string, unavailable: RecipeCopiesEntry["unavailable"]): RecipeCopiesEntry => ({
+                recipe,
+                dir: `/store/${recipe}/1.2.0`,
+                version: "1.2.0",
+                tracked: false,
+                ...(unavailable === undefined ? {} : { unavailable }),
+                index: 0,
+                copy: copy({ include: ["docs/*"], destination: "d" }),
+            });
+            const built = config({
+                "recipes.copies": [
+                    missing("acme/a", { reason: "host-cannot-fetch", host: "gitlab" }),
+                    missing("acme/b", { reason: "host-cannot-fetch" }),
+                    missing("acme/c", { reason: "index-unknown" }),
+                    missing("acme/d", { reason: "not-downloaded" }),
+                    missing("acme/e", undefined),
+                ],
+            });
+            const problems = copies.problems(built);
 
-            expect(copies.problems(built)).toEqual([]);
+            expect(problems.map((problem) => [problem.kind, problem.recipe])).toEqual([
+                ["copies-unavailable", "acme/a"],
+                ["copies-unavailable", "acme/b"],
+                ["copies-unavailable", "acme/c"],
+                ["copies-unavailable", "acme/d"],
+                ["released-without-copies", "acme/e"],
+            ]);
+            expect(problems.map((problem) => problem.message)).toEqual([
+                "The recipe acme/a 1.2.0 copies files from elsewhere in its repository, but the repository host gitlab cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides gitlab to a version made for Sous 1.8.0 or later, then build again.",
+                "The recipe acme/b 1.2.0 copies files from elsewhere in its repository, but no repository host plugin installed here reads its repository, so the recipe is built without them. Install the plugin for the repository's host, then build again.",
+                "The recipe acme/c 1.2.0 copies files from elsewhere in its repository, but no copy of its repository's index on this machine lists the recipe, and Sous needs it to know which files to download, so the recipe is built without them. Run 'sous repo list --latest' while online to read the index again, then build again.",
+                "The recipe acme/d 1.2.0 copies files from elsewhere in its repository, but they are not on this machine, and this command downloads nothing. Running 'sous build' downloads them.",
+                "The recipe acme/e 1.2.0 declares copies, but it was released by a version of Sous older than 1.8.0, which recorded no copied files, so it is built without them. Releasing the recipe again with Sous 1.8.0 or later records them.",
+            ]);
+        });
+
+        /**
+         * A version pinned for some holders alone has its own entries (its own folder): ofVersion and
+         * ofVersions list it apart from the shared version, ofRecipe and ofAll only the shared one,
+         * and its problems name the version and its holders.
+         *
+         * entries: shared at recipes/widget, pinned 1.0.0 at old/widget for acme/app
+         * // ofVersion(config, "acme/widget", "<root>/old/widget").files -> the pinned version's copies
+         */
+        it("should list a pinned version's copies apart from the shared version's", () => {
+            const root = tempRoot();
+            const oldRoot = tempRoot();
+
+            write(root, { "docs/new.md": "n" });
+            write(oldRoot, { "docs/old.md": "o", "old/widget/d/old.md": "own" });
+
+            const { copies } = counted();
+            const pinnedDir = path.join(oldRoot, "old/widget");
+            const built = config({
+                "recipes.copies": [
+                    entry(root, 0, copy({ include: ["docs/*"], destination: "d" }), { version: "2.0.0" }),
+                    entry(oldRoot, 0, copy({ include: ["docs/*"], destination: "d" }), {
+                        dir: pinnedDir,
+                        version: "1.0.0",
+                        holders: ["acme/app"],
+                        repository: { root: oldRoot, recipePath: "old/widget" },
+                    }),
+                ],
+            });
+
+            expect(copies.ofRecipe(built, "acme/widget").files.map((file) => file.repoPath)).toEqual(["docs/new.md"]);
+            expect(copies.ofVersion(built, "acme/widget", pinnedDir).files.map((file) => file.repoPath)).toEqual(["docs/old.md"]);
+            expect([...copies.ofAll(built).keys()]).toEqual(["acme/widget"]);
+            expect(copies.ofVersions(built).map((one) => [one.dir, one.version, one.holders, one.listing.files.map((file) => file.repoPath)])).toEqual([
+                [path.join(root, "recipes/widget"), "2.0.0", undefined, ["docs/new.md"]],
+                [pinnedDir, "1.0.0", ["acme/app"], ["docs/old.md"]],
+            ]);
+            expect(copies.problems(built).map((problem) => problem.message)).toEqual([
+                "In the recipe acme/widget, the copied file 'docs/old.md' (copies[0]) replaces the recipe's own file 'd/old.md'.",
+            ]);
+            expect(copies.problems(built)[0]).toMatchObject({ kind: "collision", version: "1.0.0", holders: ["acme/app"] });
+        });
+
+        /** A pinned version built without its copied files is named with its holders. */
+        it("should name a pinned version and its holders in a problem", () => {
+            const { copies } = counted();
+            const built = config({
+                "recipes.copies": [
+                    { recipe: "acme/widget", dir: "/store/acme/widget/1.0.0", version: "1.0.0", holders: ["acme/app", "acme/tool"], tracked: false, index: 0, copy: copy({ include: ["docs/*"], destination: "d" }) },
+                ],
+            });
+
+            expect(copies.problems(built)[0]!.message).toContain("The recipe acme/widget 1.0.0 (the version pinned for acme/app and acme/tool) declares copies");
         });
     });
 });

@@ -5,8 +5,10 @@
  * itself (repository patterns, `modifyPath`, landing paths, matching) is formats' `copy-paths.ts`.
  *
  * The build reads the `recipes.copies` config entries the `recipes.manifests` contributor adds
- * (law L8, declarations as config), through `ofRecipe` and `ofAll`; a release, which works on a
- * working tree or a checked-out tag with no active recipes, calls `list` with explicit inputs.
+ * (law L8, declarations as config), through `ofRecipe`, `ofVersion` and `ofVersions` (a version
+ * pinned for some holders alone has entries of its own); a release, which works on a working tree
+ * or a checked-out tag with no active recipes, calls `list` with explicit inputs, and a repository
+ * host fetching a version's copied files calls `listSources`, the one walk `list` is built on.
  *
  * ```ts
  * const listing = copies.list({ root: "/r", recipePath: "recipes/widget", copies, recipe: "acme/widget", tracked: true });
@@ -29,6 +31,10 @@ import type {
     CopiesListing,
     CopiesListInput,
     CopiesOwnerCandidate,
+    CopiesUnavailable,
+    CopiesVersionListing,
+    CopySourceFile,
+    CopySourcesInput,
     CopyCollision,
     CopyCollisionSide,
     CopyProblem,
@@ -81,27 +87,36 @@ export class RecipeCopiesService implements RecipesCopies {
         }
 
         const compiled = input.copies.map((copy, index) => compileCopy(copy, index, input));
-        const candidates = this.candidates(input, compiled);
-        const real = new Map<string, string | undefined>();
+        const found = this.listSources({ root: input.root, sources: compiled.map((one) => one.source), tracked: input.tracked, recipe: input.recipe });
         const matched: CopiedFile[] = [];
 
         for (const one of compiled) {
-            for (const repoPath of candidates) {
-                if (!copySourceMatches(one.source, repoPath)) {
-                    continue;
-                }
-
-                const source = real.has(repoPath) ? real.get(repoPath) : checkedSource(input, repoPath, this.deps.globs);
-
-                real.set(repoPath, source);
-
-                if (source !== undefined) {
+            for (const { repoPath, source } of found) {
+                if (copySourceMatches(one.source, repoPath)) {
                     matched.push({ repoPath, source, path: one.landing(repoPath), verbatim: one.copy.verbatim, copy: one.index });
                 }
             }
         }
 
         return settle(input, matched);
+    }
+
+    listSources(input: CopySourcesInput): CopySourceFile[] {
+        const files: CopySourceFile[] = [];
+
+        for (const repoPath of this.candidates(input)) {
+            if (!input.sources.some((source) => copySourceMatches(source, repoPath))) {
+                continue;
+            }
+
+            const source = checkedSource(input, repoPath, this.deps.globs);
+
+            if (source !== undefined) {
+                files.push({ repoPath, source });
+            }
+        }
+
+        return files;
     }
 
     entries(config: ContentsConfig, recipe?: string): RecipeCopiesEntry[] {
@@ -115,46 +130,31 @@ export class RecipeCopiesService implements RecipesCopies {
     }
 
     ofRecipe(config: ContentsConfig, recipe: string): CopiesListing {
-        const entries = this.entries(config, recipe);
-        const repository = entries[0]?.repository;
+        return this.listingOf(config, recipe, this.entries(config, recipe).filter((entry) => entry.holders === undefined));
+    }
 
-        if (entries.length === 0 || repository === undefined) {
-            return EMPTY_LISTING;
-        }
-
-        const scope = cacheScope(config);
-        const key = `${recipe}\n${JSON.stringify(entries)}`;
-        let listings = this.cache.get(scope);
-        const cached = listings?.get(key);
-
-        if (cached !== undefined) {
-            return cached;
-        }
-
-        const ordered = [...entries].sort((left, right) => left.index - right.index);
-        const listing = this.list({
-            root: repository.root,
-            recipePath: repository.recipePath,
-            recipeDir: ordered[0]!.dir,
-            copies: ordered.map((entry) => entry.copy),
-            recipe,
-            tracked: ordered[0]!.tracked,
-        });
-
-        if (listings === undefined) {
-            listings = new Map();
-            this.cache.set(scope, listings);
-        }
-
-        listings.set(key, listing);
-
-        return listing;
+    ofVersion(config: ContentsConfig, recipe: string, dir: string): CopiesListing {
+        return this.listingOf(config, recipe, this.entries(config, recipe).filter((entry) => entry.dir === dir));
     }
 
     ofAll(config: ContentsConfig): ReadonlyMap<string, CopiesListing> {
-        const recipes = [...new Set(this.entries(config).map((entry) => entry.recipe))].sort(compareBytewise);
+        const recipes = [...new Set(this.entries(config).filter((entry) => entry.holders === undefined).map((entry) => entry.recipe))].sort(compareBytewise);
 
         return new Map(recipes.map((recipe) => [recipe, this.ofRecipe(config, recipe)]));
+    }
+
+    ofVersions(config: ContentsConfig): CopiesVersionListing[] {
+        return versionsOf(this.entries(config)).map((entries) => {
+            const first = entries[0]!;
+
+            return {
+                recipe: first.recipe,
+                dir: first.dir,
+                ...(first.version === undefined ? {} : { version: first.version }),
+                ...(first.holders === undefined ? {} : { holders: first.holders }),
+                listing: this.listingOf(config, first.recipe, entries),
+            };
+        });
     }
 
     hashInput(listing: CopiesListing): HashedFile[] {
@@ -204,29 +204,68 @@ export class RecipeCopiesService implements RecipesCopies {
         const contents = contentsEntries(config);
         const problems: CopyProblem[] = [];
 
-        for (const recipe of [...new Set(entries.map((entry) => entry.recipe))].sort(compareBytewise)) {
-            const first = entries.find((entry) => entry.recipe === recipe)!;
+        for (const version of versionsOf(entries)) {
+            const first = version[0]!;
+            const named = { recipe: first.recipe, ...(first.version === undefined ? {} : { version: first.version }), ...(first.holders === undefined ? {} : { holders: first.holders }) };
 
             if (first.repository === undefined) {
-                // Another reason, when known, is the fetch's to report.
-                if (first.unavailable === undefined) {
-                    problems.push(releasedWithoutCopies(recipe));
-                }
-
+                problems.push(first.unavailable === undefined ? releasedWithoutCopies(named) : copiesUnavailable(named, first.unavailable));
                 continue;
             }
 
-            const listing = this.ofRecipe(config, recipe);
-            const groups = contents.filter((entry) => entry.recipe === recipe);
+            const listing = this.listingOf(config, first.recipe, version);
 
-            problems.push(...listing.collisions.map((collision): CopyProblem => ({ kind: "collision", recipe, collision, message: collision.message })));
+            problems.push(...listing.collisions.map((collision): CopyProblem => ({ kind: "collision", ...named, collision, message: collision.message })));
+
+            // Only the shared version publishes anything, so only its files can be left unpublished.
+            const groups = first.holders === undefined ? contents.filter((entry) => entry.recipe === first.recipe && entry.dir === first.dir) : [];
 
             if (groups.length > 0) {
-                problems.push(...this.unmatched(recipe, listing, groups));
+                problems.push(...this.unmatched(first.recipe, listing, groups));
             }
         }
 
         return problems;
+    }
+
+    /**
+     * `list` for the entries of one version, cached for one build (see `cacheScope`); empty, without
+     * touching the disk, when there are none or they have no `repository`.
+     */
+    private listingOf(config: ContentsConfig, recipe: string, entries: readonly RecipeCopiesEntry[]): CopiesListing {
+        const repository = entries[0]?.repository;
+
+        if (entries.length === 0 || repository === undefined) {
+            return EMPTY_LISTING;
+        }
+
+        const scope = cacheScope(config);
+        const key = `${recipe}\n${JSON.stringify(entries)}`;
+        let listings = this.cache.get(scope);
+        const cached = listings?.get(key);
+
+        if (cached !== undefined) {
+            return cached;
+        }
+
+        const ordered = [...entries].sort((left, right) => left.index - right.index);
+        const listing = this.list({
+            root: repository.root,
+            recipePath: repository.recipePath,
+            recipeDir: ordered[0]!.dir,
+            copies: ordered.map((entry) => entry.copy),
+            recipe,
+            tracked: ordered[0]!.tracked,
+        });
+
+        if (listings === undefined) {
+            listings = new Map();
+            this.cache.set(scope, listings);
+        }
+
+        listings.set(key, listing);
+
+        return listing;
     }
 
     /** Whether a `contents` group's string patterns take a landing path. */
@@ -238,12 +277,17 @@ export class RecipeCopiesService implements RecipesCopies {
     }
 
     /**
-     * Every repository path the copies could take, bytewise, with `.git`, `sous.index.json` at the
-     * root and store markers left out: what git tracks under the copies' folders, or every file on
+     * Every repository path the sources could take, bytewise, with `.git`, `sous.index.json` at the
+     * root and store markers left out: what git tracks under the sources' folders, or every file on
      * disk the include patterns match.
      */
-    private candidates(input: CopiesListInput, compiled: readonly CompiledCopy[]): string[] {
-        const includes = compiled.flatMap((one) => one.source.include);
+    private candidates(input: CopySourcesInput): string[] {
+        const includes = input.sources.flatMap((source) => source.include);
+
+        if (includes.length === 0) {
+            return [];
+        }
+
         const tracked = input.tracked ? this.deps.trackedFiles(input.root, copyPathspecs(includes, this.deps.globs)) : undefined;
         const found =
             tracked ??
@@ -331,13 +375,21 @@ function mayBeCopied(repoPath: string): boolean {
 
 /**
  * The real path of a matched file, or `undefined` when nothing (or no file) is there: a file git
- * still tracks but the working copy deleted, or a folder (a submodule).
+ * still tracks but the working copy deleted, or a folder (a submodule). With `links: "leave-out"`,
+ * also `undefined` for each file the default refuses.
  *
  * @throws ConfigError when the file is a symbolic link, when its real path leaves the root, or when
  *   it is reached through a linked folder.
  */
-function checkedSource(input: CopiesListInput, repoPath: string, globs: CopiesDeps["globs"]): string | undefined {
+function checkedSource(input: CopySourcesInput, repoPath: string, globs: CopiesDeps["globs"]): string | undefined {
     const absolute = path.join(input.root, ...repoPath.split("/"));
+    const refuse = (why: string, fix: string): undefined => {
+        if (input.links === "leave-out") {
+            return undefined;
+        }
+
+        throw refused(input, repoPath, why, fix);
+    };
     let stat: fs.Stats;
 
     try {
@@ -347,7 +399,7 @@ function checkedSource(input: CopiesListInput, repoPath: string, globs: CopiesDe
     }
 
     if (stat.isSymbolicLink()) {
-        throw refused(input, repoPath, "is a symbolic link", "A copy takes only real files; copy the file the link points at instead.");
+        return refuse("is a symbolic link", "A copy takes only real files; copy the file the link points at instead.");
     }
 
     if (!stat.isFile()) {
@@ -357,20 +409,22 @@ function checkedSource(input: CopiesListInput, repoPath: string, globs: CopiesDe
     const real = globs.realPathInside(absolute, input.root);
 
     if (real === undefined) {
-        throw refused(input, repoPath, `leaves the repository: its real path is ${fs.realpathSync(absolute)}`, "A copy can only take files inside its own repository.");
+        return refuse(`leaves the repository: its real path is ${fs.realpathSync(absolute)}`, "A copy can only take files inside its own repository.");
     }
 
     // Inside the root, but through a linked folder: the file is not where the repository says.
     if (real !== path.join(globs.realPathInside(input.root, input.root) ?? input.root, ...repoPath.split("/"))) {
-        throw refused(input, repoPath, `is reached through a symbolic link (its real path is ${real})`, "A copy takes only real files; name the real folder in the copy's patterns instead.");
+        return refuse(`is reached through a symbolic link (its real path is ${real})`, "A copy takes only real files; name the real folder in the copy's patterns instead.");
     }
 
     return real;
 }
 
 /** The error for a matched file a copy may not take. */
-function refused(input: CopiesListInput, repoPath: string, why: string, fix: string): ConfigError {
-    return new ConfigError(`The recipe ${input.recipe} copies '${repoPath}', which ${why}.`, { details: [fix, `The repository's root is ${input.root}.`] });
+function refused(input: CopySourcesInput, repoPath: string, why: string, fix: string): ConfigError {
+    const who = input.recipe === undefined ? "A recipe" : `The recipe ${input.recipe}`;
+
+    return new ConfigError(`${who} copies '${repoPath}', which ${why}.`, { details: [fix, `The repository's root is ${input.root}.`] });
 }
 
 /** The files that land, one per path (the later wins), and every collision on the way. */
@@ -459,15 +513,71 @@ function unmatchedProblem(recipe: string, copy: number, files: readonly string[]
     return { kind: "unmatched", recipe, copy, files: [...files], whole, message };
 }
 
+/** How a problem names the recipe and version it is about. */
+interface NamedVersion {
+    readonly recipe: string;
+    readonly version?: string;
+    readonly holders?: readonly string[];
+}
+
+/** The recipe and version in a sentence: `acme/widget 1.2.0`, `acme/widget 1.0.0 (the version pinned for acme/app)`. */
+function versionLabel(named: NamedVersion): string {
+    const version = named.version === undefined ? named.recipe : `${named.recipe} ${named.version}`;
+
+    return named.holders === undefined ? version : `${version} (the version pinned for ${named.holders.join(" and ")})`;
+}
+
 /** The `released-without-copies` problem of an installed recipe. */
-function releasedWithoutCopies(recipe: string): CopyProblem {
+function releasedWithoutCopies(named: NamedVersion): CopyProblem {
     return {
         kind: "released-without-copies",
-        recipe,
+        ...named,
         message:
-            `The recipe ${recipe} declares copies, but its version was released by a version of Sous older than 1.8.0, which recorded no copied files, ` +
+            `The recipe ${versionLabel(named)} declares copies, but it was released by a version of Sous older than 1.8.0, which recorded no copied files, ` +
             "so it is built without them. Releasing the recipe again with Sous 1.8.0 or later records them.",
     };
+}
+
+/**
+ * The `copies-unavailable` problem of an installed recipe: why its copied files are not on this
+ * machine, what the build does, and what the user can do.
+ *
+ * ```text
+ * The recipe acme/widget 1.2.0 copies files from elsewhere in its repository, but the repository host gitlab cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides gitlab to a version made for Sous 1.8.0 or later, then build again.
+ * ```
+ */
+function copiesUnavailable(named: NamedVersion, unavailable: CopiesUnavailable): CopyProblem {
+    const start = `The recipe ${versionLabel(named)} copies files from elsewhere in its repository, but`;
+    const built = "so the recipe is built without them.";
+    const messages: Record<CopiesUnavailable["reason"], string> = {
+        "host-cannot-fetch":
+            "host" in unavailable && unavailable.host !== undefined
+                ? `${start} the repository host ${unavailable.host} cannot download them (its plugin is older than Sous 1.8.0), ${built} ` +
+                  `Update the plugin that provides ${unavailable.host} to a version made for Sous 1.8.0 or later, then build again.`
+                : `${start} no repository host plugin installed here reads its repository, ${built} Install the plugin for the repository's host, then build again.`,
+        "index-unknown":
+            `${start} no copy of its repository's index on this machine lists the recipe, and Sous needs it to know which files to download, ${built} ` +
+            "Run 'sous repo list --latest' while online to read the index again, then build again.",
+        "not-downloaded": `${start} they are not on this machine, and this command downloads nothing. Running 'sous build' downloads them.`,
+    };
+
+    return { kind: "copies-unavailable", ...named, unavailable, message: messages[unavailable.reason] };
+}
+
+/**
+ * The entries of each version, in config order within one: by recipe key, the shared version
+ * first, then pinned versions by folder.
+ */
+function versionsOf(entries: readonly RecipeCopiesEntry[]): RecipeCopiesEntry[][] {
+    const byVersion = new Map<string, RecipeCopiesEntry[]>();
+
+    for (const entry of entries) {
+        const key = `${entry.recipe}\0${entry.holders === undefined ? "0" : "1"}\0${entry.dir}`;
+
+        byVersion.set(key, [...(byVersion.get(key) ?? []), entry]);
+    }
+
+    return [...byVersion.keys()].sort(compareBytewise).map((key) => byVersion.get(key)!);
 }
 
 /** The `recipes.contents` entries of a config, unchecked beyond their shape. */

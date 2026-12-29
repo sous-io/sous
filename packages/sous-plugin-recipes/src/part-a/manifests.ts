@@ -6,7 +6,8 @@
  * - each `contents` group of a recipe held through `subscribes`, as one entry of `recipes.contents`;
  * - each `copies` entry of every active recipe (those held through `depends` too, since other
  *   recipes' templates can include their files), as one entry of `recipes.copies`, with the
- *   recipe's folder and repository, so the `recipes.copies` service never reads the manifest;
+ *   recipe's folder and repository, so the `recipes.copies` service never reads the manifest; a
+ *   version pinned for some holders alone adds its own, from its own folder and manifest;
  * - each `edits` entry, appended to `editor.edits` with the recipe that declared it;
  * - what each recipe `requires` (Sous versions and npm plugins), as one entry of
  *   `recipes.requirements`, which `sous build` and `sous update` check before writing anything.
@@ -24,7 +25,7 @@
 import { type ConfigBuilder, ConfigError, type ContributorDefinition, type JsonValue, type ServiceReader, type Sous, jsonSchema } from "@sous-io/sous-plugin-api";
 import type { Requirements } from "@sous-io/sous-plugin-formats/types";
 import { parseRecipeContentGroup, parseRecipeCopy } from "@sous-io/sous-plugin-formats";
-import type { ActiveRecipeEntity, ContentKindEntity, RecipeContentsEntry, RecipeCopiesEntry } from "../types.js";
+import type { ActiveRecipeEntity, ActiveRecipePin, ContentKindEntity, RecipeContentsEntry, RecipeCopiesEntry } from "../types.js";
 import { RECIPES_CONTENTS_KEY, RECIPES_COPIES_KEY } from "./contents.js";
 import { compareBytewise } from "./util.js";
 
@@ -122,7 +123,7 @@ export function manifestsContributor(services: Pick<ServiceReader, "get" | "has"
                     config.atPath(EDITOR_EDITS_KEY).append(editEntry(recipe, edit));
                 }
 
-                for (const entry of copiesEntries(recipe)) {
+                for (const entry of [...copiesEntries(recipe), ...pinnedCopiesEntries(recipe)]) {
                     config.atPath(RECIPES_COPIES_KEY).append(entry);
                 }
             }
@@ -186,23 +187,60 @@ export function contentsEntry(recipe: Pick<ActiveRecipeEntity, "id" | "dir">, gr
 }
 
 /**
- * The `recipes.copies` entries of one active recipe: one per entry of its manifest's `copies`, as
- * `parseRecipeCopy` checks it (copies hold plain values only, so nothing is evaluated). A working
- * copy (a linked recipe, one of the project's own) takes only files git tracks; a store entry
- * holds only what was released.
+ * The `recipes.copies` entries of one active recipe's shared version: one per entry of its
+ * manifest's `copies`, as `parseRecipeCopy` checks it (copies hold plain values only, so nothing is
+ * evaluated). A working copy (a linked recipe, one of the project's own) takes only files git
+ * tracks; a store entry holds only what was released.
  */
-export function copiesEntries(recipe: ActiveRecipeEntity | Pick<ActiveRecipeEntity, "id" | "dir" | "manifest" | "source" | "repository">): RecipeCopiesEntry[] {
-    const tracked = recipe.source === "project" || recipe.source === "link";
-    const unavailable = "copiesUnavailable" in recipe ? recipe.copiesUnavailable?.reason : undefined;
+export function copiesEntries(
+    recipe: ActiveRecipeEntity | Pick<ActiveRecipeEntity, "id" | "dir" | "manifest" | "source" | "repository" | "version">,
+): RecipeCopiesEntry[] {
+    const unavailable = "copiesUnavailable" in recipe ? recipe.copiesUnavailable : undefined;
 
-    return (recipe.manifest.copies ?? []).map((copy, index) => ({
+    return versionCopiesEntries(recipe, { ...recipe, ...(unavailable === undefined ? {} : { copiesUnavailable: unavailable }) });
+}
+
+/**
+ * The `recipes.copies` entries of the versions of one active recipe pinned for some holders alone,
+ * each with its own folder, manifest and repository, so a holder's includes find the copied files
+ * of the version it pins. Pins at one folder share their entries (`holders` lists them all); a pin
+ * whose folder is the shared version's (a linked working copy answers for every version) adds
+ * none, since the shared version's entries already cover it.
+ */
+export function pinnedCopiesEntries(recipe: ActiveRecipeEntity | Pick<ActiveRecipeEntity, "id" | "dir" | "source" | "pins">): RecipeCopiesEntry[] {
+    const byDir = new Map<string, ActiveRecipePin[]>();
+
+    for (const pin of recipe.pins ?? []) {
+        if (pin.dir !== recipe.dir) {
+            byDir.set(pin.dir, [...(byDir.get(pin.dir) ?? []), pin]);
+        }
+    }
+
+    return [...byDir.values()].flatMap((pins) => {
+        const holders = pins.map((pin) => pin.holder).sort(compareBytewise);
+
+        return versionCopiesEntries({ id: recipe.id, source: recipe.source }, { ...pins[0]!, holders });
+    });
+}
+
+/** The entries of one version: the recipe's own fields, and the version's folder, manifest and copied files. */
+function versionCopiesEntries(
+    recipe: Pick<ActiveRecipeEntity, "id" | "source">,
+    version: Pick<ActiveRecipePin, "dir" | "manifest" | "repository" | "copiesUnavailable"> & { readonly version?: string; readonly holders?: readonly string[] },
+): RecipeCopiesEntry[] {
+    const tracked = recipe.source === "project" || recipe.source === "link";
+    const label = version.holders === undefined ? manifestLabel(recipe) : `${manifestLabel(recipe)} (version ${version.version} pinned for ${version.holders.join(", ")})`;
+
+    return (version.manifest.copies ?? []).map((copy, index) => ({
         recipe: recipe.id,
-        dir: recipe.dir,
-        ...(recipe.repository === undefined ? {} : { repository: { root: recipe.repository.root, recipePath: recipe.repository.recipePath } }),
+        dir: version.dir,
+        ...(version.version === undefined ? {} : { version: version.version }),
+        ...(version.holders === undefined ? {} : { holders: [...version.holders] }),
+        ...(version.repository === undefined ? {} : { repository: { root: version.repository.root, recipePath: version.repository.recipePath } }),
         tracked,
-        ...(unavailable === undefined ? {} : { unavailable }),
+        ...(version.copiesUnavailable === undefined ? {} : { unavailable: { ...version.copiesUnavailable } }),
         index,
-        copy: parseRecipeCopy(copy, `${manifestLabel(recipe)} copies[${index}]`),
+        copy: parseRecipeCopy(copy, `${label} copies[${index}]`),
     }));
 }
 
@@ -291,8 +329,14 @@ export const recipesCopiesConfigKey = {
                     required: ["root", "recipePath"],
                     properties: { root: { type: "string" }, recipePath: { type: "string" } },
                 },
+                version: { type: "string" },
+                holders: { type: "array", items: { type: "string" } },
                 tracked: { type: "boolean" },
-                unavailable: { type: "string" },
+                unavailable: {
+                    type: "object",
+                    required: ["reason"],
+                    properties: { reason: { enum: ["host-cannot-fetch", "index-unknown", "not-downloaded"] }, host: { type: "string" } },
+                },
                 index: { type: "integer", minimum: 0 },
                 copy: {
                     type: "object",

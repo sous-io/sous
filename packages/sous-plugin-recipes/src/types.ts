@@ -438,7 +438,8 @@ interface ActiveRecipeBase {
      * Where the files its manifest's `copies` bring in are, for every way a recipe is used:
      *
      * - `root` is a folder holding the copied files AT THEIR REPOSITORY PATHS: the working copy's
-     *   root for a linked recipe (the folder holding `sous.repo.yaml`) or for one of the project's
+     *   root for a linked recipe (the linked folder, which holds `sous.repo.yaml` at its root or in
+     *   `.sous/`, the root a release takes repository paths from) or for one of the project's
      *   own recipes (the project root); the `+copies` store entry's folder for an installed recipe.
      * - `recipePath` is the recipe folder's path inside the repository (relative, `/` separators,
      *   `""` for a recipe at the root), which `relativeTo: recipe` patterns and `modifyPath` start

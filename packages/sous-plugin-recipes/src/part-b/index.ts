@@ -190,7 +190,7 @@ function registerServices(sous: Sous, runtime: PartBRuntime): void {
         (_config, ctx) => {
             const copies = ctx.services.get("recipes.copies");
 
-            return new CopiedFileLookup({ entries: () => copies.entries(ctx.config), ofAll: () => copies.ofAll(ctx.config) });
+            return new CopiedFileLookup({ entries: () => copies.entries(ctx.config), ofVersions: () => copies.ofVersions(ctx.config) });
         },
         { lifetime: "config" },
     );
