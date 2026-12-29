@@ -25,7 +25,7 @@
 import path from "node:path";
 import { NeedsNewerSousError, type ConfigBuilder, type ContributorDefinition, type RunPlan } from "@sous-io/sous-plugin-api";
 import type { FormatsManifests, IndexFile, IndexVersion, Lockfile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
-import type { LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
+import type { EnsuredRecipe, LockedActiveRecipe, ReplacedRecipe, RepoEntry, RepositoryHostEntity, StoreSettings, SubscriptionEntry } from "../../types.js";
 import { BUILT_IN_ADDED_BY, CONTRIBUTORS, CORE_RECIPE_KEY, LOCKFILE_NAME, SOUS_REPO_IDENTITY, PROJECT_RECIPES_REPO } from "../constants.js";
 import { emptyLockfile, keysHeldBySubscription, lockedVersions, restoredLabel } from "../lock/lockfile-ops.js";
 import { mergeLockfiles, overrideLockfilePath } from "../lock/override-lock.js";
@@ -38,7 +38,7 @@ import { createVersionUsability, pinnedUnusableError, pinnedUnusableFactsOf, sou
 import { mapLinkedRecipes, type LinkedRecipe } from "./linked-recipes.js";
 import { workingCopyRepository } from "../../part-a/copies.js";
 import { byIndexRead, describeFailures, downloadFailureError, type RecipeFailure } from "./download-failures.js";
-import { ensureInStore, findInStore } from "./restore.js";
+import { ensureInStore, findCopiesInStore, findInStore, type CopiesLookup, type RestoreTarget } from "./restore.js";
 import { notInForceAfterMove, trustedWithMoved } from "../moved/moved.js";
 
 /** The intent of `sous update`, which moves a pin this Sous cannot use rather than stopping at it. */
@@ -291,12 +291,16 @@ async function activeRecipes(
     const reachedSet = new Set([...reached, ...projectRecipes]);
     const usability = lockfileUsability(runtime, config, lockfile, hosts);
     const indexes = new Map<string, IndexFile | undefined>();
-    const indexEntry = (identity: string, key: string, version: string): IndexVersion | undefined => {
+    // Each repository's cached index is read once, however many of its recipes are restored.
+    const cachedIndex = (identity: string): IndexFile | undefined => {
         if (!indexes.has(identity)) {
             indexes.set(identity, runtime.indexCore().readCached(identity));
         }
 
-        const index = indexes.get(identity);
+        return indexes.get(identity);
+    };
+    const indexEntry = (identity: string, key: string, version: string): IndexVersion | undefined => {
+        const index = cachedIndex(identity);
 
         return index === undefined ? undefined : publishedOrRetired(index, key)?.entry.versions[version];
     };
@@ -305,6 +309,7 @@ async function activeRecipes(
         cache: runtime.indexCore(),
         hosts,
         context: runtime.hostContext(),
+        cachedIndex,
         ...(store?.freshnessSeconds === undefined ? {} : { freshnessSeconds: store.freshnessSeconds }),
     };
 
@@ -361,7 +366,7 @@ async function activeRecipes(
                 const found = await Promise.all(
                     versions.map(async (one) => {
                         const target = { key, entry: { ...entry, version: one.version, hash: one.hash }, repo: entry.repo, url: locked.url, identity, ...(provider === undefined ? {} : { provider }) };
-                        const outcome = download ? await ensureInStore(target, storeDeps) : await findInStore(target, storeDeps.store);
+                        const outcome = download ? await ensureInStore(target, storeDeps) : await findWithCopies(target, storeDeps);
 
                         return outcome === undefined ? undefined : { one, outcome, manifest: await readManifest(manifests, outcome.dir, key, one.version, usability) };
                     }),
@@ -373,12 +378,13 @@ async function activeRecipes(
                 }
 
                 const shared = fetched[0]!;
-                const pins = fetched.slice(1).map(({ one, outcome, manifest }) => ({ holder: one.holder as string, version: one.version, hash: one.hash, dir: outcome.dir, manifest }));
+                const pins = fetched.slice(1).map(({ one, outcome, manifest }) => ({ holder: one.holder as string, version: one.version, hash: one.hash, dir: outcome.dir, manifest, ...copiesFields(outcome) }));
                 const active: LockedActiveRecipe = {
                     ...base,
                     dir: shared.outcome.dir,
                     source: key === CORE_RECIPE_KEY && identity === SOUS_REPO_IDENTITY ? "core" : "store",
                     manifest: shared.manifest,
+                    ...copiesFields(shared.outcome),
                     ...(pins.length === 0 ? {} : { pins }),
                 };
                 const downloaded = fetched.filter(({ outcome }) => outcome.downloaded).map(({ one, outcome }) => ({ key, label: restoredLabel(key, one), version: one.version, dir: outcome.dir }));
@@ -397,6 +403,25 @@ async function activeRecipes(
     }
 
     return result;
+}
+
+/** A pinned recipe already in the store, with its copied files when the store has them; nothing is downloaded. */
+async function findWithCopies(target: RestoreTarget, lookup: CopiesLookup): Promise<EnsuredRecipe | undefined> {
+    const found = await findInStore(target, lookup.store);
+
+    return found === undefined ? undefined : { ...found, ...(await findCopiesInStore(target, lookup)) };
+}
+
+/**
+ * The entity fields that say where a pinned version's copied files are: `repository` when the
+ * store has them, else `copiesUnavailable` when the version may have some; nothing when it has none.
+ */
+function copiesFields(outcome: EnsuredRecipe): Pick<LockedActiveRecipe, "repository" | "copiesUnavailable"> {
+    if (outcome.copies !== undefined) {
+        return { repository: { root: outcome.copies.dir, recipePath: outcome.copies.recipePath } };
+    }
+
+    return outcome.copiesUnavailable === undefined ? {} : { copiesUnavailable: outcome.copiesUnavailable };
 }
 
 /**

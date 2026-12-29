@@ -2,15 +2,31 @@
  * Downloading one pinned recipe into the store: exactly the locked version, at its tag, checked
  * against the locked hash. Nothing here decides a version or asks a question, which is what makes
  * a fresh clone reproducible.
+ *
+ * A version whose index entry records `copies` (files it copies from elsewhere in its repository)
+ * gets them too, in a second store entry (`copiesStoreKey`), checked against the index's copies
+ * hash, so every caller of `ensureInStore` has them without asking.
  */
 
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import type { LockedRecipe, StoreEntry } from "@sous-io/sous-plugin-formats/types";
-import type { EnsureInStoreTarget, EnsuredRecipe, RecipesStore, RepositoryHostEntity, StoreKey, RepositoryHostContext } from "../../types.js";
+import type { IndexCopies, IndexFile, IndexVersion, LockedRecipe, StoreEntry } from "@sous-io/sous-plugin-formats/types";
+import type {
+    CopiesUnavailable,
+    EnsuredCopies,
+    EnsureInStoreTarget,
+    EnsuredRecipe,
+    RecipesStore,
+    RecipeTreeFetched,
+    RecipeTreeOptions,
+    RepositoryHostContext,
+    RepositoryHostEntity,
+    StoreKey,
+} from "../../types.js";
+import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import type { IndexCacheCore } from "../index-cache/index-cache.js";
-import { sweepAbandonedWork } from "../../part-a/store.js";
+import { copiesStoreKey, sweepAbandonedWork } from "../../part-a/store.js";
 import { IndexReadError } from "../index-cache/read-chain.js";
 import { CORE_NAMESPACE, CORE_RECIPE_NAME, SOUS_REPO_IDENTITY } from "../constants.js";
 import { hostFor, publishedOrRetired, splitStoredKey } from "../support.js";
@@ -27,7 +43,24 @@ export interface RestoreDeps {
     readonly context: RepositoryHostContext;
     /** `store.freshnessSeconds`. */
     readonly freshnessSeconds?: number;
+    /**
+     * The cached index of a repository, by identity, never read upstream; default the cache's
+     * `readCached`. A caller restoring many recipes passes one that reads each repository once.
+     */
+    readonly cachedIndex?: (identity: string) => IndexFile | undefined;
 }
+
+/** What the index says about a pinned version: its recipe's folder, and its version entry when listed. */
+interface PublishedVersion {
+    readonly recipePath: string;
+    readonly version?: IndexVersion;
+}
+
+/** What `ensureInStore` and `findCopiesInStore` say about the copied files. */
+export type CopiesOutcome = Pick<EnsuredRecipe, "copies" | "copiesUnavailable">;
+
+/** What finding copied files in the store, without downloading, reads. */
+export type CopiesLookup = Pick<RestoreDeps, "store" | "cache" | "cachedIndex">;
 
 /** The store key of a pinned recipe. */
 export function storeKeyOf(key: string, identity: string, version: string): StoreKey {
@@ -38,19 +71,131 @@ export function storeKeyOf(key: string, identity: string, version: string): Stor
 
 /**
  * The store entry of a pinned recipe: the one already there when its hash matches, else a fresh
- * download. Returns the entry and whether it was downloaded.
+ * download. Returns the entry and whether anything was downloaded.
+ *
+ * When the version's index entry records `copies`, its copied files are made sure of the same way,
+ * in their own entry, and returned as `copies`: the entry already there, else a download checked
+ * against the copies hash. For a recipe already in the store the index is the cached one, never
+ * read upstream. A version the cached index does not list keeps a copies entry already in the
+ * store; one whose copies cannot be had for a reason the build can go on without says why in
+ * `copiesUnavailable`.
+ *
+ * ```ts
+ * const ensured = await ensureInStore(target, deps);
+ * ensured.dir;     // <store>/github.com/acme/recipes/widget/api/1.2.0
+ * ensured.copies;  // { dir: "<store>/github.com/acme/recipes/widget/api/1.2.0+copies", recipePath: "recipes/widget/api", downloaded: true }
+ * ```
+ *
+ * @throws ConfigError (a download error from the host) when the recipe's files, or the copied
+ *   files its index entry records, cannot be downloaded.
  */
 export async function ensureInStore(target: RestoreTarget, deps: RestoreDeps): Promise<EnsuredRecipe> {
     const storeKey = storeKeyOf(target.key, target.identity, target.entry.version);
     const hit = await findInStore(target, deps.store);
 
     if (hit !== undefined) {
-        return hit;
+        const copies = await ensureCopies(target, storeKey, cachedPublication(target, deps), deps, deps);
+
+        return { ...hit, ...copies, downloaded: copies.copies?.downloaded === true };
     }
 
-    const entry = await download(target, storeKey, deps);
+    const { entry, published } = await download(target, storeKey, deps);
 
-    return { entry, dir: deps.store.entryDir(storeKey), downloaded: true };
+    return { entry, dir: deps.store.entryDir(storeKey), downloaded: true, ...(await ensureCopies(target, storeKey, published, deps, deps)) };
+}
+
+/**
+ * The copied files of a pinned version when the store already has them, never downloading,
+ * for a command that downloads nothing: what `ensureInStore` gives as `copies`, or, when they are
+ * not here, `copiesUnavailable` with the reason `not-downloaded`.
+ *
+ * ```ts
+ * await findCopiesInStore(target, { store, cache });
+ * // -> { copies: { dir: "<store>/.../1.2.0+copies", recipePath: "recipes/widget/api", downloaded: false } }
+ * ```
+ */
+export function findCopiesInStore(target: RestoreTarget, lookup: CopiesLookup): Promise<CopiesOutcome> {
+    return ensureCopies(target, storeKeyOf(target.key, target.identity, target.entry.version), cachedPublication(target, lookup), lookup, undefined);
+}
+
+/** What the cached index says about a pinned version, never reading upstream; `undefined` when it does not list the recipe. */
+function cachedPublication(target: RestoreTarget, deps: CopiesLookup): PublishedVersion | undefined {
+    const index = deps.cachedIndex === undefined ? deps.cache.readCached(target.identity) : deps.cachedIndex(target.identity);
+    const recipe = index === undefined ? undefined : publishedOrRetired(index, target.key)?.entry;
+
+    if (recipe === undefined) {
+        return undefined;
+    }
+
+    const version = recipe.versions[target.entry.version];
+
+    return version === undefined ? { recipePath: recipe.path } : { recipePath: recipe.path, version };
+}
+
+/**
+ * The copied files of a pinned version: nothing when its index entry records none; the copies
+ * entry in the store when it is there with the recorded hash; else a download of them (none
+ * without `download`). A version the index does not list uses a copies entry already in the store.
+ */
+async function ensureCopies(
+    target: RestoreTarget,
+    storeKey: StoreKey,
+    published: PublishedVersion | undefined,
+    deps: CopiesLookup,
+    download: RestoreDeps | undefined,
+): Promise<CopiesOutcome> {
+    const key = copiesStoreKey(storeKey);
+
+    if (published === undefined) {
+        return { copiesUnavailable: { reason: "index-unknown" } };
+    }
+
+    if (published.version === undefined) {
+        // No index entry to check against: an entry already here was checked when it was put.
+        const hit = await deps.store.get(key);
+
+        return hit === undefined ? { copiesUnavailable: { reason: "index-unknown" } } : { copies: { dir: hit.dir, recipePath: published.recipePath, downloaded: false } };
+    }
+
+    const copies = published.version.copies;
+
+    if (copies === undefined) {
+        return {};
+    }
+
+    const hit = await deps.store.get(key);
+
+    if (hit !== undefined && hit.entry.hash.toLowerCase() === copies.hash.toLowerCase()) {
+        return { copies: { dir: hit.dir, recipePath: published.recipePath, downloaded: false } };
+    }
+
+    if (download === undefined) {
+        return { copiesUnavailable: { reason: "not-downloaded" } };
+    }
+
+    const fetched = await downloadCopies(target, key, published.version.tag, copies, download);
+
+    return "reason" in fetched ? { copiesUnavailable: fetched } : { copies: { dir: fetched.dir, recipePath: published.recipePath, downloaded: true } };
+}
+
+/** Fetches a version's copied files at its tag and puts them in the store under the copies hash; or says why the host cannot. */
+async function downloadCopies(target: RestoreTarget, key: StoreKey, tag: string, copies: IndexCopies, deps: RestoreDeps): Promise<Pick<EnsuredCopies, "dir"> | CopiesUnavailable> {
+    const host = hostFor(deps.hosts, target.url, target.provider);
+
+    if (host?.fetchCopiedFiles === undefined) {
+        return host === undefined ? { reason: "host-cannot-fetch" } : { reason: "host-cannot-fetch", host: host.id };
+    }
+
+    const fetchCopiedFiles = host.fetchCopiedFiles.bind(host);
+
+    await withWorkDirectory(deps.store.root, async (work) => {
+        const fetchDir = path.join(work, "copies");
+
+        await withDownloadMemory(target, host, deps, (repository, options) => fetchCopiedFiles(repository, tag, copies.sources, fetchDir, deps.context, options));
+        await deps.store.put(key, fetchDir, copies.hash);
+    });
+
+    return { dir: deps.store.entryDir(key) };
 }
 
 /**
@@ -77,8 +222,8 @@ export async function findInStore(target: RestoreTarget, store: RecipesStore): P
     return undefined;
 }
 
-/** Fetches the recipe's subtree at its tag and puts it in the store under the locked hash. */
-async function download(target: RestoreTarget, storeKey: StoreKey, deps: RestoreDeps): Promise<StoreEntry> {
+/** Fetches the recipe's subtree at its tag and puts it in the store under the locked hash; returns the entry and what the index said about the version. */
+async function download(target: RestoreTarget, storeKey: StoreKey, deps: RestoreDeps): Promise<{ entry: StoreEntry; published: PublishedVersion }> {
     const indexTarget = { name: target.repo, url: target.url, identity: target.identity, ...(target.provider === undefined ? {} : { provider: target.provider }) };
     const signal = deps.context.signal;
     let lookup = await deps.cache.get(indexTarget, { freshnessSeconds: deps.freshnessSeconds, hosts: deps.hosts, ...(signal ? { signal } : {}) });
@@ -115,41 +260,62 @@ async function download(target: RestoreTarget, storeKey: StoreKey, deps: Restore
         throw new ConfigError(`No repository host reads '${target.url}', so '${target.key}' cannot be downloaded.`);
     }
 
-    await fs.mkdir(deps.store.root, { recursive: true });
-    // A build interrupted with Ctrl-C skips the cleanup below and leaves its work directory.
-    await sweepAbandonedWork(deps.store.root);
-    const work = await fs.mkdtemp(path.join(deps.store.root, ".sous-restore-"));
-    const fetchDir = path.join(work, storeKey.name || "recipe");
+    const recipePath = recipe.path;
+    const tag = version.tag;
+    const entry = await withWorkDirectory(deps.store.root, async (work) => {
+        const fetchDir = path.join(work, storeKey.name || "recipe");
 
-    try {
-        const repository = host.canonicalize(target.url);
-        // The clone URL that worked last goes first, and the token sous found goes to an HTTPS clone (#213).
-        const first = deps.cache.downloadFirst(target.identity);
-        const token = host.tokenSources === undefined || host.tokenSources.length === 0 ? undefined : await deps.cache.downloadToken(target.identity, host, repository, deps.context);
-        let fetched;
-
-        try {
-            fetched = await host.fetchRecipeTree(repository, recipe.path, version.tag, fetchDir, deps.context, {
-                ...(first === undefined ? {} : { first }),
-                ...(token === undefined ? {} : { token }),
-            });
-        } catch (error) {
-            if (error instanceof Error && "attempts" in error) {
-                deps.cache.noteDownload(target.identity, undefined, first);
-            }
-
-            throw error;
-        }
-
-        if (fetched) {
-            deps.cache.noteDownload(target.identity, fetched.url, first);
-        }
-
+        await withDownloadMemory(target, host, deps, (repository, options) => host.fetchRecipeTree(repository, recipePath, tag, fetchDir, deps.context, options));
         await dropSeededCoreCopy(storeKey, target.entry.hash, deps.store);
 
-        return await deps.store.put(storeKey, fetchDir, target.entry.hash);
+        return deps.store.put(storeKey, fetchDir, target.entry.hash);
+    });
+
+    return { entry, published: { recipePath, version } };
+}
+
+/** Runs `use` with a fresh work directory in the store root, removed afterwards; first sweeps what interrupted downloads left. */
+async function withWorkDirectory<T>(storeRoot: string, use: (work: string) => Promise<T>): Promise<T> {
+    await fs.mkdir(storeRoot, { recursive: true });
+    // A build interrupted with Ctrl-C skips the cleanup below and leaves its work directory.
+    await sweepAbandonedWork(storeRoot);
+    const work = await fs.mkdtemp(path.join(storeRoot, ".sous-restore-"));
+
+    try {
+        return await use(work);
     } finally {
         await fs.rm(work, { recursive: true, force: true });
+    }
+}
+
+/**
+ * Runs one download from a repository host: the clone URL that worked last goes first, and the
+ * token sous found goes to an HTTPS clone (#213); the URL that cloned, or that none did, is
+ * remembered for the next download.
+ */
+async function withDownloadMemory(
+    target: RestoreTarget,
+    host: RepositoryHostEntity,
+    deps: RestoreDeps,
+    fetch: (repository: CanonicalRepository, options: RecipeTreeOptions) => Promise<RecipeTreeFetched | void>,
+): Promise<void> {
+    const repository = host.canonicalize(target.url);
+    const first = deps.cache.downloadFirst(target.identity);
+    const token = host.tokenSources === undefined || host.tokenSources.length === 0 ? undefined : await deps.cache.downloadToken(target.identity, host, repository, deps.context);
+    let fetched;
+
+    try {
+        fetched = await fetch(repository, { ...(first === undefined ? {} : { first }), ...(token === undefined ? {} : { token }) });
+    } catch (error) {
+        if (error instanceof Error && "attempts" in error) {
+            deps.cache.noteDownload(target.identity, undefined, first);
+        }
+
+        throw error;
+    }
+
+    if (fetched) {
+        deps.cache.noteDownload(target.identity, fetched.url, first);
     }
 }
 

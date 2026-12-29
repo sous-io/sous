@@ -475,6 +475,11 @@ export interface LockedActiveRecipe extends ActiveRecipeBase {
      * that holder's includes and answers read them; nothing of theirs reaches the project.
      */
     pins?: ActiveRecipePin[];
+    /**
+     * Why `repository` is absent though the version may copy files (see `CopiesUnavailable`), for
+     * the build's warning; absent when the version has none, or they are here.
+     */
+    copiesUnavailable?: CopiesUnavailable;
 }
 
 /**
@@ -510,6 +515,10 @@ export interface ActiveRecipePin {
     /** The directory holding this version's files. */
     dir: string;
     manifest: RecipeManifest;
+    /** Where this version's copied files are; see `ActiveRecipeBase.repository`. */
+    repository?: ActiveRecipeRepository;
+    /** Why `repository` is absent though this version may copy files; see `LockedActiveRecipe.copiesUnavailable`. */
+    copiesUnavailable?: CopiesUnavailable;
 }
 
 /** A locked recipe that is not active here, and why (4: one line per skipped recipe). */
@@ -557,6 +566,10 @@ export interface RecipeContentFile {
     readonly base: string;
     /** Set for inline content (`{ $inline, path }`): the content itself, which no file holds. */
     readonly content?: string;
+    /** Set for a file a copy brought in (`copies`): the real file whose bytes it has, absolute. */
+    readonly source?: string;
+    /** Set for a copied file: true when its copy is `verbatim`, so it is written byte for byte, its name unchanged. */
+    readonly verbatim?: boolean;
 }
 
 /**
@@ -566,10 +579,6 @@ export interface RecipeContentFile {
  *
  * ```ts
  * sous.entities.add("content-kind", { id: "claude-code-plugin", description: "A Claude Code plugin folder." });
-    /** Set for a file a copy brought in (`copies`): the real file whose bytes it has, absolute. */
-    readonly source?: string;
-    /** Set for a copied file: true when its copy is `verbatim`, so it is written byte for byte, its name unchanged. */
-    readonly verbatim?: boolean;
  * ```
  */
 export interface ContentKindEntity {
@@ -639,15 +648,6 @@ export interface RecipesContents {
     of(config: ContentsConfig, kind: ContentKind): ActiveRecipeContent[];
 }
 
-/** Which recipes are active on this machine. */
-export interface RecipesActive {
-    /** Every active recipe, in lockfile order. */
-    list(): ActiveRecipeEntity[];
-    get(key: string): ActiveRecipeEntity | undefined;
-    /** Locked recipes that are not active here, and why. */
-    skipped(): SkippedRecipe[];
-    /**
-     * Recipes of switched-off subscriptions that are active anyway, because switched-on recipes
 // =============================================================================================
 // Copies: recipes.copies
 // =============================================================================================
@@ -853,6 +853,15 @@ export interface RecipesCopies {
     problems(config: ContentsConfig): CopyProblem[];
 }
 
+/** Which recipes are active on this machine. */
+export interface RecipesActive {
+    /** Every active recipe, in lockfile order. */
+    list(): ActiveRecipeEntity[];
+    get(key: string): ActiveRecipeEntity | undefined;
+    /** Locked recipes that are not active here, and why. */
+    skipped(): SkippedRecipe[];
+    /**
+     * Recipes of switched-off subscriptions that are active anyway, because switched-on recipes
      * depend on them. Optional, so a stand-in may leave it out.
      */
     switchedOffButBuilt?(): StillBuiltRecipe[];
@@ -1725,9 +1734,43 @@ export interface EnsuredRecipe {
     readonly entry: StoreEntry;
     /** The directory holding its files. */
     readonly dir: string;
-    /** Whether this call downloaded it. */
+    /** Whether this call downloaded anything: its files, or the files it copies from its repository. */
+    readonly downloaded: boolean;
+    /**
+     * The files the version copies from its repository (its index entry's `copies`), in their own
+     * store entry (`<version>+copies`). Absent when the version has none, or they are not here
+     * (`copiesUnavailable` says why, when it matters).
+     */
+    readonly copies?: EnsuredCopies;
+    /** Why the version's copied files are not here, when it may have some; the build goes on without them. */
+    readonly copiesUnavailable?: CopiesUnavailable;
+}
+
+/** Where a pinned version's copied files are in the store. */
+export interface EnsuredCopies {
+    /** The `+copies` entry's directory: the files at their repository paths. */
+    readonly dir: string;
+    /** The recipe folder's path inside its repository, from the index's recipe entry. */
+    readonly recipePath: string;
+    /** Whether this call downloaded them. */
     readonly downloaded: boolean;
 }
+
+/**
+ * Why a pinned version's copied files are not here, as data for the caller to report:
+ *
+ * - `host-cannot-fetch`: the version's index entry records copies, but no repository host reads its
+ *   repository, or the one that does has no `fetchCopiedFiles` (a host plugin older than Sous 1.8.0).
+ *   `host` is the host's id, when there is one.
+ * - `index-unknown`: no index on this machine lists the version, so whether it copies files is
+ *   unknown, and the store holds none for it.
+ * - `not-downloaded`: the index records copies, they are not in the store, and the command
+ *   downloads nothing (one that reads no recipe files, such as `sous repo list`).
+ */
+export type CopiesUnavailable =
+    | { readonly reason: "host-cannot-fetch"; readonly host?: string }
+    | { readonly reason: "index-unknown" }
+    | { readonly reason: "not-downloaded" };
 
 /**
  * Cached repository indexes, and when to look upstream. Each config has its own, which reads the
@@ -2869,6 +2912,8 @@ declare module "@sous-io/sous-plugin-api" {
         "recipes.active": RecipesActive;
         /** Which files recipes publish. */
         "recipes.contents": RecipesContents;
+        /** The files recipes' copies bring in. */
+        "recipes.copies": RecipesCopies;
         /** Resolving versions. */
         "recipes.resolver": RecipesResolver;
         /** The lockfile. */
@@ -2912,8 +2957,6 @@ declare module "@sous-io/sous-plugin-api" {
         "namespace.list": { input: BrowsingFlags; result: NamespaceListResult };
         "namespace.show": { input: CatalogShowInput; result: NamespaceDetail };
         "recipe.list": { input: BrowsingFlags; result: RecipeListResult };
-        /** The files recipes' copies bring in. */
-        "recipes.copies": RecipesCopies;
         "recipe.show": { input: CatalogShowInput; result: RecipeDetail };
     }
 

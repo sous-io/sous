@@ -741,6 +741,8 @@ lockfile's pins); every entry carries a `.sous.entry.json` marker. It sits under
 ```text
 $SOUS_HOME/
   cache/<repository identity>/<namespace>/<name>/<version>/   .sous.entry.json, then the files
+  cache/<repository identity>/<namespace>/<name>/<version>+copies/   .sous.entry.json, then the files the
+                                                              version copies, at their repository paths
   cache/_indexes/<repository identity>.json                   the cached index
   cache/_indexes/<repository identity>.meta.json              etag, fetchedAt, lastCheckedAt, readFrom
   cache/_tags/<repository identity>.git                       a tags-only repository's tags and manifests
@@ -767,7 +769,14 @@ The marker makes an entry self-describing, so the store is sweepable without con
 ```
 
 `hash` is checked against the lockfile before the entry is used, and `sizeBytes` and `lastAccessAt` drive
-the size-capped, least-recently-used collection `sous repo gc` performs. The hash is SHA-256 over each
+the size-capped, least-recently-used collection `sous repo gc` performs.
+
+A version whose index entry records `copies` (files its recipe copies from elsewhere in its repository) has
+them in a second, ordinary entry beside its own, whose marker's `version` is `<version>+copies`: the version's
+own entry holds only the recipe folder, so its hash and its marker are what they would be without copies. The
+copies entry is checked against the index's `copies.hash` when it is downloaded, and `sous repo gc` keeps it
+whenever it keeps the version. When it is missing (an older Sous on the same machine collected it), the next
+build downloads only the copied files. The hash is SHA-256 over each
 file's path and bytes in a canonical order, with `.git`, the marker and anything behind a symlink excluded,
 so a version hashes the same on every machine.
 

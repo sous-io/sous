@@ -60,6 +60,8 @@ Then it asks "Stop trusting '<name>'?" (`--yes` answers) and rebuilds (`--no-bui
 ## The Machine-Wide Store
 
 Every recipe version a project fetches is kept in a machine-wide store shared by every project.
+The files a version copies from elsewhere in its repository (its manifest's `copies`) are a second
+entry beside it, `<version>+copies`, which `sous repo gc` keeps whenever it keeps the version.
 `sous repo gc` evicts the least recently used versions until the store fits its size cap (the
 config key `store.maxBytes`, 1 GiB by default), never one this project's lockfile pins and never
 one a newer sous wrote (it counts as kept), and removes what an interrupted download left behind. An evicted version is downloaded again by the next build

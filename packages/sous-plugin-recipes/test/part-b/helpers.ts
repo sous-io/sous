@@ -9,8 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine, type Engine } from "@sous-io/sous-lib-core";
 import { BufferedReporter, definePlugin, jsonSchema, type JsonObject, type PluginDefinition, type ProjectInfo, type RunPlan } from "@sous-io/sous-plugin-api";
-import { createManifests, formatsPlugin, hashDirectorySync, locateRepoManifest, publishedDataOf, repoManifestCandidates, repoManifestFormat } from "@sous-io/sous-plugin-formats";
-import type { ContentHash, IndexFile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
+import { copySourceMatches, createManifests, formatsPlugin, hashDirectorySync, locateRepoManifest, publishedDataOf, repoManifestCandidates, repoManifestFormat } from "@sous-io/sous-plugin-formats";
+import type { ContentHash, CopySource, IndexFile, RecipeManifest } from "@sous-io/sous-plugin-formats/types";
 import { gitPlugin } from "@sous-io/sous-plugin-git";
 import { createPackage, hostPlugin } from "@sous-io/sous-plugin-host";
 import { refsPlugin } from "@sous-io/sous-plugin-refs";
@@ -120,6 +120,11 @@ export interface FakeRepo {
     index: IndexFile | undefined;
     /** The recipe trees it serves, by `<recipe path>@<tag>`. */
     trees: Record<string, string>;
+    /**
+     * The repository as each tag holds it, by tag, for the files a version copies: a folder whose
+     * files are at their repository paths. A tag not listed has nothing to copy.
+     */
+    checkouts?: Record<string, string>;
     /** When set, every read fails with this reason. */
     offline?: string;
 }
@@ -128,6 +133,8 @@ export interface FakeRepo {
 export interface FakeHostCalls {
     reads: string[];
     fetches: Array<{ path: string; tag: string; destination: string }>;
+    /** Each fetch of a version's copied files, when the test asks to see them. */
+    copyFetches?: Array<{ tag: string; sources: readonly CopySource[] }>;
 }
 
 /** A fake repository URL. */
@@ -187,6 +194,24 @@ export function fakeHost(repos: FakeRepo[], calls: FakeHostCalls = { reads: [], 
             }
 
             fs.cpSync(source, destination, { recursive: true });
+        },
+        async fetchCopiedFiles(repository, tag, sources, destination) {
+            calls.copyFetches?.push({ tag, sources });
+            const repo = find(repository);
+            const checkout = repo?.checkouts?.[tag];
+
+            if (repo?.offline !== undefined || checkout === undefined) {
+                throw new Error(repo?.offline ?? `no checkout at ${tag}`);
+            }
+
+            for (const entry of fs.readdirSync(checkout, { recursive: true, withFileTypes: true })) {
+                const file = path.relative(checkout, path.join(entry.parentPath, entry.name)).split(path.sep).join("/");
+
+                if (entry.isFile() && sources.some((source) => copySourceMatches(source, file))) {
+                    fs.mkdirSync(path.dirname(path.join(destination, file)), { recursive: true });
+                    fs.copyFileSync(path.join(checkout, file), path.join(destination, file));
+                }
+            }
         },
     };
 }
