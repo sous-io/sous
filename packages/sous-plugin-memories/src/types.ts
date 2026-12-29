@@ -28,8 +28,14 @@ export interface Memory {
     readonly repository?: string;
     /** Its path inside the recipe's memories, `/`-separated (as `#memories/<path>` names it). */
     readonly name: string;
-    /** Absolute. For inline content, where it would be; no file exists there. */
+    /**
+     * Absolute. For inline content, where it would be; no file exists there. For a file a copy
+     * brought in, its path in the recipe, where no file exists either: the compiler reads it there
+     * through `compiler.file-lookup`, and its bytes are in `source`.
+     */
     readonly path: string;
+    /** Set for a file a recipe's `copies` brought in: the real file holding its bytes, absolute. */
+    readonly source?: string;
     /** Set for inline content (`{ $inline, path }` in a manifest): the memory's text, which no file holds. */
     readonly content?: string;
 }

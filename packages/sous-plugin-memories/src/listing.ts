@@ -113,7 +113,8 @@ export function dependencyOrder(
 
 /**
  * Every memory one recipe publishes, in the order of `compareIncludeOrder` on their names. A file that is a link
- * leading outside the recipe's directory is skipped, with a warning.
+ * leading outside the recipe's directory is skipped, with a warning; a file a copy brought in is
+ * kept at its path in the recipe, with its real file as `source`.
  */
 export function recipeMemories(
     recipe: MemoryRecipe,
@@ -124,13 +125,20 @@ export function recipeMemories(
     const byFile = new Map<string, Memory>();
 
     for (const content of contents.filter((entry) => entry.recipe === recipe.id)) {
-        for (const { file, base, content: text } of content.files) {
+        for (const { file, base, content: text, source } of content.files) {
             if (byFile.has(file)) {
                 continue;
             }
 
             if (text !== undefined) {
                 byFile.set(file, { recipe: recipe.id, repository: recipe.repo, name: globs.toPosix(path.relative(base, file)), path: file, content: text });
+                continue;
+            }
+
+            if (source !== undefined) {
+                // A copied file: no file is at its path, and `recipes.copies` already refused one
+                // whose real path leaves its repository.
+                byFile.set(file, { recipe: recipe.id, repository: recipe.repo, name: globs.toPosix(path.relative(base, file)), path: file, source });
                 continue;
             }
 

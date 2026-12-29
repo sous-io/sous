@@ -474,7 +474,8 @@ function warnUnincludedMemories(ctx: Context, compiled: CompileResult): void {
     const missing = ctx.services
         .get("memories.selection")
         .selected()
-        .filter((memory) => !included.has(realPath(memory.path)));
+        // The compiler records a copied memory by its real file.
+        .filter((memory) => !included.has(realPath(memory.source ?? memory.path)));
 
     reportUnincludedMemories(missing, ctx.reporter);
 }

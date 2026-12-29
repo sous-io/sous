@@ -196,4 +196,29 @@ describe("selectMemories()", () => {
         expect(warnings).toHaveLength(1);
         expect(warnings[0]).toContain(path.join("leak", "secret.md"));
     });
+
+    /**
+     * A memory a copy brought in has no file at its path in the recipe, and its real file is
+     * elsewhere in the repository, outside the recipe's folder: it is kept, at its path in the
+     * recipe (which the compiler reads through `compiler.file-lookup`), with its real file as
+     * `source`, and no warning.
+     *
+     * contents files: memories/m.md (own), memories/copied.md (source /repo/docs/rule.md)
+     * // -> both listed; copied.md { path: <recipe>/memories/copied.md, source: /repo/docs/rule.md }
+     */
+    it("should keep a memory a copy brought in, with its real file", () => {
+        const one = recipe("c/one", { include: ["memories/**/*.md"] });
+        const real = write(tmp.path, "repo/docs/rule.md", "copied rule");
+        const [own] = memoryContentsOf([one] as never);
+        const copied = path.join(one.dir, "memories", "copied.md");
+        const contents = [{ ...own!, files: [...own!.files, { path: "memories/copied.md", file: copied, base: path.join(one.dir, "memories"), source: real, verbatim: false }] }];
+        const warnings: string[] = [];
+        const { selected } = selectMemories({ recipes: [one], settings: {}, globs: standInGlobs, contents, onWarning: (message) => warnings.push(message) });
+
+        expect(selected.map((memory) => [viewPath(memory), memory.path, memory.source])).toEqual([
+            ["c/one/copied.md", copied, real],
+            ["c/one/m.md", path.join(one.dir, "memories", "m.md"), undefined],
+        ]);
+        expect(warnings).toEqual([]);
+    });
 });
