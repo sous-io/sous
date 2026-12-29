@@ -19,13 +19,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, IntentOutputs, ReportEntryStyle, type Context } from "@sous-io/sous-plugin-api";
 import { parseDocument } from "@sous-io/sous-lib-documents";
-import { describeIgnoredInFile, reportIgnored, tagMessageWithHash } from "@sous-io/sous-plugin-formats";
+import { describeIgnoredInFile, reportIgnored } from "@sous-io/sous-plugin-formats";
 import type { IndexFile } from "@sous-io/sous-plugin-formats/types";
 import type { ReleasePlanEntry, ReleaseProblem, RepoReleaseInput, RepoReleaseResult } from "../types.js";
 import { listOutput, outputsOf, textOutput, toolsFrom, type AuthoringTools } from "../tools.js";
 import { RepoGit, UPSTREAM_REMOTE } from "../shared/git.js";
 import { describeCount, describeError, errorsIn, hasErrors, warningsIn } from "../shared/problems.js";
 import { NAMESPACE_MANIFEST_FILE, NAMESPACE_SOURCES_TO_RECORD, relative, REPO_MANIFEST_FILE, repoRootAround, toPosix, validateRepo, type RepoValidation } from "../shared/repository.js";
+import { copiesOf, hasCopies } from "../shared/copies.js";
 import { bumpRecipeVersion, writeFirstVersion } from "./bump.js";
 import { buildIndex, describeIndexDrift } from "./index-builder.js";
 import { addRecipePaths, publishedStoreOf, readPublished, writePublished, type PublishedStore } from "./published-store.js";
@@ -33,6 +34,7 @@ import { listRecipeTags } from "./tags.js";
 import { buildReleasePlan, describeScope, releaseScope, scopeProblems, type PlannedRelease, type ReleasePlan } from "./plan.js";
 import type { SettledDependency } from "@sous-io/sous-plugin-recipes/types";
 import { checkSubmissions } from "./submissions.js";
+import { copiesReportOutputs, describeRecipeCopies } from "./copies-report.js";
 
 /** Where `repo.release` runs: the chain's working directory (`ctx.cwd`), or a test's. */
 export interface ReleaseOptions {
@@ -127,7 +129,7 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
             stopOnErrors(refused);
         }
 
-        await assertPublishedFilesCommitted(git, publishedPaths(validation, store, []), written);
+        await assertPublishedFilesCommitted(tools, git, validation, publishedPaths(validation, store, []), written);
         await publishPrivateDependencies(tools, input, validation, store, privateDependencies, written);
         validation = await validateRepo(tools, rootDir);
         store = publishedStoreOf(validation);
@@ -220,7 +222,7 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
 
     // --- Carry it out ---------------------------------------------------------------------------
 
-    await assertPublishedFilesCommitted(git, publishedPaths(validation, store, namespaceFiles.files.map((file) => file.file)), written);
+    await assertPublishedFilesCommitted(tools, git, validation, publishedPaths(validation, store, namespaceFiles.files.map((file) => file.file)), written);
     await assertCommitIdentity(git);
     reporter.operationStart("Publishing");
 
@@ -321,10 +323,10 @@ export async function runRelease(tools: AuthoringTools, input: RepoReleaseInput,
 
     if (willTag) {
         for (const release of plan.releases) {
-            const hash = rebuilt.index.recipes[release.key]?.versions[release.to]?.hash;
+            const version = rebuilt.index.recipes[release.key]?.versions[release.to];
             const subject = `Release ${release.key} version ${release.to}`;
 
-            await git.createAnnotatedTag(release.tag, hash === undefined ? subject : tagMessageWithHash(subject, hash));
+            await git.createAnnotatedTag(release.tag, version === undefined ? subject : tools.tags.messageWithHash(subject, version.hash, version.copies?.hash));
             tagged.push(release.tag);
             reporter.detail(`Created the tag ${release.tag}.`);
         }
@@ -441,7 +443,7 @@ async function releaseNothingNew(tools: AuthoringTools, git: RepoGit, context: N
             return { ...empty, plan: [], cancelled: true };
         }
 
-        await assertPublishedFilesCommitted(git, publishedPaths(validation, store, []), context.written);
+        await assertPublishedFilesCommitted(tools, git, validation, publishedPaths(validation, store, []), context.written);
         await assertCommitIdentity(git);
 
         const paths = [...context.written].map((file) => path.join(rootDir, file));
@@ -962,10 +964,15 @@ async function runCheck(
         );
     }
 
+    // What each recipe's copies bring in, so an author sees the files a merge publishes.
+    const copies = describeRecipeCopies(tools, validation);
+
+    tools.results.push(...copiesReportOutputs(copies));
+
     // A pull request can be opened without `repo submit`, so this is the one gate every change passes.
     reporter.operationStart("Checking the recipes that take no proposals");
 
-    const submissions = await checkSubmissions(git, validation);
+    const submissions = await checkSubmissions(git, validation, tools);
 
     if (submissions.refusing.length > 0) {
         const refused: ReleaseProblem[] = submissions.refusing.map((recipe) => ({
@@ -1029,6 +1036,7 @@ async function runCheck(
         tagged: [],
         pushed: false,
         drift,
+        ...(copies.length === 0 ? {} : { copies }),
     };
 }
 
@@ -1283,22 +1291,58 @@ function publishedPaths(validation: RepoValidation, store: PublishedStore, extra
  * Changes anywhere else (a project file a sous migration rewrote in a continuous integration
  * checkout, for example) are left alone: sous commits its own changes, nothing else. A path this
  * run wrote itself (`written`, relative) does not count.
+ *
+ * A recipe folder is hashed as it is on disk, so any change inside one counts, an untracked file
+ * included. The files a recipe's copies bring in are only the ones git tracks, so there a change
+ * to a tracked file counts (staged, unstaged, or a new file already added), and an untracked file
+ * does not: it is neither hashed nor tagged.
  */
-async function assertPublishedFilesCommitted(git: RepoGit, paths: readonly string[], written: ReadonlySet<string>): Promise<void> {
-    const changed = (await git.uncommittedChangesWithin(paths)).filter((entry) => !written.has(entry.path));
+async function assertPublishedFilesCommitted(tools: AuthoringTools, git: RepoGit, validation: RepoValidation, paths: readonly string[], written: ReadonlySet<string>): Promise<void> {
+    const inFolders = (await git.uncommittedChangesWithin(paths)).filter((entry) => !written.has(entry.path));
+    const copied = (await uncommittedCopiedFiles(tools, git, validation)).filter((entry) => !written.has(entry.path) && !inFolders.some((seen) => seen.path === entry.path));
 
-    if (changed.length === 0) {
+    if (inFolders.length === 0 && copied.length === 0) {
         return;
     }
 
     throw new ConfigError(
         "Cannot release while files it publishes have uncommitted changes.\n\n" +
-            `${changed.map((entry) => `  ${entry.path}`).join("\n")}\n\n` +
+            `${[...inFolders.map((entry) => `  ${entry.path}`), ...copied.map((entry) => `  ${entry.path} (copied into ${entry.recipes.join(", ")})`)].join("\n")}\n\n` +
             "  A tag names one commit, and the published data this writes records what each recipe folder holds right now, " +
-            "so every recipe folder, the repository manifest and the index file have to be committed first. Changes to " +
-            "other files do not stop a release, and the release commit leaves them out.\n" +
+            "so every recipe folder, every file a recipe's copies bring in from elsewhere in the repository, the repository " +
+            "manifest and the index file have to be committed first. Changes to other files do not stop a release, and the " +
+            "release commit leaves them out.\n" +
             "  Commit these, then run the command again; sous commits the changes it makes itself.",
     );
+}
+
+/**
+ * The uncommitted changes to files git tracks that a recipe's copies take, each with the recipes
+ * that own it (`recipes.copies` `owners`). Nothing is asked of git when no recipe has copies.
+ */
+async function uncommittedCopiedFiles(tools: AuthoringTools, git: RepoGit, validation: RepoValidation): Promise<{ path: string; recipes: string[] }[]> {
+    const candidates = validation.recipes.filter(hasCopies).map((recipe) => ({ recipe: recipe.key, recipePath: toPosix(recipe.path), copies: copiesOf(recipe) }));
+
+    if (candidates.length === 0) {
+        return [];
+    }
+
+    const found: { path: string; recipes: string[] }[] = [];
+
+    for (const entry of await git.uncommittedChangesWithin([""])) {
+        // An untracked file is not copied, so it is neither hashed nor missing from the tag.
+        if (entry.status === "??") {
+            continue;
+        }
+
+        const recipes = [...new Set([entry.path, ...(entry.from === undefined ? [] : [entry.from])].flatMap((one) => tools.copies.owners(one, candidates)))].sort();
+
+        if (recipes.length > 0) {
+            found.push({ path: entry.path, recipes });
+        }
+    }
+
+    return found;
 }
 
 /** Checked before anything is written, so git never fails partway with "empty ident name". */

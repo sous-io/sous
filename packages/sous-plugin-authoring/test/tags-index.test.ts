@@ -18,7 +18,7 @@ import hostPlugin from "@sous-io/sous-plugin-host";
 import refsPlugin from "@sous-io/sous-plugin-refs";
 import variablesPlugin from "@sous-io/sous-plugin-variables";
 import { gitTagSource } from "@sous-io/sous-lib-repository-hosts";
-import { PublishedData, publishedToolsFrom, RecipeFinder, TagsIndexBuilder } from "@sous-io/sous-plugin-recipes";
+import { PublishedData, publishedToolsFrom, RecipeCopiesService, RecipeFinder, TagsIndexBuilder, trackedFilesThroughGit } from "@sous-io/sous-plugin-recipes";
 import type { RecipeTreeOptions, RepositoryHostContext, RepositoryHostEntity, TagFetchRequest } from "@sous-io/sous-plugin-recipes/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
 import { authoringPlugin } from "../src/index.js";
@@ -90,7 +90,7 @@ function fileHost(directory: string, fetches: string[] = []): RepositoryHostEnti
 
 /**
  * sous-plugin-recipes, stood in: it defines the `repository-host` kind and provides its real
- * `recipes.published` service. A test intent builds either index with the context an intent gets.
+ * `recipes.published` and `recipes.copies` services. A test intent builds either index with the context an intent gets.
  */
 const recipesStandIn = definePlugin({
     name: "@sous-io/sous-plugin-recipes",
@@ -109,6 +109,11 @@ const recipesStandIn = definePlugin({
                     namespaceManifest: sous.services.get("formats.namespace-manifest"),
                     globs: sous.services.get("host.globs"),
                 }),
+            { lifetime: "singleton" },
+        );
+        sous.services.add(
+            "recipes.copies",
+            (_config, ctx) => new RecipeCopiesService({ globs: ctx.services.get("host.globs"), trackedFiles: trackedFilesThroughGit(ctx.services) }),
             { lifetime: "singleton" },
         );
         sous.services.add("recipes.published", (_config, ctx) => new PublishedData(publishedToolsFrom(ctx, (reporter) => ({ ...ctx, reporter: reporter ?? sous.reporter }))), {
@@ -271,6 +276,53 @@ describe("an index built from tags", () => {
         // Each version records what it installs, the same from tags as from a release (ADR 0052).
         expect(fromTags.recipes["core/base"]!.versions["2.1.0"]!.contents?.map((item) => item.name)).toEqual(["base"]);
         expect(fromTags.recipes["core/base"]!.versions["2.1.0"]!.contents![0]!.hash).not.toBe(fromTags.recipes["core/base"]!.versions["2.0.0"]!.contents![0]!.hash);
+    });
+
+    /**
+     * A recipe whose copies bring in the repository's docs: the copies hash a release writes into
+     * the index and the tag is the one a client reads from the tag, and the one it works out by
+     * hand for a tag made without the line; both indexes agree on every version.
+     *
+     * // release: versions['1.0.0'].copies == { hash: H, sources: [{ include: ["docs/**\/*.md"] }] }
+     * // tags:    versions['1.0.0'].copies == the same, read from "Sous-Copies-Hash: H"
+     */
+    it("should agree with a release on the copies of each version", { timeout: 60_000 }, async () => {
+        writeFile(repo, "sous.repo.yaml", "formatVersion: 1\nname: test-repo\nindex: sous.index.json\nnamespaces:\n  core: {}\nrecipes:\n  - recipes/core/docs\n");
+        writeFile(
+            repo,
+            "recipes/core/docs/sous.recipe.yaml",
+            "formatVersion: 1\nnamespace: core\nname: docs\nversion: 1.0.0\ncopies:\n  - include:\n      - docs/**/*.md\n    destination: skills/docs/references\n    verbatim: true\ncontents:\n  - kind: skills\n    include:\n      - skills/**/*\n",
+        );
+        writeFile(repo, "recipes/core/docs/skills/docs/SKILL.md", "docs\n");
+        writeFile(repo, "docs/install.md", "# Install\n");
+        writeFile(repo, "docs/guides/usage.md", "# Usage\n");
+        commitAll(repo, "a recipe copying the docs");
+
+        const engine = await engineFor();
+        const release = async () => (await engine.handle.submit({ intent: "repo.release", input: { directory: repo, yes: true } })).toPlain() as { tagged: string[] };
+
+        expect((await release()).tagged).toEqual(["core/docs@1.0.0"]);
+
+        writeFile(repo, "docs/install.md", "# Install, edited\n");
+        commitAll(repo, "edit the docs");
+        expect((await release()).tagged).toEqual(["core/docs@1.0.1"]);
+
+        const released = JSON.parse(fs.readFileSync(path.join(repo, "sous.index.json"), "utf8")) as IndexFile;
+        const first = released.recipes["core/docs"]!.versions["1.0.0"]!;
+        const second = released.recipes["core/docs"]!.versions["1.0.1"]!;
+
+        expect(first.copies?.sources).toEqual([{ include: ["docs/**/*.md"] }]);
+        expect(second.copies?.hash).not.toBe(first.copies?.hash);
+
+        // The first tag remade by hand, without its hash lines: the client hashes its copies at the tag.
+        git(repo, "tag", "--force", "--annotate", "core/docs@1.0.0", "--message", "Release core/docs@1.0.0", "core/docs@1.0.0^{commit}");
+
+        const fromRelease = (await indexes(engine, { directory: repo, from: "release" })).index;
+        const fromTags = (await indexes(engine, { directory: repo, from: "tags", cache: path.join(tmp.path, "tags-cache") })).index;
+
+        expect(fromTags.recipes["core/docs"]!.versions["1.0.0"]!.copies).toEqual(first.copies);
+        expect(fromTags.recipes["core/docs"]!.versions["1.0.1"]!.copies).toEqual(second.copies);
+        expect(facts(fromTags)).toEqual(facts(fromRelease));
     });
 
     /** A small repository: two recipes, one depending on the other, each tagged once with its hash. */

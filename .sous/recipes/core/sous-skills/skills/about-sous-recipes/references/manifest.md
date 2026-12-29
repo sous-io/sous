@@ -2,7 +2,8 @@
 
 The details of `sous.recipe.yaml` (or `.yml`, or `.json`) that the `about-sous-recipes` skill
 leaves out: unknown keys, every content kind, expressions and inline content, `config` files,
-`edits`, and how `depends`, `subscribes` and `recommends` name their targets. The schema itself is
+`edits`, and how `depends`, `subscribes` and `recommends` name their targets. `copies` (files from
+elsewhere in the repository) has its own file, [copies.md](copies.md). The schema itself is
 described at https://sous.io/markdown/#/repositories-file-formats, which tracks the latest
 release.
 
@@ -16,8 +17,9 @@ Sous reads"); in a subscribed recipe's manifest, sous says nothing outside `--de
 typo never reaches subscribers. Keys starting with `x-` are ignored with no warning, which makes
 them the place for notes of the publisher's own (`x-maintainer: platform`).
 
-A `contents` group or a `recommends` entry that sous cannot read (a value it does not know, a
-missing field) is left out alone, and the rest of the manifest is read. A group whose kind no
+A `contents` group, a `copies` entry or a `recommends` entry that sous cannot read (a value it does
+not know, a missing field) is left out alone, and the rest of the manifest is read. An expression
+anywhere in `copies` is the exception: it makes the whole manifest unreadable. A group whose kind no
 loaded plugin registers is not left out: it fails the subscriber's build (see "Contents").
 Anywhere else, a value sous does not know makes the whole manifest unreadable.
 
@@ -126,7 +128,8 @@ plugin through `plugin` instead). Its `_vars` MUST NOT set a variable sous sets 
 A release records each item the groups match (a skill by its folder, a memory or prompt by its
 path without extensions), so a subscriber's `sous update` and build list which skills, memories
 and other files a new version adds, updates and removes. Renaming a skill's folder reads there as
-one removed and one added, which is a major version raise.
+one removed and one added, which is a major version raise. Only files in the recipe's own folder
+count: an edit to a copied file alone changes no item there (the version's copies hash records it).
 
 ## Edits
 

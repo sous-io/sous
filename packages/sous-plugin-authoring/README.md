@@ -24,6 +24,7 @@ await ctx.run("repo.release", { check: true });
 - `src/index.ts`: registers the four intents; each handler loads only when it runs.
 - `src/release/`, `src/submit/`, `src/contribute/`, `src/scaffold/`: one folder per intent.
 - Reading a repository and describing what each version publishes belong to sous-plugin-recipes (`recipes.published`); `src/shared/repository.ts` adds the checks a release makes, `src/release/index-builder.ts` assembles the published data from them, and `src/release/published-store.ts` reads and writes it in the form the manifest chose.
+- A recipe's `copies` (files from elsewhere in its repository) count as part of it for a release, a check and a submission; listing them and saying which recipe owns a path belong to `recipes.copies`, which `src/shared/copies.ts` and `src/release/copies-report.ts` (what `--check` lists) ask.
 - `src/schemas.ts`: the inputs the commands accept.
 
 ## Testing

@@ -6,6 +6,9 @@
  * <root>/<repository identity>/<namespace>/<name>/<version>/
  *     .sous.entry.json     the marker describing this entry
  *     ...                  the recipe's files, exactly as fetched
+ * <root>/<repository identity>/<namespace>/<name>/<version>+copies/
+ *     .sous.entry.json     an ordinary marker, its version `<version>+copies`
+ *     ...                  the files the version copies from its repository, at their repository paths
  * ```
  *
  * The store is keyed by a repository's canonical identity, never a project's short name, since
@@ -107,6 +110,24 @@ type MarkerRead =
 /** `<identity>:namespace/name@version`, as messages name an entry. */
 export function formatStoreKey(key: StoreKey): string {
     return `${key.identity}:${key.namespace}/${key.name}@${key.version}`;
+}
+
+/** What a copies entry's version adds to the recipe version's: semver build metadata, which every marker reader accepts. */
+const COPIES_VERSION_SUFFIX = "copies";
+
+/**
+ * The key of the entry holding the files a recipe version copies from its repository: the
+ * version's own key, its version followed by `+copies` (`.copies` when the version already has
+ * build metadata, so it stays one semantic version). It is a second, ordinary entry, so nothing is
+ * added inside the recipe's own entry.
+ *
+ * ```ts
+ * copiesStoreKey({ identity: "github.com/acme/recipes", namespace: "widget", name: "api", version: "1.2.0" });
+ * // -> { identity: "github.com/acme/recipes", namespace: "widget", name: "api", version: "1.2.0+copies" }
+ * ```
+ */
+export function copiesStoreKey(key: StoreKey): StoreKey {
+    return { ...key, version: `${key.version}${key.version.includes("+") ? "." : "+"}${COPIES_VERSION_SUFFIX}` };
 }
 
 /** The key an entry is filed under, read back from its own marker. */
@@ -436,7 +457,8 @@ export class RecipeStore implements RecipesStore {
 
     /**
      * Evicts the least recently used entries until the store fits `maxBytes`, never one in `keep`
-     * and never one whose marker is in a newer format version: such an entry is listed as kept.
+     * (nor the copies entry of one, `copiesStoreKey`, which a build of it needs as much) and never
+     * one whose marker is in a newer format version: such an entry is listed as kept.
      */
     async gc(options: StoreGcOptions = {}): Promise<StoreGcReport> {
         const maxBytes = options.maxBytes ?? this.deps.maxBytes?.() ?? Number.POSITIVE_INFINITY;
@@ -446,7 +468,7 @@ export class RecipeStore implements RecipesStore {
         const newer = await Promise.all(found.newer.map((item) => this.describeNewer(item.key, item.dir, item.error)));
         const entries = found.entries;
         const bytesBefore = [...entries, ...newer].reduce((total, entry) => total + entry.sizeBytes, 0);
-        const protectedKeys = new Set(keep.map(formatStoreKey));
+        const protectedKeys = new Set(keep.flatMap((key) => [formatStoreKey(key), formatStoreKey(copiesStoreKey(key))]));
 
         // Least recently used first; ties break on the key, so a pass is deterministic.
         const candidates = [...entries].sort((a, b) => {

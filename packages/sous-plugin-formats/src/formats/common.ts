@@ -318,47 +318,86 @@ export const absolutePathSchema = z
  * empty segments and trailing slashes, so a manifest can never reach outside
  * its own repo or recipe.
  *
+ * With `leadingParents`, the path may start with `..` segments (`../../docs/**`), and only start
+ * with them: a `..` after any other segment is still refused, so the path can be turned into one
+ * relative to a parent folder exactly. Something must follow them.
+ *
  * @param label - What the path names, used in error messages.
  * @param allowGlobs - When true, `*`, `?`, `[...]`, `{...}` and a `**` segment are allowed.
+ * @param options - `leadingParents`: allow `..` as the leading segments. Default `false`.
  */
-export function relativePathSchema(label: string, allowGlobs = false) {
+export function relativePathSchema(label: string, allowGlobs = false, options: { readonly leadingParents?: boolean } = {}) {
   return z.string().superRefine((value, ctx) => {
-    const fail = (message: string) => {
-      ctx.addIssue({ code: "custom", message: `${label} ${message}` });
-    };
+    const problem = relativePathProblem(value, allowGlobs, options);
 
-    if (value.length === 0) {
-      fail("must not be empty");
-      return;
-    }
-    if (value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value)) {
-      fail("must be relative, not absolute");
-      return;
-    }
-    if (value.includes("\\")) {
-      fail("must use forward slashes, never backslashes");
-      return;
-    }
-    if (value.endsWith("/")) {
-      fail("must not end with a slash");
-      return;
-    }
-    if (!allowGlobs && /[*?[\]{}]/.test(value)) {
-      fail("must be a plain path, with no glob characters");
-      return;
-    }
-
-    for (const segment of value.split("/")) {
-      if (segment.length === 0) {
-        fail("must not contain an empty path segment");
-        return;
-      }
-      if (segment === "." || segment === "..") {
-        fail("must not contain a '.' or '..' segment");
-        return;
-      }
+    if (problem !== undefined) {
+      ctx.addIssue({ code: "custom", message: `${label} ${problem}` });
     }
   });
+}
+
+/**
+ * What is wrong with a path that must stay inside the folder it is relative to, as the end of a
+ * sentence about it, or `undefined` when nothing is: the one rule `relativePathSchema` checks,
+ * for a path that comes from somewhere other than a manifest (a path `modifyPath` made). Refuses
+ * an empty path, an absolute one or one with a drive prefix, a backslash, a NUL, a trailing
+ * slash, an empty segment, and a `.` or `..` segment.
+ *
+ * ```ts
+ * relativePathProblem("guides/install.md");       // -> undefined
+ * relativePathProblem("x\\..\\guide.md");        // -> "must use forward slashes, never backslashes"
+ * relativePathProblem("../guide.md");             // -> "must not contain a '.' or '..' segment"
+ * ```
+ *
+ * @param allowGlobs - When true, `*`, `?`, `[...]` and `{...}` are allowed.
+ * @param options - `leadingParents`: allow `..` as the leading segments. Default `false`.
+ */
+export function relativePathProblem(value: string, allowGlobs = false, options: { readonly leadingParents?: boolean } = {}): string | undefined {
+  if (value.length === 0) {
+    return "must not be empty";
+  }
+  if (value.startsWith("/") || /^[A-Za-z]:/.test(value)) {
+    return "must be relative, not absolute";
+  }
+  if (value.includes("\\")) {
+    return "must use forward slashes, never backslashes";
+  }
+  if (value.includes("\0")) {
+    return "must not contain a NUL character";
+  }
+  if (value.endsWith("/")) {
+    return "must not end with a slash";
+  }
+  if (!allowGlobs && /[*?[\]{}]/.test(value)) {
+    return "must be a plain path, with no glob characters";
+  }
+
+  const segments = value.split("/");
+  const leading = options.leadingParents === true ? leadingParentCount(segments) : 0;
+
+  if (leading > 0 && leading === segments.length) {
+    return "must name something after its leading '..' segments";
+  }
+
+  for (const segment of segments.slice(leading)) {
+    if (segment.length === 0) {
+      return "must not contain an empty path segment";
+    }
+    if (segment === ".." && options.leadingParents === true) {
+      return "may hold '..' only as its leading segments, as in '../../docs/**'";
+    }
+    if (segment === "." || segment === "..") {
+      return "must not contain a '.' or '..' segment";
+    }
+  }
+
+  return undefined;
+}
+
+/** How many `..` segments a path starts with: `["..", "..", "docs"]` gives 2. */
+export function leadingParentCount(segments: readonly string[]): number {
+  const index = segments.findIndex((segment) => segment !== "..");
+  return index === -1 ? segments.length : index;
 }
 
 // --- Object helpers -----------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import {
     cliAuthStatus,
     cliTokenSource,
     envTokenSource,
+    fetchCopiedFiles,
     fetchRecipeTree,
     formatHostedLocator,
     gitCredentialTokenSource,
@@ -139,6 +140,8 @@ export function createGithubHost(options: GithubPluginOptions = {}): GithubRepos
         // A token goes to an HTTPS clone with the user name GitHub expects for it.
         fetchRecipeTree: (repository, recipePath, tag, destination, ctx, options = {}) =>
             fetchRecipeTree({ urls: [repository.httpsUrl, repository.sshUrl], tag, recipePath, destination, ...options, tokenUser: "x-access-token" }, ctx),
+        fetchCopiedFiles: (repository, tag, sources, destination, ctx, options = {}) =>
+            fetchCopiedFiles({ urls: [repository.httpsUrl, repository.sshUrl], tag, sources, destination, ...options, tokenUser: "x-access-token" }, ctx),
 
         // Tags are listed and fetched with git, the token sent as a recipe download sends it.
         tags: gitTagSource({ tokenUser: "x-access-token" }),

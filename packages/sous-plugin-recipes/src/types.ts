@@ -16,9 +16,12 @@ import type { CheckSwitchSource, NeedsNewerSousError, Prompter, Reporter, Servic
 import type {
     ContentHash,
     ContentKind,
+    CopySource,
     DependencyKind,
+    HashedFile,
     InlineContent,
     IndexContentItem,
+    IndexCopies,
     IndexDependency,
     IndexFile,
     IndexRecommendation,
@@ -28,6 +31,7 @@ import type {
     LockedRecipe,
     Lockfile,
     NamespaceManifest,
+    RecipeCopy,
     RecipeManifest,
     RepoManifest,
     RepoManifestLocation,
@@ -371,6 +375,22 @@ export interface RepositoryHostEntity extends RepositoryLocator {
         options?: RecipeTreeOptions,
     ): Promise<RecipeTreeFetched | void>;
     /**
+     * Fetches the files a recipe version copies from elsewhere in its repository, at the version's
+     * tag, into a directory: every file one of `sources` matches (`copySourceMatches`), at its
+     * repository path (`<destination>/docs/guides/install.md`). Only files git tracks at the tag;
+     * never `sous.index.json` at the root, a `.git` folder or a symbolic link. The sources are the
+     * index version entry's `copies.sources`. Optional: a host without it cannot fetch copied files,
+     * and a recipe it serves is built without them.
+     */
+    fetchCopiedFiles?(
+        repository: CanonicalRepository,
+        tag: string,
+        sources: readonly CopySource[],
+        destination: string,
+        ctx: RepositoryHostContext,
+        options?: RecipeTreeOptions,
+    ): Promise<RecipeTreeFetched | void>;
+    /**
      * Lists and fetches the repository's tags with git, for a repository that publishes through its
      * tags alone. A host without it cannot read such a repository.
      */
@@ -414,6 +434,29 @@ interface ActiveRecipeBase {
     /** The directory holding its files. */
     dir: string;
     manifest: RecipeManifest;
+    /**
+     * Where the files its manifest's `copies` bring in are, for every way a recipe is used:
+     *
+     * - `root` is a folder holding the copied files AT THEIR REPOSITORY PATHS: the working copy's
+     *   root for a linked recipe (the linked folder, which holds `sous.repo.yaml` at its root or in
+     *   `.sous/`, the root a release takes repository paths from) or for one of the project's
+     *   own recipes (the project root); the `+copies` store entry's folder for an installed recipe.
+     * - `recipePath` is the recipe folder's path inside the repository (relative, `/` separators,
+     *   `""` for a recipe at the root), which `relativeTo: recipe` patterns and `modifyPath` start
+     *   from.
+     *
+     * Absent for an installed recipe that has no copies entry: its manifest has no `copies`, or its
+     * version was released by an older Sous, which recorded none.
+     */
+    repository?: ActiveRecipeRepository;
+}
+
+/** Where an active recipe's copied files are; see `ActiveRecipeBase.repository`. */
+export interface ActiveRecipeRepository {
+    /** Absolute: the folder holding the copied files at their repository paths. */
+    root: string;
+    /** The recipe folder's path inside the repository: relative, `/` separators. */
+    recipePath: string;
 }
 
 /**
@@ -434,6 +477,11 @@ export interface LockedActiveRecipe extends ActiveRecipeBase {
      * that holder's includes and answers read them; nothing of theirs reaches the project.
      */
     pins?: ActiveRecipePin[];
+    /**
+     * Why `repository` is absent though the version may copy files (see `CopiesUnavailable`), for
+     * the build's warning; absent when the version has none, or they are here.
+     */
+    copiesUnavailable?: CopiesUnavailable;
 }
 
 /**
@@ -469,6 +517,10 @@ export interface ActiveRecipePin {
     /** The directory holding this version's files. */
     dir: string;
     manifest: RecipeManifest;
+    /** Where this version's copied files are; see `ActiveRecipeBase.repository`. */
+    repository?: ActiveRecipeRepository;
+    /** Why `repository` is absent though this version may copy files; see `LockedActiveRecipe.copiesUnavailable`. */
+    copiesUnavailable?: CopiesUnavailable;
 }
 
 /** A locked recipe that is not active here, and why (4: one line per skipped recipe). */
@@ -502,7 +554,11 @@ export interface StillBuiltRecipe {
 export interface RecipeContentFile {
     /** Relative to the recipe, `/`-separated. For inline content, its `path`. */
     readonly path: string;
-    /** Absolute. For inline content, where it would be: the recipe's folder joined with its `path`; no file exists there. */
+    /**
+     * Absolute: the recipe's folder joined with `path`. For inline content and for a copied file
+     * no file exists there; a copied file's bytes are in `source`, and the compiler reads it at this
+     * path through `compiler.file-lookup`.
+     */
     readonly file: string;
     /**
      * The absolute directory a consumer names the file relative to: the static part of the include
@@ -512,6 +568,10 @@ export interface RecipeContentFile {
     readonly base: string;
     /** Set for inline content (`{ $inline, path }`): the content itself, which no file holds. */
     readonly content?: string;
+    /** Set for a file a copy brought in (`copies`): the real file whose bytes it has, absolute. */
+    readonly source?: string;
+    /** Set for a copied file: true when its copy is `verbatim`, so it is written byte for byte, its name unchanged. */
+    readonly verbatim?: boolean;
 }
 
 /**
@@ -579,10 +639,318 @@ export type ContentsConfig = { get(path: string): unknown } | { atPath(path: str
 export interface RecipesContents {
     /** The `recipes.contents` entries of one kind, in config order. */
     entries(config: ContentsConfig, kind: ContentKind): RecipeContentsEntry[];
-    /** One entry's files. */
-    files(entry: RecipeContentsEntry): RecipeContentFile[];
-    /** The entries of one kind, each with its files: `entries` then `files`. */
+    /**
+     * One entry's files. Given the config, the files the entry's recipe copies in (`recipes.copies`)
+     * whose landing paths match the entry's `include` patterns, and not its `exclude`, are among
+     * them at those paths; a copied file replaces the recipe's own file at the same path. Without
+     * the config, only the recipe's own files and inline content.
+     */
+    files(entry: RecipeContentsEntry, config?: ContentsConfig): RecipeContentFile[];
+    /**
+     * Only the copied files among one entry's files: those the entry's recipe copies in
+     * (`recipes.copies`) whose landing paths its `include` patterns match, and not its `exclude`,
+     * in the order of the `include` list, bytewise within a pattern. `dot` (`boolean = true`) says
+     * whether a pattern matches a dot name, as `files` always does; a reader that lists the
+     * recipe's own files with a glob of its own passes the glob's setting, so a copied file is
+     * matched by the same rule.
+     *
+     * ```ts
+     * contents.copiedFiles(entry, config, { dot: false });
+     * // -> [{ path: "config/b.yaml", file: "<recipe>/config/b.yaml", base: "<recipe>/config", source: "/r/shared/b.yaml", verbatim: false }]
+     * ```
+     */
+    copiedFiles(entry: RecipeContentsEntry, config: ContentsConfig, options?: { readonly dot?: boolean }): RecipeContentFile[];
+    /** The entries of one kind, each with its files: `entries` then `files`, copied files included. */
     of(config: ContentsConfig, kind: ContentKind): ActiveRecipeContent[];
+}
+
+// =============================================================================================
+// Copies: recipes.copies
+// =============================================================================================
+
+/**
+ * One entry of the config key `recipes.copies`: one entry of an active recipe's manifest `copies`,
+ * with what acting on it needs, so nothing reads the manifest again (law L8). The
+ * `recipes.manifests` contributor adds one per copy of every active recipe, those held through
+ * `depends` too, in recipe-key order then manifest order.
+ *
+ * ```jsonc
+ * {
+ *     "recipe": "acme/widget",
+ *     "dir": "/home/me/widget-api/recipes/widget",
+ *     "repository": { "root": "/home/me/widget-api", "recipePath": "recipes/widget" },
+ *     "tracked": true,
+ *     "index": 0,
+ *     "copy": { "relativeTo": "repo", "include": ["docs/**\/*"], "destination": "skills/w/references", "verbatim": true }
+ * }
+ * ```
+ */
+export interface RecipeCopiesEntry {
+    /** The recipe: `namespace/recipe`. */
+    readonly recipe: string;
+    /** The recipe's folder, absolute; landing paths are relative to it. */
+    readonly dir: string;
+    /** The entity's `repository`; absent when there is none (no copied files can be found). */
+    readonly repository?: ActiveRecipeRepository;
+    /** The version, when the recipe has one (a project's own recipe may not), for messages. */
+    readonly version?: string;
+    /**
+     * Set for a version pinned for some holders alone (`LockedActiveRecipe.pins`), not the shared
+     * one: the holders' recipe keys, bytewise. `dir` is that version's own folder.
+     */
+    readonly holders?: readonly string[];
+    /** True when only files git tracks are taken: a working copy (a linked recipe, a project's own). False for a store entry. */
+    readonly tracked: boolean;
+    /**
+     * Set when `repository` is absent because the store has no copied files for a version that may
+     * have some: what `LockedActiveRecipe.copiesUnavailable` says (`host-cannot-fetch` with the
+     * host's id, `index-unknown`, `not-downloaded`, `needs-newer-sous`). Absent with no `repository` means an older Sous
+     * released the version, recording no copies.
+     */
+    readonly unavailable?: CopiesUnavailable;
+    /** The copy's place in the manifest's `copies`, from 0. */
+    readonly index: number;
+    /** The copy, as `parseRecipeCopy` checks it. */
+    readonly copy: RecipeCopy;
+}
+
+/** What listing a set of copies needs, given explicitly (a release works without an active-recipe config). */
+export interface CopiesListInput {
+    /** Absolute: the folder holding the files at their repository paths. */
+    readonly root: string;
+    /** The recipe folder's path inside the repository: relative, `/` separators. */
+    readonly recipePath: string;
+    /**
+     * The recipe's own folder, absolute. When given, a copied file landing where the recipe has a
+     * file of its own is reported as a collision (the copied file wins).
+     */
+    readonly recipeDir?: string;
+    /** The copies, in manifest order. */
+    readonly copies: readonly RecipeCopy[];
+    /** The recipe, `namespace/recipe`, for messages. */
+    readonly recipe: string;
+    /**
+     * True: only files git tracks under `root` (every file on disk when `root` is in no git
+     * checkout). False: every file on disk (a `+copies` store entry).
+     */
+    readonly tracked: boolean;
+}
+
+/** One file a copy brings into a recipe. */
+export interface CopiedFile {
+    /** Its path in the repository: relative, `/` separators (`docs/guides/install.md`). */
+    readonly repoPath: string;
+    /** The real file, absolute, its links resolved. */
+    readonly source: string;
+    /** Where it lands inside the recipe folder: relative, `/` separators (`skills/w/references/guides/install.md`). */
+    readonly path: string;
+    /** True when its copy is `verbatim`. */
+    readonly verbatim: boolean;
+    /** The copy that brought it: its place in the manifest's `copies`, from 0. */
+    readonly copy: number;
+}
+
+/** One side of a collision: a copied file, or a file of the recipe's own. */
+export type CopyCollisionSide =
+    | { readonly kind: "copy"; readonly copy: number; readonly repoPath: string }
+    | { readonly kind: "recipe"; readonly file: string };
+
+/**
+ * Two files at one landing path. The rule: a copied file wins over the recipe's own file; between
+ * two copies the one listed later wins; within one copy, the file later in bytewise order of its
+ * repository path wins.
+ */
+export interface CopyCollision {
+    /** The landing path inside the recipe. */
+    readonly path: string;
+    /** The file kept. */
+    readonly kept: CopyCollisionSide;
+    /** The file it replaces. */
+    readonly replaced: CopyCollisionSide;
+    /** One plain sentence naming both sources. */
+    readonly message: string;
+}
+
+/** The files a set of copies brings in. */
+export interface CopiesListing {
+    /** The files that land, one per landing path (collisions settled), bytewise by `path`. */
+    readonly files: readonly CopiedFile[];
+    /** Every file the copies' sources match, losers of collisions included, in copy order then bytewise; what the copies hash covers. */
+    readonly matched: readonly CopiedFile[];
+    /** Every collision, bytewise by `path`. */
+    readonly collisions: readonly CopyCollision[];
+}
+
+/**
+ * What listing the files copy sources match needs: the one walk `list` is built on, which the
+ * repository hosts use too when they fetch a version's copied files.
+ */
+export interface CopySourcesInput {
+    /** Absolute: the folder holding the files at their repository paths. */
+    readonly root: string;
+    /** Repository-relative sources (`copySourceOf` gives one for a manifest's copy), in manifest order. */
+    readonly sources: readonly CopySource[];
+    /** As `CopiesListInput.tracked`. */
+    readonly tracked: boolean;
+    /** The recipe, `namespace/recipe`, for messages; absent where it is not known (a host's fetch). */
+    readonly recipe?: string;
+    /**
+     * How a symbolic link among the matched files is treated (and a file reached through a linked
+     * folder, or whose real path leaves `root`): `refuse` (the default) throws, as a release and a
+     * build do; `leave-out` skips it, as a fetch does, whose hash check then refuses a damaged set.
+     */
+    readonly links?: "refuse" | "leave-out";
+}
+
+/** One file copy sources match, at its repository path. */
+export interface CopySourceFile {
+    /** Its path in the repository: relative, `/` separators. */
+    readonly repoPath: string;
+    /** The real file, absolute, its links resolved. */
+    readonly source: string;
+}
+
+/** The copied files of one version of an active recipe: the shared version, or one pinned for some holders alone. */
+export interface CopiesVersionListing {
+    /** `namespace/recipe`. */
+    readonly recipe: string;
+    /** The version's folder, absolute. */
+    readonly dir: string;
+    readonly version?: string;
+    /** Set for a pinned version: its holders, as `RecipeCopiesEntry.holders`. */
+    readonly holders?: readonly string[];
+    readonly listing: CopiesListing;
+}
+
+/** A recipe with its copies, for asking which recipes own a repository path. */
+export interface CopiesOwnerCandidate {
+    /** `namespace/recipe`. */
+    readonly recipe: string;
+    /** The recipe folder's path inside the repository. */
+    readonly recipePath: string;
+    readonly copies: readonly RecipeCopy[];
+}
+
+/** A `contents` group's patterns, for asking which copied files no group publishes. */
+export interface CopiesContentsPatterns {
+    readonly include: ReadonlyArray<string | InlineContent>;
+    readonly exclude?: readonly string[];
+}
+
+/**
+ * Something about a recipe's copies worth telling, as data; the command layer (or the build, as
+ * a warning) presents it.
+ *
+ * - `collision`: two files at one landing path; see `CopyCollision`.
+ * - `unmatched`: files of a copy that no `contents` group matches, so they are written nowhere,
+ *   though a template of the recipe can still include them. `whole` is true when none of the
+ *   copy's files is matched.
+ * - `released-without-copies`: an installed recipe whose manifest has `copies`, but whose version
+ *   was released by an older Sous, which recorded no copies, so it is built without them.
+ *   Reported only when no other reason is known (`RecipeCopiesEntry.unavailable` is absent).
+ * - `copies-unavailable`: an installed recipe whose copied files are not on this machine for the
+ *   reason `unavailable` gives, so it is built without them.
+ *
+ * `version` and `holders` name the version, when it has one, and the holders of a pinned version.
+ */
+export type CopyProblem =
+    | { readonly kind: "collision"; readonly recipe: string; readonly version?: string; readonly holders?: readonly string[]; readonly collision: CopyCollision; readonly message: string }
+    | { readonly kind: "unmatched"; readonly recipe: string; readonly copy: number; readonly files: readonly string[]; readonly whole: boolean; readonly message: string }
+    | { readonly kind: "released-without-copies"; readonly recipe: string; readonly version?: string; readonly holders?: readonly string[]; readonly message: string }
+    | {
+          readonly kind: "copies-unavailable";
+          readonly recipe: string;
+          readonly version?: string;
+          readonly holders?: readonly string[];
+          readonly unavailable: CopiesUnavailable;
+          readonly message: string;
+      };
+
+/**
+ * `recipes.copies`: the one owner of everything about the files a recipe's `copies` bring in.
+ * Listing them (only files git tracks in a working copy; never `sous.index.json` at the root,
+ * anything under a `.git` folder or a store marker; a symbolic link or a real path leaving the
+ * root refused), where each lands, which wins at one path, what the copies hash covers, and which
+ * recipes own a repository path. The build, the fetch, the index and the release all use it.
+ * It never prints; problems are data.
+ *
+ * ```ts
+ * const copies = services.get("recipes.copies");
+ *
+ * // Explicitly, as a release does on a working tree or a checked-out tag:
+ * const listing = copies.list({ root: repo, recipePath: "recipes/widget", recipeDir, copies: manifest.copies ?? [], recipe: "acme/widget", tracked: true });
+ * const hash = await services.get("formats.recipe-hash").hashFiles(copies.hashInput(listing));
+ *
+ * // From the finished config, for one active recipe (cached for the life of the config):
+ * copies.ofRecipe(config, "acme/widget").files;  // [{ repoPath: "docs/install.md", path: "skills/w/references/install.md", ... }]
+ * ```
+ */
+export interface RecipesCopies {
+    /**
+     * The files of a set of copies under a root: each file's repository path, real path, landing
+     * path, `verbatim` and copy; collisions settled and listed. Reads the disk (and git, when
+     * `tracked`).
+     *
+     * @throws ConfigError naming the recipe and the path, when a matched file is a symbolic link or
+     *   its real path leaves `root`; what `copySourceOf` and `copyLanding` throw for a copy that is
+     *   not valid.
+     */
+    list(input: CopiesListInput): CopiesListing;
+    /**
+     * Every file under a root that one of the sources matches, once each, bytewise by repository
+     * path: only files git tracks when `tracked` (every file on disk outside a git checkout); never
+     * `sous.index.json` at the root, anything under a `.git` folder or a store marker. `list` is
+     * built on it; a repository host fetching a version's copied files calls it with
+     * `links: "leave-out"`.
+     *
+     * ```ts
+     * copies.listSources({ root: "/r", sources: [{ include: ["docs/**\/*"] }], tracked: true });
+     * // -> [{ repoPath: "docs/install.md", source: "/r/docs/install.md" }]
+     * ```
+     *
+     * @throws ConfigError naming the recipe and the path, unless `links` is `leave-out`, when a
+     *   matched file is a symbolic link, is reached through a linked folder, or its real path leaves
+     *   `root`.
+     */
+    listSources(input: CopySourcesInput): CopySourceFile[];
+    /**
+     * The `recipes.copies` entries of a config, in config order; of one recipe when `recipe` is
+     * given. A pinned version's entries (`holders`) are among them.
+     */
+    entries(config: ContentsConfig, recipe?: string): RecipeCopiesEntry[];
+    /**
+     * `list` for one active recipe's shared version, from its `recipes.copies` entries: cached for
+     * the life of the config (one build), and empty, without touching the disk, for a recipe with
+     * no copies or no `repository`.
+     */
+    ofRecipe(config: ContentsConfig, recipe: string): CopiesListing;
+    /** `ofRecipe` for the version of a recipe whose folder is `dir`: the shared version, or one pinned for some holders alone. */
+    ofVersion(config: ContentsConfig, recipe: string, dir: string): CopiesListing;
+    /** `ofRecipe` for every recipe that has copies, by recipe key. */
+    ofAll(config: ContentsConfig): ReadonlyMap<string, CopiesListing>;
+    /** `ofVersion` for every version with copies, pinned versions included: by recipe key, the shared version first, then by folder. */
+    ofVersions(config: ContentsConfig): CopiesVersionListing[];
+    /**
+     * What the copies hash covers, for `formats.recipe-hash` `hashFiles`: every file the sources
+     * match (collision losers too) at its repository path, once each.
+     */
+    hashInput(listing: CopiesListing): HashedFile[];
+    /**
+     * Which recipes own a repository path: those whose folder holds it, or one of whose copies'
+     * sources match it. Bytewise. A release maps a changed file to recipes with it.
+     */
+    owners(repoPath: string, recipes: readonly CopiesOwnerCandidate[]): string[];
+    /**
+     * The files of each copy that no `contents` group matches, as `unmatched` problems: one per
+     * copy with any such file.
+     */
+    unmatched(recipe: string, listing: CopiesListing, contents: readonly CopiesContentsPatterns[]): CopyProblem[];
+    /**
+     * Every problem with the copies of the config's active recipes: collisions, recipes released
+     * without their copies, and (for recipes with `recipes.contents` entries) copied files no entry
+     * publishes. A build warns about the first two.
+     */
+    problems(config: ContentsConfig): CopyProblem[];
 }
 
 /** Which recipes are active on this machine. */
@@ -1466,9 +1834,47 @@ export interface EnsuredRecipe {
     readonly entry: StoreEntry;
     /** The directory holding its files. */
     readonly dir: string;
-    /** Whether this call downloaded it. */
+    /** Whether this call downloaded anything: its files, or the files it copies from its repository. */
+    readonly downloaded: boolean;
+    /**
+     * The files the version copies from its repository (its index entry's `copies`), in their own
+     * store entry (`<version>+copies`). Absent when the version has none, or they are not here
+     * (`copiesUnavailable` says why, when it matters).
+     */
+    readonly copies?: EnsuredCopies;
+    /** Why the version's copied files are not here, when it may have some; the build goes on without them. */
+    readonly copiesUnavailable?: CopiesUnavailable;
+}
+
+/** Where a pinned version's copied files are in the store. */
+export interface EnsuredCopies {
+    /** The `+copies` entry's directory: the files at their repository paths. */
+    readonly dir: string;
+    /** The recipe folder's path inside its repository, from the index's recipe entry. */
+    readonly recipePath: string;
+    /** Whether this call downloaded them. */
     readonly downloaded: boolean;
 }
+
+/**
+ * Why a pinned version's copied files are not here, as data for the caller to report:
+ *
+ * - `host-cannot-fetch`: the version's index entry records copies, but no repository host reads its
+ *   repository, or the one that does has no `fetchCopiedFiles` (a host plugin older than Sous 1.8.0).
+ *   `host` is the host's id, when there is one.
+ * - `index-unknown`: no index on this machine lists the version and none could be read, so whether
+ *   it copies files is unknown, and the store holds none for it.
+ * - `not-downloaded`: the index records copies, they are not in the store, and the command
+ *   downloads nothing (one that reads no recipe files, such as `sous repo list`).
+ * - `needs-newer-sous`: the version's manifest has copies this Sous cannot read whole (written for
+ *   a newer Sous), and its index records none: an index built from tags leaves them out, since the
+ *   files this Sous would download are fewer than the ones the tag's copies hash covers.
+ */
+export type CopiesUnavailable =
+    | { readonly reason: "host-cannot-fetch"; readonly host?: string }
+    | { readonly reason: "index-unknown" }
+    | { readonly reason: "not-downloaded" }
+    | { readonly reason: "needs-newer-sous" };
 
 /**
  * Cached repository indexes, and when to look upstream. Each config has its own, which reads the
@@ -1597,6 +2003,20 @@ export interface PublishedRecipe {
     /** The folder, relative to the repository root, as the repository manifest lists it. */
     readonly path: string;
     readonly manifest: RecipeManifest & { namespace: string };
+}
+
+/** A repository's files at one version, for listing what a recipe's `copies` take. */
+export interface RepositoryFiles {
+    /**
+     * Absolute: a folder holding the repository's files at their repository paths, such as the
+     * working tree's root or a checkout of a tag (at least the folders the copies' patterns start in).
+     */
+    readonly root: string;
+    /**
+     * True: only files git tracks under `root` (every file on disk when `root` is in no git
+     * checkout). False: every file on disk, for a checkout that holds only the version's files.
+     */
+    readonly tracked: boolean;
 }
 
 /** A repository, as describing what it publishes needs it. */
@@ -1822,6 +2242,25 @@ export interface RecipesPublished {
      * from the files of its folder in a tree. `undefined` when the reader cannot list object ids.
      */
     contentsOf(reader: TreeReader, recipe: PublishedRecipe): Promise<IndexContentItem[] | undefined>;
+    /**
+     * What the index records about a version's copies (`IndexVersion.copies`): each copy's
+     * patterns made repository-relative, in manifest order (`sources`), and the hash of every file
+     * they match, at its repository path (`hash`), listed by `recipes.copies` and hashed by
+     * `formats.recipe-hash` `hashFiles`. `undefined`, with nothing read, when the manifest has no
+     * copies. Release and the tags index both record a version's copies through it.
+     *
+     * ```ts
+     * // A release from the working tree:
+     * await published.copiesOf({ root: repoDir, tracked: true }, recipe);
+     * // A release checking a tag: the whole repository checked out at the tag.
+     * await git.withTree(tag, "", (checkout) => published.copiesOf({ root: checkout, tracked: true }, tagged));
+     * // -> { hash: "sha256-...", sources: [{ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }] }
+     * ```
+     *
+     * @throws ConfigError naming the recipe and the path, for a pattern that climbs above the
+     *   repository, a matched file that is a symbolic link, or a real path that leaves `root`.
+     */
+    copiesOf(files: RepositoryFiles, recipe: PublishedRecipe): Promise<IndexCopies | undefined>;
     /** The variable definitions added, removed and changed between two versions, in the order `after` lists them, then the removed ones. */
     compareVariables(before: readonly VariableDefinition[], after: readonly VariableDefinition[]): VariableDefinitionChange[];
 }
@@ -2610,6 +3049,8 @@ declare module "@sous-io/sous-plugin-api" {
         "recipes.active": RecipesActive;
         /** Which files recipes publish. */
         "recipes.contents": RecipesContents;
+        /** The files recipes' copies bring in. */
+        "recipes.copies": RecipesCopies;
         /** Resolving versions. */
         "recipes.resolver": RecipesResolver;
         /** The lockfile. */

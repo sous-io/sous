@@ -193,6 +193,19 @@ A file that is not a template and includes nothing is copied byte for byte, so a
 file reaches the project unchanged. A source file that is executable gives an executable output, templated or
 not (`probe-info.tpl.py` as well as `run.sh`).
 
+A target in `compilation.targets` may set `verbatim` (`boolean = false`). With `true`, each source is written byte
+for byte: never rendered, even when its name holds `.tpl.`, never read for include lines, and its output keeps
+its name, `.tpl.` included. A template that includes such a file gets its text as written. Sous sets it itself
+on the targets of a recipe's files that a copy marks `verbatim: true` (see
+[Copy files from elsewhere in the repository](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository)).
+
+```jsonc
+{ "compilation": { "targets": [
+    { "entryGlob": "${projectRoot}/vendor-docs/**/*", "verbatim": true,
+      "outputs": [{ "destinationDir": "${projectRoot}/.claude/skills/vendor/references" }] }
+] } }
+```
+
 ## Outputs and the files a build writes
 
 Each output of a target writes one file per source: `destinationFile` names it, or `destinationDir` mirrors
@@ -325,7 +338,13 @@ character at a time ignoring case, with `_` before every other character and dig
 `_intro.md`, `0002-setup.md`, `0010-setup.md`, `10-setup.md`, `2-setup.md`, `apple.md`, `Zebra.md`, then
 `api/routes.md`.
 
-The frontmatter of every included file is removed; the including file keeps its own. The same file may be
+A recipe's template includes a file the recipe
+[copies](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) from elsewhere in its repository
+by the path it lands at in the recipe, relative or through `~`, as if it were in the recipe's folder; a copied
+file marked `verbatim: true` is included exactly as written, frontmatter included, not rendered and not read for
+include lines.
+
+The frontmatter of every other included file is removed; the including file keeps its own. The same file may be
 included in more than one place; a circular include is an error. An alias name may not start with `~` or `#`.
 [Including recipe files in your own templates](repositories.md#including-recipe-files-in-your-own-templates) has
 the namespace rules.
@@ -523,7 +542,10 @@ The path is relative to the file that holds it (a leading `~` is your home direc
 variables in it are filled in. A `.json`,
 `.jsonc`, `.yaml` or `.yml` file gives its structured value; any other file gives its text. A file whose name
 contains `.tpl.` is rendered as a Liquid template first; no other file's content is interpolated, so
-`${CLAUDE_PLUGIN_ROOT}` in it arrives as it is written. Watch mode rebuilds when the file changes.
+`${CLAUDE_PLUGIN_ROOT}` in it arrives as it is written. Watch mode rebuilds when the file changes. In a recipe
+manifest's `contents` or `edits`, the path is relative to the recipe's folder, and it may name a file the recipe
+[copies](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) there from elsewhere in its
+repository.
 
 ### Writing a literal `${`
 

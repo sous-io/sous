@@ -20,6 +20,9 @@
  * independent of the marker that records it. Empty directories contribute
  * nothing, since they carry no content a recipe can use.
  *
+ * `hashFiles` hashes a given list of files with the same records, so the files a recipe's copies
+ * bring in hash at their repository paths exactly as a folder holding them would.
+ *
  * SYMLINKS ARE SKIPPED ENTIRELY, and so is anything under one. A hash has to
  * mean the same thing on the publisher's machine and the consumer's, and a link
  * points at bytes the repository does not own: following it made the hash depend
@@ -33,7 +36,7 @@ import { createHash, type Hash } from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ContentHash, FormatsRecipeHash } from "./types.js";
+import type { ContentHash, FormatsRecipeHash, HashedFile } from "./types.js";
 import { CONTENT_HASH_PATTERN, STORE_ENTRY_FILENAME } from "./formats/common.js";
 
 /** Directory name never included in a content hash. */
@@ -87,14 +90,47 @@ function bytewiseCompare(a: string, b: string): number {
  */
 export async function hashDirectory(dir: string): Promise<ContentHash> {
   const root = path.resolve(dir);
-  const files = (await collectFiles(root)).sort(bytewiseCompare);
+  const files = (await collectFiles(root)).map((relative) => ({ path: relative, file: path.join(root, ...relative.split("/")) }));
+
+  return hashFiles(files);
+}
+
+/**
+ * Computes the content hash of a given set of files, each recorded under the path it is given, in
+ * the same record format and order as `hashDirectory`: the hash equals `hashDirectory` of a folder
+ * holding exactly those files at those paths. The files are read as they are; listing them (and
+ * leaving out links, `.git` or anything else) is the caller's.
+ *
+ * ```ts
+ * await hashFiles([{ path: "docs/guide.md", file: "/repo/docs/guide.md" }]);
+ * // -> the same hash as hashDirectory() of a folder holding only docs/guide.md
+ * ```
+ *
+ * @param files - Each file's path in the hash (relative, `/` separators) and its absolute path on disk.
+ * @throws Error when two files are given the same path.
+ */
+export async function hashFiles(files: readonly HashedFile[]): Promise<ContentHash> {
+  const ordered = inHashOrder(files);
   const hash = createHash("sha256");
 
-  for (const relative of files) {
-    updateWithFile(hash, relative, await fs.readFile(path.join(root, ...relative.split("/"))));
+  for (const entry of ordered) {
+    updateWithFile(hash, entry.path, await fs.readFile(entry.file));
   }
 
   return `sha256-${hash.digest("hex")}`;
+}
+
+/** The files in the order a hash records them: bytewise by path. Refuses one path given twice. */
+function inHashOrder(files: readonly HashedFile[]): HashedFile[] {
+  const ordered = [...files].sort((left, right) => bytewiseCompare(left.path, right.path));
+
+  ordered.forEach((entry, index) => {
+    if (index > 0 && ordered[index - 1]!.path === entry.path) {
+      throw new Error(`The path '${entry.path}' is given to the content hash twice.`);
+    }
+  });
+
+  return ordered;
 }
 
 /**
@@ -109,11 +145,11 @@ export async function hashDirectory(dir: string): Promise<ContentHash> {
  */
 export function hashDirectorySync(dir: string): ContentHash {
   const root = path.resolve(dir);
-  const files = collectFilesSync(root).sort(bytewiseCompare);
+  const files = inHashOrder(collectFilesSync(root).map((relative) => ({ path: relative, file: path.join(root, ...relative.split("/")) })));
   const hash = createHash("sha256");
 
-  for (const relative of files) {
-    updateWithFile(hash, relative, fsSync.readFileSync(path.join(root, ...relative.split("/"))));
+  for (const entry of files) {
+    updateWithFile(hash, entry.path, fsSync.readFileSync(entry.file));
   }
 
   return `sha256-${hash.digest("hex")}`;
@@ -183,6 +219,7 @@ export function isContentHash(text: string): text is ContentHash {
 export const recipeHash: FormatsRecipeHash = {
   hashDirectory,
   hashDirectorySync,
+  hashFiles,
   equal: hashesEqual,
   isHash: isContentHash,
 };

@@ -1,31 +1,55 @@
 /**
  * Fetching one recipe's folder at one tag, never the whole repository: a shallow, blobless, sparse
- * clone through `git.runner`, made beside the destination so moving it into place is a rename.
+ * clone through `git.runner`, made beside the destination so moving it into place is a rename. The
+ * files a recipe version copies from elsewhere in its repository are fetched the same way, with one
+ * sparse folder for each place its sources start.
  */
 
-import { cp, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { Environment } from "@sous-io/sous-plugin-api";
-import type { RecipeDownloadAttempt, RecipeDownloadProblem, RecipeTreeFetched, RepositoryHostContext, RepositoryToken } from "@sous-io/sous-plugin-recipes/types";
+import type { CopySource } from "@sous-io/sous-plugin-formats/types";
+import { copyGitPaths } from "@sous-io/sous-plugin-formats";
+import type {
+    CopySourceFile,
+    RecipeDownloadAttempt,
+    RecipeDownloadProblem,
+    RecipesCopies,
+    RecipeTreeFetched,
+    RepositoryHostContext,
+    RepositoryToken,
+} from "@sous-io/sous-plugin-recipes/types";
 import type {} from "@sous-io/sous-plugin-git/types";
 import { firstLine } from "./http-strategy.js";
 
-/** What to fetch. */
-export interface RecipeTreeRequest {
+/** Where to clone from, at which tag, and with what credentials. */
+export interface CloneSource {
     /** The clone URLs to try, in order: HTTPS, then SSH. */
     urls: readonly string[];
     tag: string;
-    /** The recipe folder, relative to the repository root. */
-    recipePath: string;
-    /** Where its files end up; replaced when it exists. */
-    destination: string;
     /** The URL that worked last time: tried first when it is one of `urls`. */
     first?: string;
     /** A token for the HTTPS URLs, handed to git through the environment of the clone alone. */
     token?: RepositoryToken;
     /** The user name sent with the token (`oauth2` on GitLab, `x-access-token` on GitHub). */
     tokenUser?: string;
+}
+
+/** What to fetch. */
+export interface RecipeTreeRequest extends CloneSource {
+    /** The recipe folder, relative to the repository root. */
+    recipePath: string;
+    /** Where its files end up; replaced when it exists. */
+    destination: string;
+}
+
+/** Which copied files to fetch. */
+export interface CopiedFilesRequest extends CloneSource {
+    /** The version's copy sources, repository-relative, as its index entry records them. */
+    sources: readonly CopySource[];
+    /** Where the files end up, each at its repository path; replaced when it exists. */
+    destination: string;
 }
 
 /** The source name `git credential fill` gives a token: git already sends that credential itself. */
@@ -87,8 +111,119 @@ function inOrder(urls: readonly string[], first: string | undefined): string[] {
  * ```
  */
 export async function fetchRecipeTree(request: RecipeTreeRequest, ctx: RepositoryHostContext): Promise<RecipeTreeFetched> {
+    return withCheckout(request, [request.recipePath], request.destination, ctx, `Could not fetch '${request.recipePath}' at the tag '${request.tag}'.`, async (checkout, url) => {
+        const source = path.join(checkout, request.recipePath);
+
+        if (!(await isDirectory(source))) {
+            throw new ConfigError(`The repository ${url} has no folder '${request.recipePath}' at the tag '${request.tag}'.`, {
+                details: ["Its index says the recipe lives there, so either the index is out of date or the tag points at the wrong commit."],
+            });
+        }
+
+        await rm(request.destination, { recursive: true, force: true });
+        await move(source, request.destination);
+    });
+}
+
+/**
+ * Fetches the files a recipe version copies from elsewhere in its repository, at its tag, into
+ * `destination`, each at its repository path: one shallow clone, sparse to the folders the sources
+ * start in, then only the files `recipes.copies` lists for the sources (`listSources`) are kept.
+ * Never the root's `sous.index.json`, a `.git` folder or a symbolic link (left out, so the hash
+ * check refuses a damaged set). Returns the URL that cloned.
+ *
+ * ```ts
+ * await fetchCopiedFiles({
+ *     urls: ["https://gitlab.com/acme/recipes.git"],
+ *     tag: "workflow/alpha@1.2.0",
+ *     sources: [{ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }],
+ *     destination: "/home/me/.sous/cache/.../1.2.0+copies-work",
+ * }, ctx);
+ * // destination/docs/guides/install.md, but no destination/docs/adrs/
+ * ```
+ *
+ * @throws ConfigError when `ctx` has no `recipes.copies` service (sous-plugin-recipes, which is
+ *   what asks a host for copied files).
+ */
+export async function fetchCopiedFiles(request: CopiedFilesRequest, ctx: RepositoryHostContext): Promise<RecipeTreeFetched> {
+    const failure = `Could not fetch the files the recipe copies from its repository at the tag '${request.tag}'.`;
+    const copies = recipesCopies(ctx);
+
+    return withCheckout(request, copyGitPaths(request.sources).sparseFolders, request.destination, ctx, failure, async (checkout) => {
+        await rm(request.destination, { recursive: true, force: true });
+        await copyListedFiles(copies.listSources({ root: checkout, sources: request.sources, tracked: false, links: "leave-out" }), request.destination);
+    });
+}
+
+/**
+ * Copies the files a recipe copies from a repository's working tree, for a repository with no tag
+ * to clone: every file `recipes.copies` lists for `sources`, at its path relative to `root`. Only
+ * files git tracks when `root` is in a git checkout; every file on disk when it is not. A symbolic
+ * link is left out, as at a fetch from a tag.
+ *
+ * ```ts
+ * await copyWorkingTreeFiles("/home/me/recipes", [{ include: ["docs/**\/*"] }], "/tmp/out", ctx);
+ * // /tmp/out/docs/install.md, but not an untracked /home/me/recipes/docs/draft.md
+ * ```
+ *
+ * @throws ConfigError when `ctx` has no `recipes.copies` service.
+ */
+export async function copyWorkingTreeFiles(root: string, sources: readonly CopySource[], destination: string, ctx: RepositoryHostContext): Promise<void> {
+    const files = recipesCopies(ctx).listSources({ root, sources, tracked: true, links: "leave-out" });
+
+    await rm(destination, { recursive: true, force: true });
+    await copyListedFiles(files, destination);
+}
+
+/**
+ * Copies listed files into `destination`, each at its repository path. Returns the paths copied,
+ * in the order given.
+ *
+ * ```ts
+ * await copyListedFiles([{ repoPath: "docs/a.md", source: "/repo/docs/a.md" }], "/tmp/out");  // -> ["docs/a.md"]
+ * ```
+ */
+export async function copyListedFiles(files: readonly CopySourceFile[], destination: string): Promise<string[]> {
+    await mkdir(destination, { recursive: true });
+
+    for (const file of files) {
+        const target = path.join(destination, ...file.repoPath.split("/"));
+
+        await mkdir(path.dirname(target), { recursive: true });
+        await copyFile(file.source, target);
+    }
+
+    return files.map((file) => file.repoPath);
+}
+
+/**
+ * The `recipes.copies` service, the one owner of which files copy sources match. sous-plugin-recipes
+ * registers it and is the only caller of a host's `fetchCopiedFiles`, so it is always there when a
+ * host is asked for copied files.
+ */
+function recipesCopies(ctx: RepositoryHostContext): RecipesCopies {
+    if (!ctx.services.has("recipes.copies")) {
+        throw new ConfigError("Sous cannot list the files a recipe copies from its repository without the recipes.copies service of @sous-io/sous-plugin-recipes.");
+    }
+
+    return ctx.services.get("recipes.copies");
+}
+
+/**
+ * Clones the tag into a work folder beside `destination`, trying each URL until one clones,
+ * `first` first, and hands the checkout to `use`. `sparsePaths` is `undefined` for the whole tree.
+ * The work folder is removed afterwards, whatever happens. Returns the URL that cloned.
+ */
+async function withCheckout(
+    request: CloneSource,
+    sparsePaths: readonly string[] | undefined,
+    destination: string,
+    ctx: RepositoryHostContext,
+    failure: string,
+    use: (checkout: string, url: string) => Promise<void>,
+): Promise<RecipeTreeFetched> {
     const git = ctx.services.get("git.runner");
-    const parent = path.dirname(request.destination);
+    const parent = path.dirname(destination);
 
     await mkdir(parent, { recursive: true });
 
@@ -104,7 +239,7 @@ export async function fetchRecipeTree(request: RecipeTreeRequest, ctx: Repositor
                 git.clone(url, into, {
                     branch: request.tag,
                     depth: 1,
-                    sparsePaths: [request.recipePath],
+                    ...(sparsePaths === undefined ? {} : { sparsePaths }),
                     ...(withEnv === undefined ? {} : { env: withEnv }),
                     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
                 });
@@ -129,21 +264,12 @@ export async function fetchRecipeTree(request: RecipeTreeRequest, ctx: Repositor
                 }
             }
 
-            const source = path.join(checkout, request.recipePath);
-
-            if (!(await isDirectory(source))) {
-                throw new ConfigError(`The repository ${url} has no folder '${request.recipePath}' at the tag '${request.tag}'.`, {
-                    details: ["Its index says the recipe lives there, so either the index is out of date or the tag points at the wrong commit."],
-                });
-            }
-
-            await rm(request.destination, { recursive: true, force: true });
-            await move(source, request.destination);
+            await use(checkout, url);
 
             return { url };
         }
 
-        throw new RecipeDownloadError(`Could not fetch '${request.recipePath}' at the tag '${request.tag}'.`, attempts);
+        throw new RecipeDownloadError(failure, attempts);
     } finally {
         await rm(work, { recursive: true, force: true });
     }

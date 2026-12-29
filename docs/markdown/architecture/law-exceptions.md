@@ -34,3 +34,25 @@ When the covered code changes so that the exception is no longer needed, the ent
   > user who put in the requirement is. This is self-governance."
   >
   >   -- **Luke Chavers** in an agent session (2026-11-04)
+
+### L6: a copy's path that leaves the repository stops the command
+
+- **Law:** L6, "Sous never forbids something a user or a plugin may want to do, unless a law
+  requires it."
+- **Covers:** a path a recipe manifest's `copies` list reaches that leaves the recipe's repository
+  (through a `..` segment, or through a symbolic link whose real path is outside the repository)
+  stops `sous repo release` and a build with an error naming the recipe and the path, instead of
+  only reporting the problem.
+- **Why the law does not hold there:** a recipe must build the same from a working copy as it does
+  once installed, and an installed recipe can only hold files from its own repository. And a linked
+  recipe written by someone else could otherwise read any file on the machine.
+- **Ruling:** the option Luke was offered, and his answer in full:
+
+  > "[O-1] Refused everywhere, with the exception to L6 recorded. Release and build both stop with
+  > an error naming the recipe and the path."
+  >
+  >   -- the agent's option, in an agent session (2026-12-28)
+
+  > "o1"
+  >
+  >   -- **Luke Chavers** in an agent session (2026-12-28)

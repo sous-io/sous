@@ -12,6 +12,7 @@ import type {} from "@sous-io/sous-plugin-compiler/types";
 import type { StoreSettings } from "../types.js";
 import { CONTRIBUTORS, DEFAULT_FRESHNESS_SECONDS } from "./constants.js";
 import { configLayersContributor } from "./config-layers/config-layers.js";
+import { CopiedFileLookup } from "../part-a/copy-lookup.js";
 import { coreIndexOverlay, packagedCoreRecipeDir } from "./core/core-recipe.js";
 import { CoreSeeder, coreContributor } from "./core/core-contributor.js";
 import { fetchContributor } from "./fetch/fetch-contributor.js";
@@ -179,6 +180,17 @@ function registerServices(sous: Sous, runtime: PartBRuntime): void {
                         cachedIndex: (identity) => runtime.indexCore().readCached(identity),
                     }),
             });
+        },
+        { lifetime: "config" },
+    );
+
+    // Files recipes' copies bring in, read by the compiler at their landing paths.
+    sous.services.add(
+        "compiler.file-lookup",
+        (_config, ctx) => {
+            const copies = ctx.services.get("recipes.copies");
+
+            return new CopiedFileLookup({ entries: () => copies.entries(ctx.config), ofVersions: () => copies.ofVersions(ctx.config) });
         },
         { lifetime: "config" },
     );

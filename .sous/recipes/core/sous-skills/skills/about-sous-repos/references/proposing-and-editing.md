@@ -47,7 +47,9 @@ sous repo contribute review/checklist --finish --commit --yes \
 
 `sous repo link <repo>`, run in a project, points that project at a working copy of the
 repository, so an edit shows in the project's next build with no release. A linked repository's
-recipes are read with no version, lockfile or hash check.
+recipes are read with no version, lockfile or hash check. A linked recipe's `copies` are read from
+the same working copy, taking only the files git tracks, so an edit to a copied doc shows in the
+next build too (a new file shows once `git add` tracks it).
 
 - `sous repo link <name-or-url>` clones the repository into `.sous/repos/<owner>/<name>` and links
   the clone; `--global` links it for every project on this machine instead, sharing one checkout
@@ -133,3 +135,8 @@ submissions:
 
 `submit` warns, prints the `instead` text and asks "Propose the change anyway?" (`--yes` answers);
 `release --check` fails such a pull request. The release itself is never restricted.
+
+A file a recipe's `copies` take from elsewhere in the repository belongs to every recipe that copies
+it. A change to it alone is a change to each of those recipes: each needs its version raised (the
+changelog `submit` builds lists any that were not), and a recipe that takes no proposals refuses
+it as it refuses a change to its own folder.

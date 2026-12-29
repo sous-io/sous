@@ -9,3 +9,6 @@
 - When a new issue clearly serves an existing open goal, link it to that goal without asking; when no open goal
   obviously covers it, leave it unlinked and never create a goal for it. Ruling by the user (2026-12-04): "If there
   is an obvious goal that covers it, then yes, otherwise...no, dont create a new goal."
+- Never cite a law or a goal to the user by its number alone ("an exception to L6"); quote its text where it is
+  first mentioned. Ruling by the user (2026-12-28), after an agent wrote "an exception to L6": "Yeah, because I
+  fucking memorize the laws. I'm just that fucking nerdy. What is L6?"

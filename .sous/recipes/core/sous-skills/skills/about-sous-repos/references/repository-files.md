@@ -79,6 +79,11 @@ once a git tag shaped `namespace/recipe@version` exists for it (for example
 
 - its content hash;
 - its tag, an annotated tag whose message carries the same hash as a `Sous-Hash: sha256-...` line;
+- for a recipe whose manifest has `copies`, its `copies`: `hash`, a content hash of the copied
+  files at their repository paths (also in the tag message as `Sous-Copies-Hash: sha256-...`), and
+  `sources`, each copy's `include` and `exclude` patterns relative to the repository's root, in
+  manifest order. The version's own hash stays the hash of its folder alone, and a subscriber
+  downloads exactly these files at the tag and checks them against `copies.hash`;
 - the range each of its dependencies may take (the declared range, or `^<version at release>` for
   a sibling named with no range), each with the manifest entry that brought it in and whether it
   is a co-subscription or a build dependency;
@@ -88,14 +93,15 @@ once a git tag shaped `namespace/recipe@version` exists for it (for example
   when above 1, its `manifestFormatVersion`, so a subscriber's sous skips a version it cannot use
   without downloading it;
 - from sous 1.6.0, its `contents`: each skill, memory, prompt or config file it installs, with a
-  hash per item. This is how a project lists what a recipe installs and asks, and says what an
+  hash per item (from the recipe's own folder; copied files are not counted). This is how a project lists what a recipe installs and asks, and says what an
   update adds, changes and removes, before fetching it. A version published before 1.6.0 has no
   `contents` and never gains them, so an update to or from it says the contents summary is not
   available.
 
 For the length of one release commit the index also records the version each manifest declares,
 whose tag that release cuts next. A published version never changes: new files need a new version,
-and a release refuses to publish different content under a version already tagged. A lost index is
+and a release refuses to publish different content under a version already tagged, copied files
+included. A lost index is
 rebuilt from the tags.
 
 ## Retiring or Moving a Recipe

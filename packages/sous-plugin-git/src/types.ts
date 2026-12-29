@@ -45,7 +45,11 @@ export interface GitCloneOptions {
     branch?: string;
     /** Clone only this many commits. */
     depth?: number;
-    /** Only these paths, through a sparse checkout. */
+    /**
+     * Only these folders, through a sparse checkout in cone mode: each folder whole, plus the files
+     * directly in the root (and in each folder's parents), whatever git version runs. `[]` checks
+     * out the root's own files alone; leave it out for the whole tree.
+     */
     sparsePaths?: readonly string[];
     /** Skips checking files out (`--no-checkout`). */
     noCheckout?: boolean;

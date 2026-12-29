@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeTmpDir, type TmpDir } from "../test/tmp.js";
-import { hashDirectory, hashDirectorySync, hashesEqual, isContentHash, recipeHash } from "./recipe-hash.js";
+import { hashDirectory, hashDirectorySync, hashesEqual, hashFiles, isContentHash, recipeHash } from "./recipe-hash.js";
 
 const tmpDirs: TmpDir[] = [];
 
@@ -67,6 +67,24 @@ describe("hashDirectory()", () => {
     write(second, "a.md", "alpha");
 
     expect(await hashDirectory(first)).toBe(await hashDirectory(second));
+  });
+
+  /**
+   * The hash of a known tree is pinned, so a change to how files are recorded
+   * (path, length, bytes, each followed by a NUL, in bytewise path order)
+   * can never go unnoticed: every published hash depends on it.
+   *
+   * await hashDirectory(treeOf({ "a.md": "alpha", "nested/b.md": "beta", "nested/deep/c.md": "gamma" }));
+   * // -> "sha256-d3ab8b74499256aaa4426d06297ba81242ccd1cea8180778b2968515b84fc441"
+   */
+  it("should give the pinned hash of a known tree", async () => {
+    const dir = tmp();
+    write(dir, "nested/deep/c.md", "gamma");
+    write(dir, "a.md", "alpha");
+    write(dir, "nested/b.md", "beta");
+
+    expect(await hashDirectory(dir)).toBe("sha256-d3ab8b74499256aaa4426d06297ba81242ccd1cea8180778b2968515b84fc441");
+    expect(hashDirectorySync(dir)).toBe("sha256-d3ab8b74499256aaa4426d06297ba81242ccd1cea8180778b2968515b84fc441");
   });
 
   /**
@@ -276,6 +294,7 @@ describe("hashesEqual() case and isContentHash()", () => {
   it("should expose the functions as the formats.recipe-hash service", () => {
     expect(recipeHash.hashDirectory).toBe(hashDirectory);
     expect(recipeHash.hashDirectorySync).toBe(hashDirectorySync);
+    expect(recipeHash.hashFiles).toBe(hashFiles);
     expect(recipeHash.equal).toBe(hashesEqual);
     expect(recipeHash.isHash).toBe(isContentHash);
   });
@@ -297,5 +316,101 @@ describe("hashDirectorySync()", () => {
     write(dir, ".git/HEAD", "ref: refs/heads/main");
 
     expect(hashDirectorySync(dir)).toBe(await hashDirectory(dir));
+  });
+});
+
+describe("hashFiles()", () => {
+  /**
+   * The hash of a list of files, each under the path it is given, equals the
+   * hash of a folder holding exactly those files at those paths, whatever
+   * folders the files really live in.
+   *
+   * await hashFiles([{ path: "docs/a.md", file: "/elsewhere/a.md" }]);
+   * // -> await hashDirectory(folderHolding({ "docs/a.md": <the same bytes> }))
+   */
+  it("should equal hashDirectory of a folder holding the same files at the same paths", async () => {
+    const scattered = tmp();
+    write(scattered, "one/x.txt", "alpha");
+    write(scattered, "two/y.txt", "beta");
+    write(scattered, "three.txt", "gamma");
+
+    const folder = tmp();
+    write(folder, "docs/guides/install.md", "alpha");
+    write(folder, "docs/a.md", "beta");
+    write(folder, "README.md", "gamma");
+
+    const hash = await hashFiles([
+      { path: "docs/guides/install.md", file: path.join(scattered, "one/x.txt") },
+      { path: "README.md", file: path.join(scattered, "three.txt") },
+      { path: "docs/a.md", file: path.join(scattered, "two/y.txt") },
+    ]);
+
+    expect(hash).toBe(await hashDirectory(folder));
+  });
+
+  /**
+   * The order the files are given in never matters: they are recorded in
+   * bytewise order of their paths, as hashDirectory records them.
+   */
+  it("should not depend on the order the files are given in", async () => {
+    const dir = tmp();
+    write(dir, "B.md", "b");
+    write(dir, "a.md", "a");
+    write(dir, "a/b.md", "ab");
+    const files = ["B.md", "a.md", "a/b.md"].map((relative) => ({ path: relative, file: path.join(dir, relative) }));
+
+    expect(await hashFiles(files)).toBe(await hashFiles([...files].reverse()));
+    expect(await hashFiles(files)).toBe(await hashDirectory(dir));
+  });
+
+  /**
+   * The pinned tree hashes to the same value given as a list of files.
+   */
+  it("should give the pinned hash of the known tree", async () => {
+    const dir = tmp();
+    write(dir, "a.md", "alpha");
+    write(dir, "nested/b.md", "beta");
+    write(dir, "nested/deep/c.md", "gamma");
+    const files = ["a.md", "nested/b.md", "nested/deep/c.md"].map((relative) => ({ path: relative, file: path.join(dir, relative) }));
+
+    expect(await hashFiles(files)).toBe("sha256-d3ab8b74499256aaa4426d06297ba81242ccd1cea8180778b2968515b84fc441");
+  });
+
+  /**
+   * The path a file is given decides its record, not where it lies: the
+   * same file under two different paths hashes differently.
+   */
+  it("should record each file under the path it is given", async () => {
+    const dir = tmp();
+    write(dir, "a.md", "alpha");
+    const file = path.join(dir, "a.md");
+
+    expect(await hashFiles([{ path: "docs/a.md", file }])).not.toBe(await hashFiles([{ path: "a.md", file }]));
+  });
+
+  /**
+   * No files hash the same as an empty folder.
+   *
+   * await hashFiles([]);  // -> await hashDirectory(emptyFolder)
+   */
+  it("should hash no files the same as an empty folder", async () => {
+    expect(await hashFiles([])).toBe(await hashDirectory(tmp()));
+  });
+
+  /**
+   * Two files given the same path are refused, naming the path: a folder can
+   * never hold both.
+   */
+  it("should refuse two files given the same path", async () => {
+    const dir = tmp();
+    write(dir, "a.md", "alpha");
+    write(dir, "b.md", "beta");
+
+    await expect(
+      hashFiles([
+        { path: "docs/x.md", file: path.join(dir, "a.md") },
+        { path: "docs/x.md", file: path.join(dir, "b.md") },
+      ])
+    ).rejects.toThrow("The path 'docs/x.md' is given to the content hash twice.");
   });
 });

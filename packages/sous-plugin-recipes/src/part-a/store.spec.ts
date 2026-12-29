@@ -7,7 +7,7 @@ import { storeEntryFormat } from "@sous-io/sous-plugin-formats";
 import type { ContentHash, StoreEntry } from "@sous-io/sous-plugin-formats/types";
 import { afterEach, describe, expect, it } from "vitest";
 import type { StoreKey } from "../types.js";
-import { DryRunAwareStore, formatStoreKey, isNewerStoreHit, RecipeStore, STORE_ENTRY_FILENAME, storeKeyOf } from "./store.js";
+import { copiesStoreKey, DryRunAwareStore, formatStoreKey, isNewerStoreHit, RecipeStore, STORE_ENTRY_FILENAME, storeKeyOf } from "./store.js";
 
 const dirs: string[] = [];
 
@@ -283,6 +283,110 @@ describe("RecipeStore", () => {
         expect(fs.existsSync(oldRestore)).toBe(false);
         expect(fs.existsSync(oldFetch)).toBe(false);
         expect(fs.existsSync(fresh)).toBe(true);
+    });
+});
+
+describe("copiesStoreKey()", () => {
+    /**
+     * The copies entry of a version is the version's key with `+copies` after the version, or
+     * `.copies` when the version already has build metadata, so it stays one semantic version.
+     *
+     * copiesStoreKey({ ...key, version: "1.2.0" });        // -> { ...key, version: "1.2.0+copies" }
+     * copiesStoreKey({ ...key, version: "1.2.0+build" });  // -> { ...key, version: "1.2.0+build.copies" }
+     */
+    it("should add copies to the version as build metadata", () => {
+        expect(copiesStoreKey(key)).toEqual({ ...key, version: "1.2.0+copies" });
+        expect(copiesStoreKey({ ...key, version: "2.0.0-beta.1" }).version).toBe("2.0.0-beta.1+copies");
+        expect(copiesStoreKey({ ...key, version: "1.2.0+build" }).version).toBe("1.2.0+build.copies");
+    });
+});
+
+describe("RecipeStore and a copies entry", () => {
+    const copies = copiesStoreKey(key);
+
+    /** Files at their repository paths, as a fetch of a version's copied files leaves them. */
+    function copiedFiles(): string {
+        const dir = tmp();
+
+        write(dir, "docs/install.md", "install");
+        write(dir, "docs/guides/setup.md", "setup");
+
+        return dir;
+    }
+
+    /**
+     * A copies entry is put under its own key, beside the version's own entry and outside it,
+     * with an ordinary marker whose version is `<version>+copies`, and read back with `get`.
+     *
+     * await store.put(copiesStoreKey(key), dir, hash);
+     * // <root>/github.com/sous-io/sous-recipes/workflow/task-files/1.2.0+copies/docs/install.md
+     */
+    it("should put and get a copies entry beside the version's own entry", async () => {
+        const { store, root } = makeStore();
+        const source = copiedFiles();
+
+        await store.put(key, makeSource());
+        const entry = await store.put(copies, source, await hashDirectory(source));
+
+        expect(store.entryDir(copies)).toBe(path.join(root, "github.com", "sous-io", "sous-recipes", "workflow", "task-files", "1.2.0+copies"));
+        expect(entry).toMatchObject({ version: "1.2.0+copies", sizeBytes: 12 });
+        expect(fs.readdirSync(store.entryDir(key)).sort()).toEqual([STORE_ENTRY_FILENAME, "SKILL.md", "references"].sort());
+
+        const hit = await store.get(copies);
+
+        expect(hit?.dir).toBe(store.entryDir(copies));
+        expect(fs.readFileSync(path.join(hit!.dir, "docs", "guides", "setup.md"), "utf8")).toBe("setup");
+        expect(storeEntryFormat.parse(JSON.parse(fs.readFileSync(path.join(hit!.dir, STORE_ENTRY_FILENAME), "utf8")), "marker").version).toBe("1.2.0+copies");
+    });
+
+    /**
+     * Files whose hash is not the one the index records for the copies are refused, and nothing is written.
+     *
+     * await store.put(copiesStoreKey(key), dir, "sha256-0000");  // -> ConfigError "does not match the hash it is pinned to"
+     */
+    it("should refuse copied files that do not match the expected hash", async () => {
+        const { store } = makeStore();
+
+        await expect(store.put(copies, copiedFiles(), `sha256-${"0".repeat(64)}`)).rejects.toThrow("does not match the hash it is pinned to");
+        expect(await store.has(copies)).toBe(false);
+    });
+
+    /**
+     * A copies entry is listed and sized like any other entry.
+     *
+     * (await store.list()).map((entry) => entry.version);  // -> ["1.2.0", "1.2.0+copies"]
+     */
+    it("should list and size a copies entry like any other", async () => {
+        const { store } = makeStore();
+
+        await store.put(key, makeSource());
+        await store.put(copies, copiedFiles());
+
+        const listed = await store.list();
+
+        expect(listed.map((entry) => entry.version).sort()).toEqual(["1.2.0", "1.2.0+copies"]);
+        expect(listed.find((entry) => entry.version === "1.2.0+copies")?.sizeBytes).toBe(12);
+        expect((await store.gc({ maxBytes: Number.POSITIVE_INFINITY })).bytesBefore).toBe(11 + 12);
+    });
+
+    /**
+     * `gc` keeps the copies entry of a version it is told to keep, and evicts an unkept one.
+     *
+     * await store.gc({ maxBytes: 0, keep: [key] });  // evicts only 1.0.0 and 1.0.0+copies
+     */
+    it("should keep a kept copies entry and evict an unkept one", async () => {
+        const { store } = makeStore();
+        const older: StoreKey = { ...key, version: "1.0.0" };
+
+        for (const item of [key, copies, older, copiesStoreKey(older)]) {
+            await store.put(item, copiedFiles());
+        }
+
+        const report = await store.gc({ maxBytes: 0, keep: [key] });
+
+        expect(report.evicted.map((entry) => entry.version).sort()).toEqual(["1.0.0", "1.0.0+copies"]);
+        expect(await store.has(copies)).toBe(true);
+        expect(await store.has(copiesStoreKey(older))).toBe(false);
     });
 });
 

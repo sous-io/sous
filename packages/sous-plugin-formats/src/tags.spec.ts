@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatCopiesHashTrailer,
   formatHashTrailer,
+  parseCopiesHashTrailer,
   parseHashTrailer,
+  recipeTags,
   parseRecipeTag,
   recipeTagKey,
   tagFor,
@@ -86,5 +89,71 @@ describe("the Sous-Hash line", () => {
   it("should return undefined without a well-formed hash line", () => {
     expect(parseHashTrailer("Hand-made tag")).toBeUndefined();
     expect(parseHashTrailer("x\n\nSous-Hash: md5-abc\n")).toBeUndefined();
+  });
+});
+
+describe("the Sous-Copies-Hash line", () => {
+  const COPIES = `sha256-${"c".repeat(64)}` as const;
+
+  /**
+   * Given a copies hash, the tag message carries it on a `Sous-Copies-Hash:`
+   * line after the `Sous-Hash:` line, and each reads back on its own.
+   *
+   * tagMessageWithHash("Release core/one@1.0.0", hash, copiesHash);
+   * // -> "Release core/one@1.0.0\n\nSous-Hash: sha256-...\nSous-Copies-Hash: sha256-...\n"
+   */
+  it("should write the copies hash line after the hash line and read both back", () => {
+    expect(formatCopiesHashTrailer(COPIES)).toBe(`Sous-Copies-Hash: ${COPIES}`);
+
+    const message = tagMessageWithHash("Release core/one@1.0.0", HASH, COPIES);
+    expect(message).toBe(`Release core/one@1.0.0\n\nSous-Hash: ${HASH}\nSous-Copies-Hash: ${COPIES}\n`);
+    expect(parseHashTrailer(message)).toBe(HASH);
+    expect(parseCopiesHashTrailer(message)).toBe(COPIES);
+  });
+
+  /**
+   * Without a copies hash, the message is exactly what a release with no
+   * copies has always written, and carries no copies hash.
+   */
+  it("should write the same message as before when there is no copies hash", () => {
+    const message = tagMessageWithHash("Release core/one@1.0.0", HASH);
+
+    expect(message).toBe(tagMessageWithHash("Release core/one@1.0.0", HASH, undefined));
+    expect(message).toBe(`Release core/one@1.0.0\n\nSous-Hash: ${HASH}\n`);
+    expect(parseCopiesHashTrailer(message)).toBeUndefined();
+  });
+
+  /**
+   * A reader that predates the copies line looks for a line starting
+   * `sous-hash:`; the copies line never matches it, so an older Sous still
+   * finds the recipe's own hash and nothing else.
+   */
+  it("should leave a reader that predates the copies line finding only Sous-Hash", () => {
+    const olderReader = /^sous-hash:[ \t]*(\S+)[ \t]*$/i;
+    const lines = tagMessageWithHash("Release core/one@1.0.0", HASH, COPIES).split("\n");
+    const found = lines.map((line) => olderReader.exec(line.trim())?.[1]).filter((hash) => hash !== undefined);
+
+    expect(found).toEqual([HASH]);
+  });
+
+  /**
+   * The copies line is read the way the hash line is: the name in any case,
+   * the hash in lowercase, the last line winning, and a value that is not a
+   * content hash giving none.
+   */
+  it("should read the copies line in any case and take the last one", () => {
+    const other = `sha256-${"d".repeat(64)}`;
+
+    expect(parseCopiesHashTrailer(`x\n\nsous-copies-hash: ${COPIES.toUpperCase().replace("SHA256", "sha256")}`)).toBe(COPIES);
+    expect(parseCopiesHashTrailer(`x\n\nSous-Copies-Hash: ${COPIES}\nSous-Copies-Hash: ${other}\n`)).toBe(other);
+    expect(parseCopiesHashTrailer("x\n\nSous-Copies-Hash: md5-abc\n")).toBeUndefined();
+    expect(parseCopiesHashTrailer(`x\n\nSous-Hash: ${HASH}\n`)).toBeUndefined();
+  });
+
+  /** The service object carries the new functions. */
+  it("should expose the copies hash functions as the formats.tags service", () => {
+    expect(recipeTags.copiesHashTrailer).toBe(formatCopiesHashTrailer);
+    expect(recipeTags.parseCopiesHash).toBe(parseCopiesHashTrailer);
+    expect(recipeTags.messageWithHash).toBe(tagMessageWithHash);
   });
 });

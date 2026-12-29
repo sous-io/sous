@@ -895,7 +895,8 @@ sous repo remove recipes --dry-run
 ### `sous repo gc`
 
 Shrinks this machine's recipe store down to its size limit. It also removes the download folders
-(`.sous-restore-*`) an interrupted build left in the store more than an hour ago.
+(`.sous-restore-*`) an interrupted build left in the store more than an hour ago. A version's copied files
+(its `<version>+copies` entry) are kept whenever the version is.
 
 ```bash
 sous repo gc --dry-run
@@ -970,6 +971,35 @@ uses `recommends`, which needs sous 1.2.0 or later in every subscribing project 
 [Recommend other recipes](repositories-authoring.md#recommend-other-recipes)), and about every recipe that gives
 a variable a `priority`, which only sous 1.4.0 or later reads, or `allowEmpty`, which only sous 1.5.0 or later
 reads (see [Declare the variables a recipe needs](repositories-authoring.md#declare-the-variables-a-recipe-needs)).
+
+A recipe whose manifest has [`copies`](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository)
+counts as changed when a file it copies changed, so an edit to a copied file needs a version raise; the release
+records the copies in the published data and writes a `Sous-Copies-Hash:` line into the tag, and refuses to run
+while a copied file has uncommitted changes. `--check` lists, on stdout, for each recipe with copies: the files
+each copy ships (with their count, their total size and where each lands), every path where two files land,
+every copied file no `contents` entry publishes, and a note when its `requires.sous` admits a Sous older than
+1.8.0:
+
+```text
+The copy copies[0] of core/example ships 1 file (8 bytes) into skills/example/references:
+- docs/guides/usage.md, landing at skills/example/references/guides/usage.md
+
+core/example uses 'copies', and its requires.sous does not limit it to Sous 1.8.0 or later. Sous versions before 1.8.0 drop 'copies' and build this recipe without the copied files. If the recipe needs them, require Sous 1.8.0 in its manifest with requires: { sous: ">=1.8.0" }.
+```
+
+With `--json`, the same report is the result's `copies` field, left out when no recipe has copies: one entry per
+recipe with `recipe`, `copies` (each with `index`, `destination`, `files` of `{ repoPath, path, size }`, `size`,
+`unpublished` and `unpublishedFiles`), `collisions` and `requiresCopiesSupport`.
+
+```json
+"copies": [
+  { "recipe": "core/example",
+    "copies": [ { "index": 0, "destination": "skills/example/references",
+      "files": [ { "repoPath": "docs/guides/usage.md", "path": "skills/example/references/guides/usage.md", "size": 8 },
+                 { "repoPath": "docs/install.md", "path": "skills/example/references/install.md", "size": 10 } ],
+      "size": 18, "unpublished": false, "unpublishedFiles": [] } ],
+    "collisions": [], "requiresCopiesSupport": false } ]
+```
 
 `--create-manifest` creates `sous.repo.yaml` at the project root, listing the project's recipe paths, when there
 is none, without asking. `--publish-dependencies` also publishes the project's own recipes that a published

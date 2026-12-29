@@ -173,6 +173,29 @@ export const indexContentItemSchema = formatObject({
   hash: contentHashSchema,
 });
 
+/**
+ * The patterns of one copy, as a release settled them: repository-relative, any leading `..` of a
+ * `relativeTo: recipe` copy already resolved. A consumer downloads what they name.
+ */
+export const indexCopySourceSchema = formatObject({
+  /** Glob patterns naming the files, relative to the repository's root. */
+  include: z.array(relativePathSchema("an include pattern", true)).min(1, "must list at least one include pattern"),
+  /** Glob patterns left out, relative to the repository's root. */
+  exclude: z.array(relativePathSchema("an exclude pattern", true)).optional(),
+});
+
+/**
+ * The files a version's copies bring in, as a release recorded them: their hash, and the patterns
+ * that name them. `sources` is a plain list, never one whose entries are left out one at a time:
+ * a source left out would make the files downloaded differ from the files hashed.
+ */
+export const indexCopiesSchema = formatObject({
+  /** The content hash of the copied files at their repository paths (the record format of `hash`). */
+  hash: contentHashSchema,
+  /** One entry per copy, in manifest order. */
+  sources: z.array(indexCopySourceSchema).min(1, "must list at least one source"),
+});
+
 /** One published version of one recipe. */
 export const indexVersionSchema = formatObject({
   /** Content hash of the recipe folder at this version, verified after every fetch. */
@@ -261,6 +284,13 @@ export const indexVersionSchema = formatObject({
    * leaves the version out of what it chooses from.
    */
   requires: requirementsSchema.optional(),
+  /**
+   * The files the version's manifest `copies` bring in from elsewhere in the repository; see
+   * `indexCopiesSchema`. Absent when the manifest has no copies, and on a version released by a
+   * Sous that predates copies (1.8.0), which a consumer builds without the copied files. `hash`
+   * above stays the hash of the recipe folder alone.
+   */
+  copies: indexCopiesSchema.optional(),
 });
 
 /** One recipe, with every version the repo publishes of it. */

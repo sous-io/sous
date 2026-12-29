@@ -23,6 +23,9 @@ await writer.write("docs/notes.md", "# Notes\n", { source: "my-plugin" });
 - `src/compiler.ts`: compiles one target.
 - `src/writer.ts`, `src/state.ts`: writing outputs and the state file.
 - `src/includes.ts`, `src/aliases.ts`: includes and path aliases.
+- `src/source-files.ts`: every read of a source file, through `compiler.file-lookup` (declared in
+  `src/types.ts`) when a plugin registers one, so a file at a path where nothing is on disk can be
+  compiled and included.
 
 ## Testing
 

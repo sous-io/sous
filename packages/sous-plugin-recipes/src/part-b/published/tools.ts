@@ -19,7 +19,7 @@ import type {
 import type { GitRunner } from "@sous-io/sous-plugin-git/types";
 import type { RefLocation, RefsFormat, RefsResolver } from "@sous-io/sous-plugin-refs/types";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
-import type { RecipesDeclarations, RecipesFinder, RepositoryHostContext } from "../../types.js";
+import type { RecipesCopies, RecipesDeclarations, RecipesFinder, RepositoryHostContext } from "../../types.js";
 
 /** Everything the published-data code uses from other owners. */
 export interface PublishedTools {
@@ -32,13 +32,15 @@ export interface PublishedTools {
     readonly repoLocation: FormatsRepoLocation;
     readonly repoManifest: RepoManifestFormat;
     readonly recipeManifest: FormatParser<RecipeManifest>;
-    /** The recipe content hash, for a hand-made tag whose message carries none. */
+    /** The recipe content hash, and the copies hash (`hashFiles`), for a hand-made tag whose message carries none. */
     readonly hash: FormatsRecipeHash;
-    /** Release tag names and the `Sous-Hash` line. */
+    /** Release tag names and the `Sous-Hash` and `Sous-Copies-Hash` lines. */
     readonly tags: FormatsTags;
     readonly git: GitRunner;
     /** Expands a repository's recipe paths and works out namespaces (`recipes.finder`). */
     readonly finder: RecipesFinder;
+    /** Lists the files a version's `copies` bring in, for their hash (`recipes.copies`). */
+    readonly copies: Pick<RecipesCopies, "list" | "hashInput">;
     readonly globs: Pick<HostGlobs, "hasGlob" | "isMatch" | "staticBase">;
     readonly entities: EntityReader;
     /** What a `repository-host` method gets; `reporter` replaces the default one. */
@@ -99,6 +101,11 @@ export function publishedToolsFrom(
         },
         get finder() {
             return services.get("recipes.finder");
+        },
+        // Looked up on each call, so a copy of the tools made with a spread reads no service.
+        copies: {
+            list: (input) => services.get("recipes.copies").list(input),
+            hashInput: (listing) => services.get("recipes.copies").hashInput(listing),
         },
         get globs() {
             return services.get("host.globs");

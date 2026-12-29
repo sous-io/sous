@@ -736,6 +736,44 @@ rather than stopping the build, and the build prints a warning naming it before 
 `sous vars ask` from a terminal to fill it in. How an answer reaches a template is described in
 [How a template reads an answer](repositories-variables.md#how-a-template-reads-an-answer).
 
+### Recipes with copied files
+
+A recipe may [copy files](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) from elsewhere
+in its repository, such as the project's docs inside a skill. A restore downloads those files too, from the same
+tag as the recipe, checks them against the hash the repository's index records for them, and keeps them in the
+store beside the recipe. Nothing about them is written to your lockfile. The build then treats them as files of
+the recipe, so they land wherever the recipe's `contents` put them. Where a copied file replaces another file of
+the recipe, your build says nothing: that is the recipe author's to fix, and their `sous repo release --check`
+lists it.
+
+When the copied files cannot be had, the recipe is still built, without them, and the build warns, naming the
+recipe, the version and why:
+
+- the plugin for the repository's host predates copied files, or no installed plugin reads the repository:
+  update or install the host's plugin, then build again;
+- no index on this machine lists the recipe, and none could be read (the build is offline): run
+  `sous repo list --latest` while online, then build again;
+- the version was released by a Sous older than 1.8.0, which recorded no copied files: its maintainers release it
+  again with a newer Sous; nothing on your side changes.
+- some of the version's copies are written for a newer Sous, and its repository publishes through tags alone, so
+  this Sous cannot check the files it would download against the hash the tag records: update Sous, then build
+  again.
+
+The full texts are in [A recipe built without its copied files](repositories-troubleshooting.md#a-recipe-built-without-its-copied-files).
+Two limits:
+
+- **Offline, a cached index is needed.** The recipe's path in its repository is recorded only in the
+  repository's index, so with no network and no cached index listing the recipe, a recipe already in the store
+  builds without its copied files, and warns. Once a build has read the index on this machine, the copied files
+  in the store are used offline too.
+- **The MCP server sees a copied file added or removed only after its config is rebuilt.** An edit to the text
+  of a copied file in a linked or project recipe is seen at once; a file added to or removed from a copied
+  folder is seen once the server's config is built again, which restarting `sous mcp` does.
+
+A Sous older than 1.8.0 does not know copied files at all: it builds such a recipe without them, with no warning.
+A recipe that needs them names Sous 1.8.0 in its `requires.sous`, which a Sous 1.7.1 obeys (see
+[When a recipe needs a newer sous](#when-a-recipe-needs-a-newer-sous)).
+
 ## Retired recipes
 
 A repository retires a recipe by no longer listing it, and may name replacements for it, in the same
@@ -834,7 +872,8 @@ time is not mentioned: the cached index answers instead, and the build carries o
 The store is machine-wide and disposable, because everything in it is re-fetchable from a
 lockfile's pins. `sous repo gc` collects it back to its size cap, evicting least recently used
 entries first, and protects everything this project's lockfile pins whatever that does to the
-total. The cap is `store.maxBytes`, one gigabyte by default; `--max-bytes 268435456` (256
+total. A version's copied files are a second entry beside it (`<version>+copies`), kept whenever
+the version is kept. The cap is `store.maxBytes`, one gigabyte by default; `--max-bytes 268435456` (256
 megabytes) overrides it for one run, and `--dry-run` reports what would go.
 
 ## Dry runs

@@ -286,6 +286,63 @@ export interface RecipeContent extends Extensions {
     exclude?: Expressible<Array<Expressible<string>>>;
 }
 
+/** Where a copy's `include` and `exclude` patterns start: the repository's root, or the recipe's own folder. */
+export type CopyRelativeTo = "repo" | "recipe";
+
+/** One `modifyPath` step, read: what to find, and what goes in its place. */
+export interface PathModification {
+    /**
+     * A plain string, matched only at the start of the path, or a regular expression written
+     * between slashes with optional flags (`/-draft/g`, `/^DOCS\//i`).
+     */
+    find: string;
+    /** What replaces the match; `""` removes it. With a regular expression it may use captured groups (`$1`). */
+    replace: string;
+}
+
+/**
+ * One entry of a manifest's `copies`, read: files from elsewhere in the recipe's repository,
+ * brought into the recipe at `destination` and treated from then on as the recipe's own files.
+ * Plain values only; a manifest's `copies` refuses expressions. Check one with `parseRecipeCopy`;
+ * the path rule is `copySourceOf`, `compileModifyPath` and `copyLanding`.
+ */
+export interface RecipeCopy extends Extensions {
+    /** Default `"repo"`. Only `"recipe"` accepts patterns that start with `..` segments. */
+    relativeTo: CopyRelativeTo;
+    /** Glob patterns naming the files to copy; at least one. */
+    include: string[];
+    /** Glob patterns left out of the copy: not hashed, not downloaded, not cached. */
+    exclude?: string[];
+    /** The folder inside the recipe the files land in: a plain relative path, no globs, no `..`. */
+    destination: string;
+    /** Default `false`: the files are processed like the recipe's own. `true` writes them byte for byte, names unchanged. */
+    verbatim: boolean;
+    /**
+     * Changes each file's path before it lands under `destination`, replacing the default rule
+     * (the path below the include pattern's static base). The steps apply in order. A manifest
+     * may write one step or a list, each a string, a regular expression string or
+     * `{ find, replace? }`; it is read as this list. Absent when the manifest sets none.
+     */
+    modifyPath?: PathModification[];
+}
+
+/**
+ * One copy's patterns as repository-relative patterns, any leading `..` already resolved: what a
+ * consumer downloads, as the index records it (`IndexCopies.sources`) and `copySourceOf` gives it.
+ */
+export interface CopySource {
+    include: string[];
+    exclude?: string[];
+}
+
+/** What git is given to reach every file a set of copy sources can match (`copyGitPaths`). */
+export interface CopyGitPaths {
+    /** The folders of a cone-mode sparse checkout; `undefined` for the whole tree. */
+    readonly sparseFolders: readonly string[] | undefined;
+    /** Literal paths for `git ls-files` and `git checkout <commit> --`; `[]` for everything. */
+    readonly pathspecs: readonly string[];
+}
+
 /**
  * One declared edit to a document file, as a manifest writes it: `file` and
  * one or more operation keys, or a file-less operation. The editor plugin checks the operations.
@@ -330,6 +387,11 @@ export interface RecipeManifest extends Extensions {
      * dependencies. Read both forms as one with `recommendationsOf`.
      */
     recommends?: Array<string | RecommendationEntry>;
+    /**
+     * Files from elsewhere in the repository, brought into the recipe. Absent when the manifest
+     * has none. Plain values only; a copy this Sous cannot read is left out alone.
+     */
+    copies?: RecipeCopy[];
     /** Default `[]`. A group may itself be an expression. */
     contents: Array<Expressible<RecipeContent>>;
     variables?: VariableDefinition[];
@@ -487,7 +549,10 @@ export interface RecipeTag {
     readonly version: string;
 }
 
-/** Release tag names, and the `Sous-Hash: sha256-...` line of an annotated tag's message. */
+/**
+ * Release tag names, and the `Sous-Hash: sha256-...` and `Sous-Copies-Hash: sha256-...` lines of
+ * an annotated tag's message.
+ */
 export interface FormatsTags {
     /** `namespace/name@version`. */
     tagFor(namespace: string, name: string, version: string): string;
@@ -499,10 +564,17 @@ export interface FormatsTags {
     parse(tag: string): RecipeTag | undefined;
     /** `Sous-Hash: sha256-...`. */
     hashTrailer(hash: ContentHash): string;
-    /** A whole tag message: the subject, a blank line, the hash line. */
-    messageWithHash(subject: string, hash: ContentHash): string;
+    /** `Sous-Copies-Hash: sha256-...`. */
+    copiesHashTrailer(hash: ContentHash): string;
+    /**
+     * A whole tag message: the subject, a blank line, the hash line, then the copies hash line
+     * when `copiesHash` is given. Without it the message is what a release with no copies writes.
+     */
+    messageWithHash(subject: string, hash: ContentHash, copiesHash?: ContentHash): string;
     /** The hash a tag message carries, or `undefined`. */
     parseHash(message: string): ContentHash | undefined;
+    /** The copies hash a tag message carries, or `undefined` (no copies, or released before them). */
+    parseCopiesHash(message: string): ContentHash | undefined;
 }
 
 /** What a repository manifest says about one recipe it retired. */
@@ -557,6 +629,22 @@ export interface IndexVersion {
     manifestFormatVersion?: number;
     /** The version's manifest `requires` block, unchanged; absent when the manifest states none. */
     requires?: Requirements;
+    /**
+     * The files the version's copies bring in. Absent when the manifest has no copies, and on a
+     * version released before copies (1.8.0). `hash` stays the hash of the recipe folder alone.
+     */
+    copies?: IndexCopies;
+}
+
+/** What a version's copies bring in, as a release recorded it. */
+export interface IndexCopies {
+    /**
+     * The content hash of the copied files at their repository paths, in the record format of the
+     * recipe hash (`FormatsRecipeHash.hashFiles`).
+     */
+    hash: ContentHash;
+    /** One entry per copy, in manifest order. */
+    sources: CopySource[];
 }
 
 /** One recipe an index lists. */
@@ -713,12 +801,25 @@ export interface FormatsManifests {
     readFile(path: string): Promise<unknown>;
 }
 
+/** One file given to `FormatsRecipeHash.hashFiles`. */
+export interface HashedFile {
+    /** Its path in the hash: relative, `/` separators (`docs/guide.md`). */
+    readonly path: string;
+    /** Where it is on disk: an absolute path. */
+    readonly file: string;
+}
+
 /** The content hash a release writes and the store checks. */
 export interface FormatsRecipeHash {
     /** The hash of a recipe directory's files, names and contents, in bytewise order. */
     hashDirectory(directory: string): Promise<ContentHash>;
     /** The same, blocking. */
     hashDirectorySync(directory: string): ContentHash;
+    /**
+     * The hash of the given files, each recorded under its `path`: equal to `hashDirectory` of a
+     * folder holding exactly those files at those paths. Throws when two files share a path.
+     */
+    hashFiles(files: readonly HashedFile[]): Promise<ContentHash>;
     /** Whether two hashes are equal, ignoring case. */
     equal(left: string, right: string): boolean;
     /** Whether text is a well-formed content hash. */

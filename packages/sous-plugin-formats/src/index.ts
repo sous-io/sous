@@ -107,7 +107,7 @@ export const formatsPlugin: PluginDefinition = definePlugin({
 
 export default formatsPlugin;
 
-export { createManifests, parseManifestText, readManifestFile } from "./manifests.js";
+export { createManifests, findRecipeManifest, parseManifestText, readManifestFile } from "./manifests.js";
 export { createIgnoredRecord, describeIgnored, describeIgnoredInFile, describeIgnoredPlace, inFile, recording } from "./ignored.js";
 export { ignoredFixedBy, reportIgnored, reportIgnoredAfterCommand } from "./report-ignored.js";
 export type { IgnoredFixedBy, ReportIgnoredOptions } from "./report-ignored.js";
@@ -133,11 +133,14 @@ export {
 } from "./parsers.js";
 export { locateRepoManifest, publishedDataOf, REPO_MANIFEST_DIRECTORIES, repoManifestCandidates } from "./repo-location.js";
 export {
+    formatCopiesHashTrailer,
     formatHashTrailer,
+    parseCopiesHashTrailer,
     parseHashTrailer,
     parseRecipeTag,
     recipeTagKey,
     recipeTags,
+    SOUS_COPIES_HASH_TRAILER,
     SOUS_HASH_TRAILER,
     tagFor,
     tagMessageWithHash,
@@ -159,7 +162,8 @@ export {
     REPO_MANIFEST_HEADER,
     stringifyRepoManifest,
 } from "./formats/repo-manifest.js";
-export { hashDirectory, hashDirectorySync, hashesEqual, isContentHash, recipeHash } from "./recipe-hash.js";
+export { hashDirectory, hashDirectorySync, hashesEqual, hashFiles, isContentHash, recipeHash } from "./recipe-hash.js";
+export { compileModifyPath, copyGitPaths, copyLanding, copySourceMatches, copySourceOf, modifyPath, patternBase } from "./copy-paths.js";
 export { mergeLinksMaps } from "./formats/links-map.js";
 export { storeEntryKey } from "./formats/store-entry.js";
 export {
@@ -188,16 +192,20 @@ export {
     formatObject,
     parseFormat,
     readFormat,
+    relativePathProblem,
 } from "./formats/common.js";
 export type { FormatInfo, FormatRead } from "./formats/common.js";
 export type { DependencyRefChecker, PossibleContentGroup } from "./formats/recipe-manifest.js";
 export {
     branchValues,
     CONTENT_KINDS,
+    COPY_RELATIVE_TO,
     isManifestExpression,
     parseRecipeContentGroup,
+    parseRecipeCopy,
     possibleContentGroups,
     possibleContentKinds,
+    readsEveryCopy,
     recommendationsOf,
 } from "./formats/recipe-manifest.js";
 export { VariablePriority } from "./types.js";

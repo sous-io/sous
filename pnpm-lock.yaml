@@ -215,6 +215,9 @@ importers:
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-formats':
+        specifier: workspace:*
+        version: link:../sous-plugin-formats
       '@sous-io/sous-plugin-git':
         specifier: workspace:*
         version: link:../sous-plugin-git
@@ -607,6 +610,9 @@ importers:
       '@sous-io/sous-plugin-api':
         specifier: workspace:*
         version: link:../sous-plugin-api
+      '@sous-io/sous-plugin-host':
+        specifier: workspace:*
+        version: link:../sous-plugin-host
       '@sous-io/sous-plugin-refs':
         specifier: workspace:*
         version: link:../sous-plugin-refs

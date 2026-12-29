@@ -500,6 +500,17 @@ describe("checkManifestFeatures()", () => {
         ]);
     });
 
+    /**
+     * `copies` is not one of the features: an older sous still builds the recipe, so `--check`
+     * gives it a note of its own (copies-report.ts), which `requires.sous` can silence.
+     *
+     * checkManifestFeatures("/repo", [recipe with copies]);
+     * // -> []
+     */
+    it("should give no warning for a recipe that uses copies", () => {
+        expect(checkManifestFeatures("/repo", [recipe({ copies: [{ include: ["docs/**/*"], destination: "references" }] })])).toEqual([]);
+    });
+
     /** The features are listed with the first sous that reads each. */
     it("should list recommends from 1.2.0, priority from 1.4.0 and allowEmpty from 1.5.0", () => {
         expect(MANIFEST_FEATURES.map((feature) => feature.since)).toEqual(["1.2.0", "1.4.0", "1.5.0"]);

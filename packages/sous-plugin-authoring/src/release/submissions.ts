@@ -11,7 +11,16 @@ import type { RepoGit } from "../shared/git.js";
 import { lines, UPSTREAM_REMOTE } from "../shared/git.js";
 import { toPosix, type RepoValidation, type ValidatedRecipe } from "../shared/repository.js";
 import { recipeTagKey } from "@sous-io/sous-plugin-formats";
+import type { RecipeCopy } from "@sous-io/sous-plugin-formats/types";
+import type { AuthoringTools } from "../tools.js";
+import { copiesOf, hasCopies } from "../shared/copies.js";
 import { listRecipeTags } from "./tags.js";
+
+/**
+ * What says which recipes own a repository path through their copies (`recipes.copies` `owners`),
+ * reached only for a recipe that has copies.
+ */
+export type CopiesOwners = Pick<AuthoringTools, "copies">;
 
 /** Whether one recipe takes proposals, and which manifest said so. */
 export interface SubmissionPolicy {
@@ -54,8 +63,8 @@ export function submissionPolicy(validation: RepoValidation, recipe: ValidatedRe
     return { allowed: true, declaredBy: "default" };
 }
 
-/** The recipes a change touches that take no proposals, in manifest order. */
-export function recipesRefusingSubmissions(validation: RepoValidation, changedPaths: readonly string[]): RefusingRecipe[] {
+/** The recipes a change touches that take no proposals, in manifest order; a copied file touches each recipe that copies it. */
+export function recipesRefusingSubmissions(validation: RepoValidation, changedPaths: readonly string[], tools: CopiesOwners): RefusingRecipe[] {
     const refusing: RefusingRecipe[] = [];
 
     for (const recipe of validation.recipes) {
@@ -65,7 +74,7 @@ export function recipesRefusingSubmissions(validation: RepoValidation, changedPa
             continue;
         }
 
-        const changed = pathsInside(recipe.path, changedPaths);
+        const changed = pathsOfRecipe(tools, recipe, changedPaths);
 
         if (changed.length > 0) {
             refusing.push({
@@ -95,11 +104,35 @@ export function pathsInside(folder: string, paths: readonly string[]): string[] 
 }
 
 /**
+ * The paths among `paths` that belong to a recipe: inside its folder, or matched by one of its
+ * copies' sources (`recipes.copies` `owners`). A recipe without copies is answered by its folder
+ * alone, and the copies service is not asked.
+ *
+ * ```ts
+ * pathsOfRecipe(tools, { key: "acme/widget", path: "recipes/widget", manifest }, ["docs/install.md", "README.md"]);
+ * // -> ["docs/install.md"], when the manifest copies docs/**
+ * ```
+ */
+export function pathsOfRecipe(
+    tools: CopiesOwners,
+    recipe: { readonly key: string; readonly path: string; readonly manifest: { readonly copies?: readonly RecipeCopy[] } },
+    paths: readonly string[],
+): string[] {
+    if (!hasCopies(recipe)) {
+        return pathsInside(recipe.path, paths);
+    }
+
+    const candidate = [{ recipe: recipe.key, recipePath: toPosix(recipe.path), copies: copiesOf(recipe) }];
+
+    return paths.map(toPosix).filter((entry) => tools.copies.owners(entry, candidate).includes(recipe.key));
+}
+
+/**
  * The check `repo release --check` makes for a pull request: what the checked-out commit holds beyond
  * the point it shares with the default branch, or, without a copy of that branch, each guarded recipe
  * compared with its last release tag.
  */
-export async function checkSubmissions(git: RepoGit, validation: RepoValidation): Promise<SubmissionsCheck> {
+export async function checkSubmissions(git: RepoGit, validation: RepoValidation, tools: CopiesOwners): Promise<SubmissionsCheck> {
     const guarded = validation.recipes.filter((recipe) => {
         const policy = submissionPolicy(validation, recipe);
 
@@ -114,7 +147,7 @@ export async function checkSubmissions(git: RepoGit, validation: RepoValidation)
     const since = await git.forkPoint(UPSTREAM_REMOTE, branch);
 
     if (since !== undefined) {
-        return { refusing: recipesRefusingSubmissions(validation, await git.pathsChangedSince(since)), comparedWith: { kind: "branch", branch } };
+        return { refusing: recipesRefusingSubmissions(validation, await git.pathsChangedSince(since), tools), comparedWith: { kind: "branch", branch } };
     }
 
     const tags = await listRecipeTags(git);
@@ -131,8 +164,11 @@ export async function checkSubmissions(git: RepoGit, validation: RepoValidation)
         }
 
         comparedAny = true;
-        changed.push(...lines(await git.run(["diff", "--name-only", last.tag, "HEAD", "--", toPosix(recipe.path)])));
+        // A recipe with copies owns files outside its folder, so the whole tree is compared and the copies decide.
+        const within = hasCopies(recipe) ? [] : ["--", toPosix(recipe.path)];
+
+        changed.push(...lines(await git.run(["diff", "--name-only", last.tag, "HEAD", ...within])));
     }
 
-    return { refusing: recipesRefusingSubmissions(validation, changed), comparedWith: comparedAny ? { kind: "tags" } : { kind: "nothing" } };
+    return { refusing: recipesRefusingSubmissions(validation, changed, tools), comparedWith: comparedAny ? { kind: "tags" } : { kind: "nothing" } };
 }

@@ -7,8 +7,9 @@ the repository, finding the root by walking up to the first directory holding a 
 
 It refuses to run while anything it publishes or writes has uncommitted changes (every recipe
 folder it publishes, the repository manifest, the index file when the published data is one, and
-any `sous.namespace.yaml` it is about to write; files the same run wrote earlier do not count), or
-while git cannot say who is committing. Uncommitted changes to other files (a project file a sous
+any `sous.namespace.yaml` it is about to write, and every file a recipe's `copies` take from
+elsewhere in the repository, listed as `docs/install.md (copied into core/example)`; files the same
+run wrote earlier do not count), or while git cannot say who is committing. Uncommitted changes to other files (a project file a sous
 migration rewrote, for example) do not stop it, and its commit leaves them out. A directory that
 is not inside a git repository is refused: run `git init` and commit first. In one run it:
 
@@ -17,7 +18,8 @@ is not inside a git repository is refused: run `git init` and commit first. In o
    "exlude" in contents[0] is not known to this version of Sous (1.8.3). It is a typo, or a key a
    newer Sous reads.`), and about an exact `requires.sous` (`"1.9.0"` shuts out every later sous;
    write `">=1.9.0"`);
-2. finds the recipes whose files changed since the tag that last published them (a recipe never
+2. finds the recipes whose files changed since the tag that last published them, counting a change
+   to a file a recipe's `copies` take as a change to every recipe that copies it (a recipe never
    tagged is released at the version its manifest declares, or at `1.0.0`, written into the
    manifest, when it declares none);
 3. raises the version of each changed recipe whose version still equals that tag (a patch step by
@@ -26,9 +28,11 @@ is not inside a git repository is refused: run `git init` and commit first. In o
    publishes whose namespace came from the config's `name`, a `package.json`, the git `origin` or
    the project folder, so the published key never changes; if that would change another recipe's
    key, it takes the file back and stops, asking for `namespace:` in the manifests;
-5. writes the published data;
+5. writes the published data, with each new version's `copies` (their patterns and the hash of the
+   copied files) for a recipe that has them;
 6. commits what changed;
-7. cuts one annotated tag per new version, dependencies first.
+7. cuts one annotated tag per new version, dependencies first; a recipe with copies gets a
+   `Sous-Copies-Hash:` line in its tag message beside `Sous-Hash:`.
 
 A run with no new version still rewrites and commits the published data when it differs (a retired
 or moved recipe, a namespace description, data an older sous wrote), as
@@ -62,8 +66,16 @@ Two presets matter most:
 
 - `--check` only reads. It validates every manifest, reports how a merge would rewrite the
   published data (as information, never as a failure), lists the versions that publish on merge,
-  and fails on a key the running sous does not know and on a change to a recipe whose
-  `submissions` block refuses proposals. It cannot be combined
+  and fails on a key the running sous does not know, on a copy it refuses (a path leaving the
+  repository, a symbolic link, a `modifyPath` result that is empty or climbs), on a published
+  version whose copied files changed since its tag, and on a change to a recipe whose
+  `submissions` block refuses proposals. For each recipe with `copies` it also lists, on stdout
+  and as `copies` in `--json`, the files each copy ships, paths where two files land, copied files
+  no `contents` group publishes, and a note when `requires.sous` admits a Sous before 1.8.0; how
+  to read that output is in `copies.md` of the `about-sous-recipes` skill (YOU MUST read it before
+  releasing a recipe with copies). A version an older sous released, whose manifest already has
+  `copies`, is reported as a rewrite of the published data (`... copies files from elsewhere in
+  this repository, and the index does not record them yet`), which the next release makes. It cannot be combined
   with `--ci`, `--bump`, `--tag` or `--push`.
 - `--ci` is for automation after a merge. It raises no versions (it implies `--no-bump`), accepts
   the plan without asking, and fails on any changed recipe whose version still equals its last tag.

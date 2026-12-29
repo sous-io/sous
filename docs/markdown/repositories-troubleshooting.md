@@ -135,7 +135,7 @@ Error: The content of github.com/acme/recipes:workflow/sat@1.2.0 does not match 
   Expected: sha256-...
   Actual:   sha256-...
   Nothing was written to the store. Either the upstream files changed under a published version,
-  or the download was corrupted.
+  or the download was damaged.
 ```
 
 A version is immutable: the lockfile pins each recipe's content hash, and a restore verifies what
@@ -147,9 +147,130 @@ lockfile. A related message appears when the store already holds that version wi
 Error: The store already holds github.com/acme/recipes:workflow/sat@1.2.0 with different content.
   Stored:   sha256-...
   Incoming: sha256-...
-  A published version is immutable, so sous will not overwrite it. Remove the entry deliberately
-  if the upstream version was genuinely republished.
+  A published version never changes, so sous will not overwrite it. Remove the entry on purpose
+  if the version was really published again.
 ```
+
+A recipe that [copies files](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) from
+elsewhere in its repository keeps them in a second store entry, so the same two messages can name
+`workflow/sat@1.2.0+copies`: the copied files that arrived do not match the hash the index records for them. The
+fix is the same.
+
+## A recipe built without its copied files
+
+A build warns, once for each recipe version, when a recipe's manifest has `copies` but the copied files cannot
+be had on this machine (each warning under a `WARNING:` heading, wrapped to the terminal's width). The recipe is
+still built, without them: a skill arrives without its reference files, and a line that includes a copied file
+fails the build. Each warning says why:
+
+```text
+   WARNING:
+  recipes.copy-warnings: The recipe acme/a 1.2.0 copies files from elsewhere in its repository, but the repository host gitlab cannot download them (its plugin is older than Sous 1.8.0), so the recipe is built without them. Update the plugin that provides gitlab to a version made for Sous 1.8.0 or later, then build again.
+```
+
+The plugin that reads the repository's host predates copied files. Update it (`sous plugin show` lists the
+plugins loaded), then build again. When no installed plugin reads the repository at all, the warning says
+`no repository host plugin installed here reads its repository`; install the plugin for that host.
+
+```text
+   WARNING:
+  recipes.copy-warnings: The recipe acme/c 1.2.0 copies files from elsewhere in its repository, but no copy of its repository's index on this machine lists the recipe, and Sous needs it to know which files to download, so the recipe is built without them. Run 'sous repo list --latest' while online to read the index again, then build again.
+```
+
+The index says which files to download and their hash, and this machine has no copy of an index that lists the
+recipe: a build fully offline, before the repository's index was ever read here, gives this. Run
+`sous repo list --latest` while online, then build again. A copies entry already in the store is used when the
+cached index lists the recipe but not this version.
+
+```text
+   WARNING:
+  recipes.copy-warnings: The recipe acme/e 1.2.0 declares copies, but it was released by a version of Sous older than 1.8.0, which recorded no copied files, so it is built without them. Releasing the recipe again with Sous 1.8.0 or later records them.
+```
+
+The version was released before Sous recorded copied files, so the index has nothing to download. Its
+maintainers fix it by running `sous repo release` with Sous 1.8.0 or later, which records them for that version
+from its tag; nothing in your project changes. A recipe pinned for one holder alone is named
+`acme/widget 1.0.0 (the version pinned for acme/app)` in each of these.
+
+```text
+   WARNING:
+  recipes.copy-warnings: The recipe acme/f 1.2.0 copies files from elsewhere in its repository, but some of its copies are written for a newer version of Sous, which this one cannot read, and its repository publishes no index that lists them, so the recipe is built without them. Update Sous, then build again.
+```
+
+The recipe's repository publishes through its tags alone, and a copy in this version's manifest uses something
+a later Sous added. The hash its tag records covers the files of every copy, and this Sous would download only
+those of the copies it reads, so it records no copies for the version. Update Sous, then build again; the newer
+Sous reads the tag again and gets the copied files. A repository that publishes an index file lists every copy's
+files there, so this Sous downloads all of them and builds with the copies it reads.
+
+A command that downloads nothing (such as `sous repo list`) says nothing about copied files missing from the
+store; the next `sous build` downloads them.
+
+## A copied file that replaces another
+
+```text
+   WARNING:
+  recipes.copy-warnings: In the recipe core/example, the copied file 'notes/install.md' (copies[1]) replaces the recipe's own file 'skills/example/install.md'.
+  recipes.copy-warnings: In the recipe core/example, two copied files land at 'skills/example/install.md': 'notes/install.md' (copies[1]) replaces 'docs/install.md' (copies[0]).
+```
+
+Two files land at one path in the recipe, and the named one wins: a copied file over the recipe's own file, and
+a later copy over an earlier one. It is the recipe author's to fix, by adding the losing path to a copy's
+`exclude`, or changing a `destination` or `modifyPath`. Only a build that reads the recipe from a working copy
+(a project's own recipe, or a linked one) prints it; a subscriber's build of an installed recipe does not.
+`sous repo release --check` lists the same paths.
+
+## A copy that is refused
+
+Each of these stops `sous repo release` (as an error naming the manifest) and a build that reads the recipe from a
+working copy, and names the recipe and the path:
+
+| Message | Cause, and the fix |
+|---------|-------------------|
+| `The pattern '../../../../outside/**' of core/example copies[0] climbs above the repository's root: it goes up 4 folders from 'recipes/core/example'.` | A `relativeTo: recipe` pattern with more `..` segments than the recipe is deep. A copy takes only files inside its own repository; name a folder inside it |
+| `The recipe core/example copies 'docs/link.md', which is a symbolic link.` | A matched file is a link. Copy the file the link points at instead, or exclude the link |
+| `The recipe core/example copies 'shared/linked/own.md', which leaves the repository: its real path is ...` | A matched file's real path is outside the repository, through a linked folder. Copy files that live inside the repository |
+| `... which is reached through a symbolic link (its real path is ...)` | A matched file is inside the repository, but reached through a linked folder. Name the real folder in the copy's patterns |
+| `The file 'docs/install.md' of core/example copies[0] would land at '' under 'references', but a landing path must not be empty.` | `modifyPath` left nothing of the path (or a path that is absolute, holds a backslash, or holds an empty, `.` or `..` segment). Change `modifyPath` so every file keeps a plain relative path |
+| `copies[0]: holds an expression ('$if'); 'copies' takes plain values only, because every subscriber must fetch the same files` | An expression in `copies` refuses the whole manifest. Write plain values |
+
+A copy with any other mistake (a missing `destination`, `relativeTo: project`, a `..` pattern without
+`relativeTo: recipe`) is left out alone, with the reason, as any entry sous cannot read; the release check fails
+on it:
+
+```text
+include[0]: the pattern '../docs/**' starts with '..', which only a copy with 'relativeTo: recipe' accepts
+```
+
+## A release that refuses a copied file
+
+A release refuses to run while a file a copy takes has uncommitted changes, because the tag records the copied
+files as committed:
+
+```text
+Error: Cannot release while files it publishes have uncommitted changes.
+
+  docs/install.md (copied into core/example)
+```
+
+Commit the file, then release again. A file git does not track is never copied, so an untracked file under a
+copied folder does not stop a release.
+
+An edit to a copied file changes every recipe that copies it, so each one needs a version raise. Without one,
+`--check` refuses it:
+
+```text
+version 0.1.0 was already published as the tag 'core/example@0.1.0', and a file its copies bring in from elsewhere in this repository has changed since. A published version never changes: bump the version in this manifest, or with 'sous repo release --bump patch'.
+```
+
+and `--ci` (or `--no-bump`), which raises no versions, refuses it naming both the recipe's own files and the
+copied ones, since either could have changed:
+
+```text
+version 0.1.0 is already published as the tag 'core/example@0.1.0', and this recipe's files, or the files its copies bring in from elsewhere in this repository, have changed since it. Raise the version in this manifest; a published version never changes.
+```
+
+Raise the version of each recipe it names, or run `sous repo release --bump patch`.
 
 ## A sibling with no tag
 

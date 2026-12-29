@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitCloneOptions } from "@sous-io/sous-plugin-git/types";
-import { fakeGit, hostContext, readWith } from "@sous-io/sous-lib-repository-hosts/testing";
+import { fakeGit, gitRepository, hostContext, readWith, realGitRunner, realRecipeCopies } from "@sous-io/sous-lib-repository-hosts/testing";
 import { createLocalHost } from "./host.js";
 import { identityOwnerPath } from "./paths.js";
 
@@ -166,5 +166,73 @@ describe("fetchRecipeTree on the local host", () => {
         await expect(host.fetchRecipeTree(host.canonicalize(root), "missing", "t", path.join(root, "out"), hostContext({ services: { "git.runner": noGit() } }))).rejects.toThrow(
             `The repository at ${root} has no folder 'missing'.`,
         );
+    });
+});
+
+describe("fetchCopiedFiles on the local host", () => {
+    /** Every file under a folder, posix and relative, sorted. */
+    async function filesUnder(dir: string): Promise<string[]> {
+        const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+
+        return entries
+            .filter((entry) => entry.isFile())
+            .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+            .sort();
+    }
+
+    /**
+     * A git repository holding the tag is cloned at it, so the files are the tag's, not the
+     * working tree's: a file changed or added after the tag does not come.
+     *
+     * fetchCopiedFiles(repo, "w/a@1.0.0", [{ include: ["docs/**"] }], dest);  // dest/docs/install.md as tagged
+     */
+    it("should clone a git repository at the tag", async () => {
+        const repo = gitRepository(path.join(root, "repo"));
+
+        repo.commit({ "docs/install.md": "tagged", "src/x.ts": "x" }, ["w/a@1.0.0"]);
+        repo.commit({ "docs/install.md": "later", "docs/new.md": "new" });
+
+        const destination = path.join(root, "out");
+
+        await host.fetchCopiedFiles!(host.canonicalize(repo.dir), "w/a@1.0.0", [{ include: ["docs/**"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
+
+        expect(await filesUnder(destination)).toEqual(["docs/install.md"]);
+        expect(await readFile(path.join(destination, "docs", "install.md"), "utf8")).toBe("tagged");
+    });
+
+    /**
+     * With no such tag, the working tree is copied: only the files git tracks, so an untracked
+     * file is left out.
+     *
+     * fetchCopiedFiles(repo, "w/a@2.0.0", [{ include: ["docs/**"] }], dest);  // tracked docs only
+     */
+    it("should copy the tracked files of the working tree when the tag is not there", async () => {
+        const repo = gitRepository(path.join(root, "repo"));
+
+        repo.commit({ "docs/install.md": "committed", "sous.index.json": "{}" });
+        await writeFile(path.join(repo.dir, "docs", "untracked.md"), "untracked");
+
+        const destination = path.join(root, "out");
+
+        await host.fetchCopiedFiles!(host.canonicalize(repo.dir), "w/a@2.0.0", [{ include: ["docs/**", "*.json"] }], destination, hostContext({ services: { "git.runner": realGitRunner(), "recipes.copies": realRecipeCopies() } }));
+
+        expect(await filesUnder(destination)).toEqual(["docs/install.md"]);
+    });
+
+    /**
+     * A directory that is not a git repository has every matching file on disk copied.
+     *
+     * fetchCopiedFiles(dir, "t", [{ include: ["docs/*.md"], exclude: ["docs/skip.md"] }], dest);  // dest/docs/a.md
+     */
+    it("should copy every matching file from a directory that is not a git repository", async () => {
+        await mkdir(path.join(root, "docs"), { recursive: true });
+        await writeFile(path.join(root, "docs", "a.md"), "a");
+        await writeFile(path.join(root, "docs", "skip.md"), "skip");
+
+        const destination = path.join(root, "out");
+
+        await host.fetchCopiedFiles!(host.canonicalize(root), "t", [{ include: ["docs/*.md"], exclude: ["docs/skip.md"] }], destination, hostContext({ services: { "git.runner": noGit(), "recipes.copies": realRecipeCopies() } }));
+
+        expect(await filesUnder(destination)).toEqual(["docs/a.md"]);
     });
 });

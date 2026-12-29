@@ -163,6 +163,32 @@ first (as does anything written `project:namespace/recipe`), then the project's 
 repositories, as for any ref. When a project recipe stops needing one, the next build removes it
 from the lockfile. `sous lock rebuild` and `sous doctor` take project recipes into account.
 
+## Copying files from the project
+
+A project recipe can ship files that live elsewhere in the project, with
+[`copies`](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository): the project's `docs/` inside a
+skill, a rules file as a memory, a JSON file a `$file` reads. For a project recipe, `relativeTo: repo` (the
+default) starts the patterns at the project root, the folder holding `.sous/`, and every build reads the files
+from the working tree, taking only the files git tracks (every file on disk when the project is not a git
+checkout):
+
+```yaml
+# .sous/recipes/tooling/rules/sous.recipe.yaml
+formatVersion: 1
+name: rules
+copies:
+  - include:
+      - docs/rules.md
+    destination: memories
+contents:
+  - kind: memories
+    include:
+      - memories/*.md
+```
+
+`docs/rules.md` becomes the recipe's `memories/rules.md`, so it is compiled into the memories file like any
+memory. An edit to the file shows in the next build.
+
 ## Code in a project recipe
 
 A project recipe's [sous plugin](repositories-authoring.md#recipes-that-ship-sous-plugins) and its

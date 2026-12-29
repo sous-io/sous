@@ -99,6 +99,17 @@ describe("resolveOutputPath", () => {
         expect(resolveOutputPath({ source: "/t/src/subdir/entry.tpl.md", globBase: "/t/src" }, { destinationDir: "/t/dest" })).toBe("/t/dest/subdir/entry.md");
     });
 
+    /**
+     * A verbatim source keeps `.tpl.` in its output name.
+     *
+     * resolveOutputPath({ source: "/t/src/x.tpl.md", globBase: "/t/src", verbatim: true }, { destinationDir: "/t/dest" })
+     * // -> "/t/dest/x.tpl.md"
+     */
+    it("should keep .tpl. in the output filename of a verbatim source", () => {
+        expect(resolveOutputPath({ source: "/t/src/sub/x.tpl.md", globBase: "/t/src", verbatim: true }, { destinationDir: "/t/dest" })).toBe("/t/dest/sub/x.tpl.md");
+        expect(resolveOutputPath({ source: "/t/src/x.tpl.md", verbatim: true }, { destinationDir: "/t/dest" })).toBe("/t/dest/x.tpl.md");
+    });
+
     /** A destination file is used as it is; an output naming neither writes nothing. */
     it("uses a destinationFile as it is, and gives nothing for neither", () => {
         expect(resolveOutputPath({ source: "/a.tpl.md" }, { destinationFile: "/out/a.tpl.md", destinationDir: "/x" })).toBe("/out/a.tpl.md");

@@ -26,6 +26,8 @@ export interface FoundSkill extends SkillSource {
     readonly base: string;
     /** The skill's inline files (`{ $inline, path }` in a manifest), by absolute path: no file exists there. */
     readonly inline?: ReadonlyMap<string, string>;
+    /** The skill's files a `verbatim` copy brought in, by absolute path: written byte for byte, names unchanged. */
+    readonly verbatim?: ReadonlySet<string>;
 }
 
 /** Something wrong with the user's own skill directories. */
@@ -97,12 +99,17 @@ export function findSkills(input: FindSkillsInput): FoundSkills {
 function recipeSkills(content: ActiveRecipeContent, repository: string | undefined): FoundSkill[] {
     const byBase = new Map<string, string[]>();
     const inline = new Map<string, string>();
+    const verbatim = new Set<string>();
 
-    for (const { base, file, content: text } of content.files) {
+    for (const { base, file, content: text, verbatim: asWritten } of content.files) {
         byBase.set(base, [...(byBase.get(base) ?? []), file]);
 
         if (text !== undefined) {
             inline.set(file, text);
+        }
+
+        if (asWritten === true) {
+            verbatim.add(file);
         }
     }
 
@@ -111,14 +118,16 @@ function recipeSkills(content: ActiveRecipeContent, repository: string | undefin
         [...byBase].map(([base, files]) => ({ base, files })),
     );
 
-    if (inline.size === 0) {
+    if (inline.size === 0 && verbatim.size === 0) {
         return skills;
     }
 
     return skills.map((skill) => {
-        const own = new Map([...inline].filter(([file]) => skill.files.some((relative) => path.join(skill.dir, relative) === file)));
+        const owns = (file: string) => skill.files.some((relative) => path.join(skill.dir, relative) === file);
+        const own = new Map([...inline].filter(([file]) => owns(file)));
+        const ownVerbatim = new Set([...verbatim].filter(owns));
 
-        return own.size === 0 ? skill : { ...skill, inline: own };
+        return { ...skill, ...(own.size === 0 ? {} : { inline: own }), ...(ownVerbatim.size === 0 ? {} : { verbatim: ownVerbatim }) };
     });
 }
 

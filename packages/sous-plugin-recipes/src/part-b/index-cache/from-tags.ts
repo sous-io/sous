@@ -20,11 +20,18 @@
  *
  * A version's content hash is the `Sous-Hash: sha256-...` line of its annotated tag's message. A
  * tag made by hand carries none: its recipe folder is fetched and hashed once, and the hash kept.
+ * A version whose manifest has `copies` records them (`IndexVersion.copies`) the same way: the
+ * hash from the tag's `Sous-Copies-Hash` line, or, without one, from the files its copies match,
+ * checked out at the tag once (the folders their patterns start in) and listed by `recipes.copies`.
+ * A version whose folder or copies cannot be hashed is left out of the index. A tag kept by a sous
+ * that predates copies has no record of them, so it gets them the next time the index is built.
  *
  * Describing a version's dependencies needs `sous-plugin-refs`, whose services exist only once the
  * config is built. A build made while the config is being built (the `recipes.fetch` contributor)
  * leaves the dependencies out and says so (`complete: false`); the caller hands that index to the one
- * read that asked, and keeps nothing of it but the tag entries, which a later build completes.
+ * read that asked, and keeps nothing of it but the tag entries, which a later build completes. That
+ * index still records each version's copies, from `Sous-Copies-Hash` or hashed by hand at the tag,
+ * so a recipe restored then gets its copied files.
  */
 
 import fs from "node:fs";
@@ -32,10 +39,23 @@ import os from "node:os";
 import path from "node:path";
 import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { stableJsonStringify } from "@sous-io/sous-plugin-formats";
-import type { ContentHash, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion, RecipeTag } from "@sous-io/sous-plugin-formats/types";
+import { copyGitPaths, readsEveryCopy, stableJsonStringify } from "@sous-io/sous-plugin-formats";
+import type { ContentHash, IndexCopies, IndexFile, IndexRecipe, IndexRetiredRecipe, IndexVersion, RecipeTag } from "@sous-io/sous-plugin-formats/types";
 import type { CanonicalRepository } from "@sous-io/sous-plugin-refs/types";
-import type { IndexReader, RemoteTag, RepositoryHostContext, RepositoryHostEntity, RepositoryToken, RepoSnapshot, SettledDependency, TreeReader, VersionDescription } from "../../types.js";
+import type {
+    IndexReader,
+    PublishedRecipe,
+    RemoteTag,
+    RepositoryHostContext,
+    RepositoryHostEntity,
+    RepositoryToken,
+    RepoSnapshot,
+    SettledDependency,
+    SnapshotRecipe,
+    TreeReader,
+    VersionDescription,
+} from "../../types.js";
+import { copySourcesOf, describeCopies } from "../published/copies-of.js";
 import { PublishedData } from "../published/published-data.js";
 import { settleDependencyLocations } from "../published/settle.js";
 import { readRepoSnapshot } from "../published/snapshot.js";
@@ -46,6 +66,19 @@ import { identitySegments, messageOf } from "../support.js";
 
 /** How many `git ls-tree` processes run at once. */
 const LISTING_CONCURRENCY = 8;
+
+/**
+ * What the index records about a version beyond the hash, as kept for one tag.
+ */
+export interface CachedDescription extends VersionDescription {
+    /**
+     * The version's copies. `null` when its manifest has none (or could not be read at the tag), so
+     * they are never described again; absent on a tag kept by a sous that predates copies (1.8.0),
+     * which describes them on the next build. An older sous building its index from this cache
+     * drops the key (an unknown key of an index version), whatever its value.
+     */
+    readonly copies?: IndexCopies | null;
+}
 
 /** What is kept about one tag. */
 export interface CachedTag {
@@ -62,7 +95,7 @@ export interface CachedTag {
     /** The description its manifest gave. */
     readonly summary?: string;
     /** What the index records beyond the hash; absent until the version could be described. */
-    readonly described?: VersionDescription;
+    readonly described?: CachedDescription;
     readonly leftOut?: string;
 }
 
@@ -208,11 +241,12 @@ export class TagsIndexBuilder {
             }
         };
         const describes = canDescribe(tools);
-        // A tag described by a sous that predates contents (ADR 0052) gets them from its tree's listing.
-        const undescribed = describes
-            ? Object.entries(tags).filter(([, tag]) => tag.hash !== undefined && (tag.described === undefined || (tag.described.variables !== undefined && tag.described.contents === undefined)))
-            : [];
-        const commits = [...new Set([head, ...fresh.map((tag) => tag.remote.commit), ...undescribed.map(([, tag]) => tag.commit)])];
+        // A tag described by a sous that predates contents (ADR 0052) gets them from its tree's listing,
+        // and one described by a sous that predates copies gets those added.
+        const undescribed = describes ? Object.entries(tags).filter(([, tag]) => tag.hash !== undefined && (needsDescribing(tag) || needsCopies(tag))) : [];
+        // A build that cannot describe still reads, at kept tags an earlier such build left undescribed, the copies their messages carry.
+        const awaitingDescription = describes ? [] : Object.entries(tags).filter(([, tag]) => tag.hash !== undefined && tag.described === undefined);
+        const commits = [...new Set([head, ...fresh.map((tag) => tag.remote.commit), ...[...undescribed, ...awaitingDescription].map(([, tag]) => tag.commit)])];
         const read = await this.readSnapshots(tools, gitDir, commits, loaded, fetchObjects, target.identity);
         const headSnapshot = read.snapshots.get(head);
 
@@ -235,27 +269,92 @@ export class TagsIndexBuilder {
         }
 
         const published = new PublishedData(tools);
-        const describe = async (commit: string, key: string): Promise<VersionDescription | undefined> => {
-            const snapshot = read.snapshots.get(commit);
-            const tagged = snapshot?.recipes.find((recipe) => recipe.key === key);
+        let factsRead: Promise<Map<string, TagFacts>> | undefined;
+        // Read once, and only when a tag needs its message.
+        const factsOf = () => (factsRead ??= tagFacts(tools, gitDir));
+        const byHand = new Map<string, HashByHand>();
+        const copyProblems = new Map<string, string>();
+        // A build that cannot describe versions still knows their copies, from the tag message or hashed
+        // by hand, and a restore during the config build needs them; they go in this build's index
+        // only, never the cache, which keeps the tag undescribed for a complete build.
+        const undescribedCopies = new Map<string, IndexCopies>();
+        const copiesOfUndescribed = async (name: string, commit: string, tagged: SnapshotRecipe): Promise<void> => {
+            if ((tagged.manifest.copies ?? []).length === 0 || !readsEveryCopy(tagged.raw)) {
+                return;
+            }
 
-            // Release records a version whose recipe it could not read at the tag without dependencies.
-            if (snapshot === undefined || tagged === undefined) {
+            try {
+                const sources = copySourcesOf(tagged);
+                const message = (await factsOf()).get(name)?.message;
+                const hash = message === undefined ? undefined : tools.tags.parseCopiesHash(message);
+
+                if (hash !== undefined) {
+                    undescribedCopies.set(name, { hash, sources });
+                    return;
+                }
+
+                byHand.set(name, { ...(byHand.get(name) ?? { name, commit }), copies: tagged, undescribed: true });
+            } catch {
+                // A pattern that climbs out is reported by the complete build, which leaves the version out.
+            }
+        };
+        /**
+         * The copies part of a tag's description: `null` when its manifest has none; the hash its
+         * message carries; or nothing yet, the tag queued to be hashed by hand. Nothing, and never
+         * queued, when this Sous cannot read every copy (written for a newer Sous): the hash covers
+         * files of copies it would not download. Left undescribed, the tag is read again by the
+         * next build, so a newer Sous records its copies.
+         */
+        const copiesOfTag = async (name: string, commit: string, tagged: SnapshotRecipe | undefined): Promise<Pick<CachedDescription, "copies">> => {
+            if (tagged === undefined || (tagged.manifest.copies ?? []).length === 0) {
+                return { copies: null };
+            }
+
+            if (!readsEveryCopy(tagged.raw)) {
                 return {};
             }
 
+            try {
+                const sources = copySourcesOf(tagged);
+                const message = (await factsOf()).get(name)?.message;
+                const hash = message === undefined ? undefined : tools.tags.parseCopiesHash(message);
+
+                if (hash !== undefined) {
+                    return { copies: { hash, sources } };
+                }
+
+                byHand.set(name, { ...(byHand.get(name) ?? { name, commit }), copies: tagged });
+            } catch (error) {
+                copyProblems.set(name, `its copies cannot be read at the tag: ${messageOf(error)}`);
+            }
+
+            return {};
+        };
+        const taggedAt = (commit: string, key: string) => {
+            const snapshot = read.snapshots.get(commit);
+
+            return { snapshot, tagged: snapshot?.recipes.find((recipe) => recipe.key === key) };
+        };
+        const describe = async (name: string, commit: string, key: string): Promise<CachedDescription | undefined> => {
+            const { snapshot, tagged } = taggedAt(commit, key);
+
+            // Release records a version whose recipe it could not read at the tag without dependencies.
+            if (snapshot === undefined || tagged === undefined) {
+                return { copies: null };
+            }
+
             if (!describes) {
+                await copiesOfUndescribed(name, commit, tagged);
                 return undefined;
             }
 
             const reader = read.readers.get(commit);
             const contents = reader === undefined ? undefined : await published.contentsOf(reader, tagged);
 
-            return { ...published.describeVersion(snapshot, tagged, { settled }), ...(contents === undefined ? {} : { contents }) };
+            return { ...published.describeVersion(snapshot, tagged, { settled }), ...(contents === undefined ? {} : { contents }), ...(await copiesOfTag(name, commit, tagged)) };
         };
         const live = new Map(headSnapshot.recipes.map((recipe) => [recipe.key, recipe]));
-        const facts = fresh.length > 0 ? await tagFacts(tools, gitDir) : new Map<string, TagFacts>();
-        const unhashed: Array<{ name: string; commit: string; path: string }> = [];
+        const facts = fresh.length > 0 ? await factsOf() : new Map<string, TagFacts>();
 
         for (const tag of fresh) {
             const key = tools.tags.keyOf(tag.parsed);
@@ -272,7 +371,7 @@ export class TagsIndexBuilder {
 
             const fact = facts.get(tag.remote.name);
             const hash = fact?.message === undefined ? undefined : tools.tags.parseHash(fact.message);
-            const described = await describe(tag.remote.commit, key);
+            const described = await describe(tag.remote.name, tag.remote.commit, key);
 
             tags[tag.remote.name] = {
                 ...base,
@@ -284,28 +383,52 @@ export class TagsIndexBuilder {
             };
 
             if (hash === undefined) {
-                unhashed.push({ name: tag.remote.name, commit: tag.remote.commit, path: normalizeTreePath(recipePath) });
+                byHand.set(tag.remote.name, { ...(byHand.get(tag.remote.name) ?? { name: tag.remote.name, commit: tag.remote.commit }), folder: normalizeTreePath(recipePath) });
             }
         }
 
         for (const [name, tag] of undescribed) {
-            const described = await describe(tag.commit, tag.key);
+            if (needsDescribing(tag)) {
+                const described = await describe(name, tag.commit, tag.key);
 
-            tags[name] = { ...tag, ...(described === undefined ? {} : { described }) };
+                tags[name] = { ...tag, ...(described === undefined ? {} : { described }) };
+            } else {
+                tags[name] = { ...tag, described: { ...tag.described, ...(await copiesOfTag(name, tag.commit, taggedAt(tag.commit, tag.key).tagged)) } };
+            }
         }
 
-        await this.hashByHand(tools, gitDir, unhashed, tags, fetchObjects);
+        for (const [name, tag] of awaitingDescription) {
+            const { tagged } = taggedAt(tag.commit, tag.key);
+
+            if (tagged !== undefined) {
+                await copiesOfUndescribed(name, tag.commit, tagged);
+            }
+        }
+
+        for (const [name, reason] of copyProblems) {
+            tags[name] = leftOut(tags[name]!, reason);
+        }
+
+        await this.hashByHand(tools, gitDir, [...byHand.values()].filter((one) => !copyProblems.has(one.name)), tags, undescribedCopies, fetchObjects);
 
         this.writeCache(target.identity, { formatVersion: 1, loaded: [...loaded].sort(), tags: sortKeys(tags), settled: sortKeys(Object.fromEntries(settled)) });
 
-        const assembled = this.assemble(tools, headSnapshot, tags, settled, target.fallbackName, describes);
+        const assembled = this.assemble(tools, headSnapshot, tags, settled, target.fallbackName, describes, undescribedCopies);
         const index = tools.indexFile.parse(assembled, `the index built from the tags of ${target.identity}`);
 
         return { index, text: stableJsonStringify(assembled), complete: describes, url };
     }
 
     /** The index, from the manifest at `HEAD` and every tag's entry. */
-    private assemble(tools: PublishedTools, head: RepoSnapshot, tags: Record<string, CachedTag>, settled: Map<string, SettledDependency>, fallbackName: string, describes: boolean): IndexFile {
+    private assemble(
+        tools: PublishedTools,
+        head: RepoSnapshot,
+        tags: Record<string, CachedTag>,
+        settled: Map<string, SettledDependency>,
+        fallbackName: string,
+        describes: boolean,
+        undescribedCopies: ReadonlyMap<string, IndexCopies>,
+    ): IndexFile {
         const namespaces: IndexFile["namespaces"] = {};
 
         for (const [name, declaration] of Object.entries(head.manifest.namespaces ?? {})) {
@@ -332,7 +455,7 @@ export class TagsIndexBuilder {
                     tag: name,
                     prerelease: semver.prerelease(tag.version) !== null,
                     ...(tag.releasedAt === undefined ? {} : { releasedAt: tag.releasedAt }),
-                    ...(tag.described ?? {}),
+                    ...(tag.described === undefined ? copiesField(undescribedCopies.get(name)) : indexFieldsOf(tag.described)),
                 } as IndexVersion;
             }
 
@@ -509,27 +632,37 @@ export class TagsIndexBuilder {
     }
 
     /**
-     * Hashes the recipe folder of each tag whose message carries no `Sous-Hash`: its files are fetched
-     * in one request, checked out into a temporary directory, and hashed as release hashes them.
+     * Hashes what each tag's message carries no hash for: its recipe folder (no `Sous-Hash`), its
+     * copies (no `Sous-Copies-Hash`), or both. The files are fetched in one request, each tag's
+     * checked out once into a temporary directory (the recipe folder, and the folders its copies'
+     * patterns start in), and hashed as release hashes them; the copies are listed by
+     * `recipes.copies`, which refuses a symbolic link. A tag that cannot be hashed is left out. The
+     * copies of a tag this build does not describe go in `undescribedCopies`, not in its entry.
      */
     private async hashByHand(
         tools: PublishedTools,
         gitDir: string,
-        unhashed: ReadonlyArray<{ name: string; commit: string; path: string }>,
+        work: readonly HashByHand[],
         tags: Record<string, CachedTag>,
+        undescribedCopies: Map<string, IndexCopies>,
         fetchObjects: (objects: readonly string[]) => Promise<void>,
     ): Promise<void> {
-        if (unhashed.length === 0) {
+        if (work.length === 0) {
             return;
         }
 
         const objects: string[] = [];
+        const pathsOf = new Map<string, string[]>();
 
-        for (const one of unhashed) {
+        for (const one of work) {
             const listing = await listTree(tools.git, gitDir, one.commit);
+            const paths = [...(one.folder === undefined ? [] : [one.folder]), ...(one.copies === undefined ? [] : copyCheckoutPaths(one.copies, listing))];
+            const inPaths = (file: string) => paths.some((wanted) => wanted === "" || file === wanted || file.startsWith(`${wanted}/`));
+
+            pathsOf.set(one.name, paths);
 
             for (const [file, object] of listing.files) {
-                if (file.startsWith(`${one.path}/`)) {
+                if (inPaths(file)) {
                     objects.push(object);
                 }
             }
@@ -537,21 +670,47 @@ export class TagsIndexBuilder {
 
         await fetchObjects([...new Set(objects)]);
 
-        for (const one of unhashed) {
-            const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), "sous-tag-hash-"));
+        for (const one of work) {
+            const scratch = await fs.promises.mkdtemp(path.join(os.tmpdir(), "sous-tag-hash-"));
+            let reading = one.folder === undefined ? "copies" : "folder";
 
             try {
-                const tree = path.join(work, "tree");
+                const tree = path.join(scratch, "tree");
+                const paths = pathsOf.get(one.name)!;
 
                 await fs.promises.mkdir(tree);
-                await tools.git.run(["--work-tree", tree, "checkout", one.commit, "--", one.path], { cwd: gitDir, env: { GIT_INDEX_FILE: path.join(work, "index") } });
-                tags[one.name] = { ...tags[one.name]!, hash: await tools.hash.hashDirectory(path.join(tree, ...one.path.split("/"))) };
-            } catch (error) {
-                const { hash: _hash, ...rest } = tags[one.name]!;
 
-                tags[one.name] = { ...rest, leftOut: `its folder '${one.path}' could not be read at the tag: ${messageOf(error)}` };
+                if (paths.length > 0) {
+                    const pathspecs = paths.map((wanted) => (wanted === "" ? "." : wanted));
+
+                    // A copy folder named `:x` is a path, never pathspec magic, as `git ls-files` reads it.
+                    await tools.git.run(["--literal-pathspecs", "--work-tree", tree, "checkout", one.commit, "--", ...pathspecs], { cwd: gitDir, env: { GIT_INDEX_FILE: path.join(scratch, "index") } });
+                }
+
+                if (one.folder !== undefined) {
+                    tags[one.name] = { ...tags[one.name]!, hash: await tools.hash.hashDirectory(path.join(tree, ...one.folder.split("/"))) };
+                }
+
+                if (one.copies !== undefined) {
+                    reading = "copies";
+
+                    const copies = await describeCopies(tools, { root: tree, tracked: false }, one.copies);
+
+                    if (one.undescribed !== true) {
+                        const kept = tags[one.name]!;
+
+                        tags[one.name] = { ...kept, described: { ...kept.described, copies: copies ?? null } };
+                    } else if (copies !== undefined) {
+                        undescribedCopies.set(one.name, copies);
+                    }
+                }
+            } catch (error) {
+                tags[one.name] = leftOut(
+                    tags[one.name]!,
+                    reading === "folder" ? `its folder '${one.folder}' could not be read at the tag: ${messageOf(error)}` : `its copied files could not be read at the tag: ${messageOf(error)}`,
+                );
             } finally {
-                await fs.promises.rm(work, { recursive: true, force: true });
+                await fs.promises.rm(scratch, { recursive: true, force: true });
             }
         }
     }
@@ -597,6 +756,68 @@ export class TagsIndexBuilder {
 
         return path.join(this.options.directory, ...segments, `${last}${suffix}`);
     }
+}
+
+/** One tag whose message lacks a hash: its recipe folder's, its copies', or both. */
+interface HashByHand {
+    readonly name: string;
+    readonly commit: string;
+    /** The recipe folder to hash, when the message carries no `Sous-Hash`. */
+    readonly folder?: string;
+    /** The recipe at the tag, when its copies need hashing (no `Sous-Copies-Hash`). */
+    readonly copies?: PublishedRecipe;
+    /** True when this build does not describe the tag, so its copies are not kept in its entry. */
+    readonly undescribed?: boolean;
+}
+
+/** Whether a kept tag was described by a sous that predates its description, or contents (ADR 0052). */
+function needsDescribing(tag: CachedTag): boolean {
+    return tag.described === undefined || (tag.described.variables !== undefined && tag.described.contents === undefined);
+}
+
+/** Whether a kept tag was described by a sous that predates copies, which recorded nothing about them. */
+function needsCopies(tag: CachedTag): boolean {
+    return tag.described !== undefined && !Object.hasOwn(tag.described, "copies");
+}
+
+/** A tag left out of the index, for a reason: its hash dropped. */
+function leftOut(tag: CachedTag, reason: string): CachedTag {
+    const { hash: _hash, ...rest } = tag;
+
+    return { ...rest, leftOut: reason };
+}
+
+/** The `copies` field of an index version, when there are copies. */
+function copiesField(copies: IndexCopies | undefined): Partial<IndexVersion> {
+    return copies === undefined ? {} : { copies };
+}
+
+/** What a tag's description adds to its index entry: everything but the marker of no copies. */
+function indexFieldsOf(described: CachedDescription | undefined): Partial<IndexVersion> {
+    if (described === undefined) {
+        return {};
+    }
+
+    const { copies, ...rest } = described;
+
+    return copies === null || copies === undefined ? rest : { ...rest, copies };
+}
+
+/**
+ * The paths a tag's copies are checked out from: the copies' pathspecs (`copyGitPaths`) the tag's
+ * listing holds (a path the tag lacks would fail the checkout, and holds nothing to copy anyway),
+ * or `""`, the whole tree, when the pathspecs are everything.
+ */
+function copyCheckoutPaths(recipe: PublishedRecipe, listing: TreeListing): string[] {
+    const specs = copyGitPaths(copySourcesOf(recipe)).pathspecs;
+
+    if (specs.length === 0) {
+        return [""];
+    }
+
+    const files = [...listing.files.keys()];
+
+    return specs.filter((spec) => files.some((file) => file === spec || file.startsWith(`${spec}/`)));
 }
 
 /** A cache with nothing in it. */

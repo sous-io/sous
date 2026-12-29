@@ -33,6 +33,7 @@
 
 import { z } from "zod";
 import { ConfigError } from "@sous-io/sous-plugin-api";
+import { compileRegexSpelling } from "@sous-io/sous-plugin-host";
 import {
   droppableList,
   formatObject,
@@ -49,7 +50,7 @@ import {
 import { variableDefinitionSchema } from "./variable-definition.js";
 import { recipeHandlersSchema } from "./recipe-handlers.js";
 import { requirementsSchema } from "./requirements.js";
-import type { InlineContent } from "../types.js";
+import type { InlineContent, PathModification, RecipeCopy } from "../types.js";
 
 // Variable definitions live in their own module, so the index can read them
 // without importing the ref parser this manifest needs; they are re-exported
@@ -249,6 +250,163 @@ export const recipeContentSchema = expressible(
   })
 );
 
+// --- Copies -------------------------------------------------------------------------------------
+
+/** Where a copy's `include` and `exclude` patterns start: the repository's root, or the recipe's own folder. */
+export const COPY_RELATIVE_TO = ["repo", "recipe"] as const;
+
+/**
+ * A copy's `include` or `exclude` pattern: a relative glob. It may start with `..` segments, which
+ * only `relativeTo: recipe` accepts (the copy's own check says so).
+ */
+function copyPatternSchema(label: string) {
+  return relativePathSchema(label, true, { leadingParents: true });
+}
+
+/**
+ * What `modifyPath` looks for: a plain string, matched only at the start of the path, or a regular
+ * expression written between slashes with optional flags (`/-draft/g`). An expression that does not
+ * compile is refused, naming the value.
+ */
+const pathFindSchema = z
+  .string({ error: "must be a string, or a regular expression written between slashes, such as '/^docs\\//'" })
+  .min(1, "must not be empty")
+  .superRefine((value, ctx) => {
+    try {
+      compileRegexSpelling(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        message: `${JSON.stringify(value)} is written as a regular expression, but it is not a valid one: ${(error as Error).message}`,
+      });
+    }
+  });
+
+/**
+ * The error of a union whose value failed in a branch of its own type: that branch's problem (a
+ * regular expression that does not compile) rather than the union's general message. When every
+ * branch refused the value's type, the general message.
+ */
+function unionError(general: string) {
+  return (issue: { errors?: readonly (readonly UnionBranchIssue[])[] }): string => {
+    const specific = (issue.errors ?? []).filter((branch) => !refusesType(branch));
+    return specific.length === 1 && specific[0]!.length > 0 ? specific[0]![0]!.message : general;
+  };
+}
+
+/** The part of a zod issue `unionError` reads. */
+interface UnionBranchIssue {
+  readonly code: string;
+  readonly message: string;
+  readonly path?: readonly PropertyKey[];
+  readonly errors?: readonly (readonly UnionBranchIssue[])[];
+}
+
+/**
+ * Whether a union branch refused the value's type itself (zod may add more problems beside that
+ * one, such as a list's length checked on a string): an `invalid_type` at the value, or a union
+ * there whose every branch refused it.
+ */
+function refusesType(branch: readonly UnionBranchIssue[]): boolean {
+  return branch.some(
+    (issue) =>
+      (issue.path ?? []).length === 0 &&
+      (issue.code === "invalid_type" || (issue.code === "invalid_union" && (issue.errors ?? []).every(refusesType)))
+  );
+}
+
+/** One `modifyPath` step written as an object: what to find, and what goes in its place (default `""`). */
+const pathModificationObjectSchema = formatObject({
+  /** A string matched at the start of the path, or a regular expression between slashes. */
+  find: pathFindSchema,
+  /** What replaces the match; with a regular expression it may use captured groups (`$1`). */
+  replace: z.string({ error: "must be a string" }).default(""),
+});
+
+/** One `modifyPath` step as a manifest may write it: a string, a regular expression string, or `{ find, replace? }`. */
+const pathModificationStepSchema = z
+  .union([pathFindSchema, pathModificationObjectSchema], {
+    error: unionError("must be a string, a regular expression written between slashes, or an object with 'find' and an optional 'replace'"),
+  })
+  .transform((step): PathModification => (typeof step === "string" ? { find: step, replace: "" } : { find: step.find, replace: step.replace }));
+
+/**
+ * `modifyPath` as a manifest may write it: one step, or a list of steps applied in order. Read as
+ * the list of `{ find, replace }` steps, whichever form was written.
+ */
+const modifyPathSchema = z
+  .union([pathModificationStepSchema, z.array(pathModificationStepSchema).min(1, "must list at least one step")], {
+    error: unionError("must be a string, a regular expression written between slashes, an object with 'find' and an optional 'replace', or a list of those"),
+  })
+  .transform((value): PathModification[] => (Array.isArray(value) ? value : [value]));
+
+/**
+ * One copy: files from elsewhere in the recipe's repository, brought into the recipe at
+ * `destination` and treated from then on as the recipe's own files. Plain values only; the
+ * manifest's `copies` refuses expressions (see `refuseCopyExpressions`).
+ */
+export const recipeCopySchema = formatObject({
+  /** Where `include` and `exclude` start: `repo` (the repository's root, the default) or `recipe` (the recipe's folder). */
+  relativeTo: z.enum(COPY_RELATIVE_TO, { error: "must be 'repo' or 'recipe'" }).default("repo"),
+  /** Glob patterns naming the files to copy. */
+  include: z.array(copyPatternSchema("an include pattern")).min(1, "must list at least one include pattern"),
+  /** Glob patterns left out of the copy. A plain list: leaving one out would copy more. */
+  exclude: z.array(copyPatternSchema("an exclude pattern")).optional(),
+  /** The folder inside the recipe the files land in: a plain relative path. */
+  destination: relativePathSchema("the destination"),
+  /** `true` writes the files byte for byte under their own names; `false` (the default) processes them like the recipe's own files. */
+  verbatim: z.boolean({ error: "must be true or false" }).default(false),
+  /** Changes each file's path before it lands under `destination`, replacing the default rule. */
+  modifyPath: modifyPathSchema.optional(),
+}).superRefine((copy, ctx) => {
+  if (copy.relativeTo === "recipe") return;
+
+  const refuseParents = (patterns: readonly string[] | undefined, key: "include" | "exclude") => {
+    patterns?.forEach((pattern, index) => {
+      if (pattern === ".." || pattern.startsWith("../")) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key, index],
+          message: `the pattern '${pattern}' starts with '..', which only a copy with 'relativeTo: recipe' accepts`,
+        });
+      }
+    });
+  };
+
+  refuseParents(copy.include, "include");
+  refuseParents(copy.exclude, "exclude");
+});
+
+/**
+ * Refuses an expression anywhere inside `copies`: every subscriber must fetch the same files, so a
+ * copy holds plain values only. The issue names where the expression is.
+ */
+function refuseCopyExpressions(value: unknown, ctx: z.RefinementCtx): void {
+  const visit = (node: unknown, path: PropertyKey[]): void => {
+    if (isManifestExpression(node)) {
+      const keys = Object.keys(node).filter((key) => EXPRESSION_KEY.test(key)).map((key) => `'${key}'`).join(", ");
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message:
+          `holds an expression (${keys}); 'copies' takes plain values only, because every ` +
+          "subscriber must fetch the same files",
+      });
+      return;
+    }
+    if (Array.isArray(node)) node.forEach((item, index) => visit(item, [...path, index]));
+    else if (typeof node === "object" && node !== null) Object.entries(node).forEach(([key, item]) => visit(item, [...path, key]));
+  };
+
+  visit(value, []);
+}
+
+/**
+ * The manifest's `copies` list. An expression anywhere in it refuses the manifest. Otherwise each
+ * copy that fails is left out alone: it removes only the files it would bring.
+ */
+const recipeCopiesSchema = z.unknown().superRefine(refuseCopyExpressions).pipe(droppableList(recipeCopySchema));
+
 // --- Edits --------------------------------------------------------------------------------------
 
 /**
@@ -336,6 +494,12 @@ export function createRecipeManifestSchema(check: DependencyRefChecker = acceptA
    */
   recommends: recommendationListSchema(check).optional(),
   /**
+   * Files from elsewhere in the recipe's repository, each copy brought into the recipe at its
+   * `destination`. Plain values only: an expression is refused. A copy this Sous cannot read is
+   * left out: it removes only the files it would bring.
+   */
+  copies: recipeCopiesSchema.optional(),
+  /**
    * The files this recipe contributes. A curated bundle contributes no files of
    * its own, so this may be omitted; it then defaults to an empty list. A group
    * this Sous cannot read is left out: it removes only the files it would add.
@@ -416,6 +580,58 @@ export type ContentKind = (typeof CONTENT_KINDS)[number] | (string & {});
  */
 export function parseRecipeContentGroup(value: unknown, sourceLabel: string): RecipeContentGroup {
   return parseFormat(recipeContentGroupSchema, value, sourceLabel, { label: "content group" });
+}
+
+/**
+ * Checks one copy as the config holds it, throwing a ConfigError that names the label and the path
+ * of every bad field.
+ *
+ * ```ts
+ * parseRecipeCopy({ include: ["docs/**"], destination: "references", modifyPath: "docs/" }, "acme/widget copies[0]");
+ * // -> { relativeTo: "repo", include: ["docs/**"], destination: "references", verbatim: false,
+ * //      modifyPath: [{ find: "docs/", replace: "" }] }
+ * ```
+ *
+ * @param value - The copy as the manifest or the config holds it.
+ * @param sourceLabel - Where it came from: `acme/widget copies[0]`.
+ */
+export function parseRecipeCopy(value: unknown, sourceLabel: string): RecipeCopy {
+  return parseFormat(z.unknown().superRefine(refuseCopyExpressions).pipe(recipeCopySchema), value, sourceLabel, { label: "copy" });
+}
+
+/**
+ * Whether this version of Sous reads every copy of a recipe manifest whole: `true` when the
+ * manifest has no `copies`, or when no copy and no key of one is left out; `false` when a copy or
+ * a key in one was left out, as a copy written for a newer Sous is (a `modifyPath` form, a
+ * `relativeTo` value or a key this Sous does not know). The copies this Sous reads are then fewer
+ * than the ones the recipe's release hashed. A `copies` this Sous refuses outright (an expression)
+ * counts as read: the manifest is refused when it is read for the build.
+ *
+ * ```ts
+ * readsEveryCopy({ copies: [{ include: ["docs/**"], destination: "references" }] });             // -> true
+ * readsEveryCopy({ copies: [{ include: ["docs/**"], destination: "references", later: true }] }); // -> false
+ * ```
+ *
+ * @param manifest - The manifest as parsed from its file, unchecked.
+ */
+export function readsEveryCopy(manifest: unknown): boolean {
+  const copies = typeof manifest === "object" && manifest !== null ? (manifest as Record<string, unknown>).copies : undefined;
+
+  if (copies === undefined) {
+    return true;
+  }
+
+  let whole = true;
+
+  try {
+    parseFormat(recipeCopiesSchema, copies, "copies", { label: "copies" }, () => {
+      whole = false;
+    });
+  } catch {
+    return true;
+  }
+
+  return whole;
 }
 
 /**

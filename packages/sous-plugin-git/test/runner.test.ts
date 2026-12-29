@@ -319,6 +319,49 @@ describe("git.runner with a real git", () => {
     });
 
     /**
+     * Several sparse folders in one clone each come whole, in cone mode on every git version, so
+     * the root's own files come too; nothing else does.
+     *
+     * runner.clone(url, target, { sparsePaths: ["recipes/one", "docs/guides"] });
+     * // recipes/one/a.md, docs/guides/g.md, README.md; not recipes/two/b.md, not deep/docs/guides/x.md
+     */
+    it("should check out several sparse folders whole, with the root's own files", async () => {
+        const runner = await runnerReal();
+        const target = path.join(dir, "several");
+
+        mkdirSync(path.join(repo, "docs", "guides"), { recursive: true });
+        mkdirSync(path.join(repo, "deep", "docs", "guides"), { recursive: true });
+        writeFileSync(path.join(repo, "docs", "guides", "g.md"), "g\n");
+        writeFileSync(path.join(repo, "deep", "docs", "guides", "x.md"), "x\n");
+        git(repo, "add", ".");
+        git(repo, "commit", "--quiet", "-m", "docs");
+        git(repo, "tag", "with-docs");
+
+        await runner.clone(pathToFileURL(repo).href, target, { depth: 1, branch: "with-docs", sparsePaths: ["recipes/one", "docs/guides"] });
+
+        expect(existsSync(path.join(target, "recipes", "one", "a.md"))).toBe(true);
+        expect(existsSync(path.join(target, "docs", "guides", "g.md"))).toBe(true);
+        expect(existsSync(path.join(target, "README.md"))).toBe(true);
+        expect(existsSync(path.join(target, "recipes", "two", "b.md"))).toBe(false);
+        expect(existsSync(path.join(target, "deep", "docs", "guides", "x.md"))).toBe(false);
+    });
+
+    /**
+     * An empty list of sparse folders checks out the root's own files alone.
+     *
+     * runner.clone(url, target, { sparsePaths: [] });  // README.md only
+     */
+    it("should check out only the root's own files for an empty list of sparse folders", async () => {
+        const runner = await runnerReal();
+        const target = path.join(dir, "root-only");
+
+        await runner.clone(pathToFileURL(repo).href, target, { depth: 1, branch: "workflow@1.0.0", sparsePaths: [] });
+
+        expect(existsSync(path.join(target, "README.md"))).toBe(true);
+        expect(existsSync(path.join(target, "recipes"))).toBe(false);
+    });
+
+    /**
      * A clone keeps the committed bytes even where git is set to turn LF into CRLF on checkout
      * (Git for Windows' default), because recipes are hashed over their raw bytes.
      */

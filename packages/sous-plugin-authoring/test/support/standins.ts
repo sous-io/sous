@@ -35,11 +35,11 @@ import type {
     RepoManifestFormat,
     WritableFormatParser,
 } from "@sous-io/sous-plugin-formats/types";
-import { createIgnoredRecord, namespaceManifestFormat, publishedDataOf, recipeTags, recording, repoManifestFormat } from "@sous-io/sous-plugin-formats";
+import { createIgnoredRecord, hashFiles, namespaceManifestFormat, parseRecipeCopy, publishedDataOf, recipeTags, recording, repoManifestFormat } from "@sous-io/sous-plugin-formats";
 import { hostGlobs } from "@sous-io/sous-plugin-host";
 import type { GitResult, GitRunner, GitRunOptions } from "@sous-io/sous-plugin-git/types";
-import { PublishedData, RecipeFinder } from "@sous-io/sous-plugin-recipes";
-import type { ProjectActiveRecipe, RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
+import { PublishedData, RecipeCopiesService, RecipeFinder } from "@sous-io/sous-plugin-recipes";
+import type { ProjectActiveRecipe, RecipesCopies, RecipesLinks, RepositoryHostEntity, ResolvedLink } from "@sous-io/sous-plugin-recipes/types";
 import type {
     NamedRef,
     NamespaceRef,
@@ -179,7 +179,15 @@ export const recipeManifestParser: FormatParser<RecipeManifest> = {
             ? object.variables.map((entry) => ({ required: true, secret: false, scope: "shared", ...(entry as object) }))
             : undefined;
 
-        return { ...object, contents: Array.isArray(object.contents) ? object.contents : [], ...(variables === undefined ? {} : { variables }) } as RecipeManifest;
+        // Copies are read as the real format reads them: defaults filled in, a bad entry refused.
+        const copies = Array.isArray(object.copies) ? object.copies.map((entry, index) => parseRecipeCopy(entry, `${sourceLabel} copies[${index}]`)) : undefined;
+
+        return {
+            ...object,
+            contents: Array.isArray(object.contents) ? object.contents : [],
+            ...(variables === undefined ? {} : { variables }),
+            ...(copies === undefined ? {} : { copies }),
+        } as RecipeManifest;
     },
     check(value, sourceLabel) {
         try {
@@ -366,9 +374,30 @@ export const recipeHash: FormatsRecipeHash = {
 
         return `sha256-${hash.digest("hex")}` as ContentHash;
     },
+    hashFiles,
     equal: (left, right) => left.toLowerCase() === right.toLowerCase(),
     isHash: (text): text is ContentHash => /^sha256-[0-9a-f]{64}$/.test(text),
 };
+
+// --- recipes.copies ------------------------------------------------------------------------------
+
+/** The real `recipes.copies`, its tracked files read with `git ls-files` through the given runner. */
+export function testCopies(git: GitRunner = realGit()): RecipesCopies {
+    return new RecipeCopiesService({
+        globs: hostGlobs,
+        trackedFiles: (root, paths) => {
+            const inside = git.runSync(["rev-parse", "--is-inside-work-tree"], { cwd: root, reject: false });
+
+            if (inside.exitCode !== 0) {
+                return undefined;
+            }
+
+            const result = git.runSync(["--literal-pathspecs", "ls-files", "-z", "--", ...paths], { cwd: root, reject: false });
+
+            return result.exitCode === 0 ? result.stdout.split("\0").filter((file) => file.length > 0) : undefined;
+        },
+    });
+}
 
 // --- refs -----------------------------------------------------------------------------------------
 
@@ -698,6 +727,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
     const ignored = createIgnoredRecord();
     const recipeManifest = recording(options.recipeManifest ?? recipeManifestParser, () => ignored);
     const repoManifest = recording(options.repoManifest ?? repoManifestParser, () => ignored);
+    const copies = testCopies(git);
     const finder = new RecipeFinder({
         manifests,
         recipeManifest,
@@ -714,6 +744,7 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
         repoLocation,
         indexFile: indexFileParser,
         hash: recipeHash,
+        tags: recipeTags,
         refs,
         format: refsFormat,
         locations: refsLocations(() => hosts),
@@ -732,10 +763,12 @@ export function testTools(options: TestToolsOptions = {}): AuthoringTools & { re
             tags: recipeTags,
             git,
             finder,
+            copies,
             globs: hostGlobs,
             entities,
             hostContext,
         }),
+        copies,
         ignored,
         entities,
         env: {},

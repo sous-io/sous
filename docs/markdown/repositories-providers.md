@@ -258,6 +258,18 @@ apply, exactly as they would for a manual clone: credential helpers, the SSH age
 `insteadOf` rewrites are all inherited from your git configuration. Cloning a working copy with
 `sous repo link` works the same way.
 
+**The files a recipe copies** from elsewhere in its repository (its manifest's `copies`) come the same way,
+in one more clone at the same tag: sparse to the folder each copy's `include` patterns start in (the whole
+tree for a pattern such as `**/*.md`, which starts at the root and reaches below it), keeping only the files
+the patterns match and no `exclude` pattern does, then checked against the hash the index records for them.
+A local repository with no such tag has them copied from its working tree instead, taking only the files git
+tracks.
+Downloading copied files is an optional method of a repository host (`fetchCopiedFiles` on the
+`repository-host` entity, beside `fetchRecipeTree`); the GitHub, GitLab and local hosts built into Sous have it. A
+build reading a repository through a host plugin that lacks it builds the recipe without its copied files and
+warns, naming the host (see
+[A recipe built without its copied files](repositories-troubleshooting.md#a-recipe-built-without-its-copied-files)).
+
 Sous adds one thing: the token it found for the index (from the environment or the host's command
 line tool) is handed to the HTTPS clone, so a machine with only a token can build. The token travels
 as an `Authorization` header set through git's environment for that one clone

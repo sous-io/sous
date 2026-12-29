@@ -8,6 +8,7 @@ import { indicatesEnabled } from "@sous-io/sous-plugin-api";
 import { Hash, type Context, type Tag, type TagToken } from "liquidjs";
 import type { HostGlobs } from "@sous-io/sous-plugin-host/types";
 import type { LiquidExtensionContext, LiquidFilterEntity, LiquidTagEntity, LiquidTagImplementation } from "@sous-io/sous-plugin-liquid/types";
+import { SourceFiles } from "../source-files.js";
 import { globFiles, parseGlobList, type GlobFile } from "./glob-files.js";
 import { importNamedExport } from "./import-export.js";
 import { secretCheck, sortObjectKeys } from "./secrets.js";
@@ -20,8 +21,13 @@ interface TagState {
 }
 
 /** `host.globs`, which the file tags search with. */
-function globsOf(ctx: LiquidExtensionContext): Pick<HostGlobs, "match"> {
+function globsOf(ctx: LiquidExtensionContext): Pick<HostGlobs, "match" | "isMatch"> {
     return ctx.services.get("host.globs");
+}
+
+/** The source files the compiler hands an engine it builds (`data.files`); the disk alone for any other engine. */
+function sourceFilesOf(ctx: LiquidExtensionContext): SourceFiles {
+    return ctx.data.files instanceof SourceFiles ? ctx.data.files : SourceFiles.disk;
 }
 
 /** Whether a value is a scalar a settings module can hold: a string, a finite number or a boolean. */
@@ -109,18 +115,22 @@ async function resolveFiles(tag: string, ctx: LiquidExtensionContext, hash: Reco
         throw new Error(`${tag}: a "root" attribute is required`);
     }
 
-    return globFiles(globsOf(ctx), {
-        root,
-        include: parseGlobList(hash.include != null ? String(hash.include) : undefined),
-        exclude: parseGlobList(hash.exclude != null ? String(hash.exclude) : undefined),
-    });
+    return globFiles(
+        globsOf(ctx),
+        {
+            root,
+            include: parseGlobList(hash.include != null ? String(hash.include) : undefined),
+            exclude: parseGlobList(hash.exclude != null ? String(hash.exclude) : undefined),
+        },
+        sourceFilesOf(ctx),
+    );
 }
 
-/** Attaches each file's `importName` export; files that fail to import or lack it are dropped. */
-async function attachImports(files: GlobFile[], importName: string): Promise<ResolvedFile[]> {
+/** Attaches each file's `importName` export (a virtual file's from its real file); files that fail to import or lack it are dropped. */
+async function attachImports(files: GlobFile[], importName: string, sources: SourceFiles): Promise<ResolvedFile[]> {
     const enriched = await Promise.all(
         files.map(async (file) => {
-            const value = await importNamedExport(file.path, importName);
+            const value = await importNamedExport(sources.diskPath(file.path), importName);
 
             return value === undefined ? null : { ...file, [importName]: value };
         }),
@@ -152,7 +162,7 @@ export const getFilesTag: LiquidTagEntity = {
                 const importName = hash.import != null ? String(hash.import).trim() : "";
 
                 if (importName) {
-                    files = (yield attachImports(files, importName)) as ResolvedFile[];
+                    files = (yield attachImports(files, importName, sourceFilesOf(ctx))) as ResolvedFile[];
                 }
 
                 if (this.varName) {

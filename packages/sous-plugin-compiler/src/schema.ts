@@ -84,6 +84,7 @@ export const targetSchema = z
         includeSourceComments: z.boolean().optional(),
         generateRuntimeContext: z.boolean().optional(),
         transforms: z.array(z.string()).optional(),
+        verbatim: z.boolean().optional(),
         origin: originSchema.optional(),
         outputs: z.array(outputSchema),
     })

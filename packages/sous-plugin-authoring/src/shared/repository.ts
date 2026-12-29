@@ -1,18 +1,20 @@
 /**
  * Reading and checking a recipe repository before a release or a submission does anything: every
  * folder the repository manifest lists exists and holds a recipe manifest, no two recipes share a
- * key, no namespace is described twice, no recipe publishes a symbolic link, and no two variable
- * definitions quietly claim the same environment variable.
+ * key, no namespace is described twice, no recipe publishes a symbolic link, every file a recipe's
+ * copies bring in can be taken, and no two variable definitions quietly claim the same environment
+ * variable.
  *
  * The files are read by `recipes.published` (`readSnapshot`), which a client reading a repository at a
- * tag shares; the checks a release adds are here. Nothing here runs git or touches the network.
+ * tag shares; the checks a release adds are here. Nothing here touches the network, and only the
+ * check of a recipe's copies runs git (`recipes.copies` lists the files git tracks).
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
 import { ConfigError } from "@sous-io/sous-plugin-api";
-import { possibleContentKinds, RECOMMENDATION_REASON_MAX_LENGTH, recommendationsOf } from "@sous-io/sous-plugin-formats";
+import { copySourceOf, parseRecipeCopy, possibleContentKinds, RECOMMENDATION_REASON_MAX_LENGTH, recommendationsOf } from "@sous-io/sous-plugin-formats";
 import type { FoundNamespaceFile, NamespaceSource, PublishableRecipeManifest } from "@sous-io/sous-plugin-recipes/types";
 import type { PublishedDataLocation, RepoManifest, RepoManifestLocation } from "@sous-io/sous-plugin-formats/types";
 import type { ReleaseProblem } from "../types.js";
@@ -124,6 +126,13 @@ export interface ManifestFeature {
     /** Where the recipe uses it, relative to its manifest; `undefined` when it does not. */
     where(manifest: PublishableRecipeManifest): string | undefined;
 }
+
+/**
+ * The first sous that reads a recipe manifest's `copies`. A recipe using it gets a note from
+ * `--check` rather than a `MANIFEST_FEATURES` warning (`copiesReportOutputs`), because an older
+ * sous still builds it and a `requires.sous` covering this version silences the note.
+ */
+export const COPIES_SINCE = "1.8.0";
 
 /** Every recipe manifest feature a release warns about, with the first sous that reads it. */
 export const MANIFEST_FEATURES: readonly ManifestFeature[] = [
@@ -320,6 +329,7 @@ export async function validateRepo(tools: AuthoringTools, rootDir: string): Prom
         };
 
         problems.push(...checkSymlinks(found.path, found.dir));
+        problems.push(...checkCopies(tools, snapshot.rootDir, found));
         recipes.push(found);
     }
 
@@ -645,6 +655,58 @@ function isIntentional(raw: unknown, index: number): boolean {
     const entry: unknown = variables[index];
 
     return typeof entry === "object" && entry !== null && (entry as Record<string, unknown>)[INTENTIONAL_EXTENSION_KEY] === true;
+}
+
+/**
+ * Every reason a recipe's copies cannot be released, as an error naming the recipe and the path: a
+ * copy its manifest format refuses (a `destination` that is not a plain folder inside the recipe,
+ * for one), a pattern that climbs above the repository, and anything `recipes.copies` refuses when
+ * it lists the files (a symbolic link among them, a real path that leaves the repository, a file
+ * reached through a linked folder, a path `modifyPath` makes that is refused). The checks are the
+ * owners'; each error they throw becomes a problem. A recipe without copies is not asked about.
+ */
+export function checkCopies(tools: Pick<AuthoringTools, "copies">, rootDir: string, recipe: ValidatedRecipe): ReleaseProblem[] {
+    const copies = recipe.manifest.copies ?? [];
+
+    if (copies.length === 0) {
+        return [];
+    }
+
+    const where = `${relative(rootDir, recipe.manifestPath)} copies`;
+    const recipePath = toPosix(recipe.path);
+    const problem = (error: unknown, at: string): ReleaseProblem => ({ level: "error", recipe: recipe.key, where: at, message: describeCopyError(error) });
+    const problems: ReleaseProblem[] = [];
+
+    copies.forEach((copy, index) => {
+        const label = `${recipe.key} copies[${index}]`;
+
+        try {
+            copySourceOf(parseRecipeCopy(copy, label), recipePath, label);
+        } catch (error) {
+            problems.push(problem(error, `${where}[${index}]`));
+        }
+    });
+
+    if (problems.length > 0) {
+        return problems;
+    }
+
+    try {
+        tools.copies.list({ root: rootDir, recipePath, copies, recipe: recipe.key, tracked: true });
+    } catch (error) {
+        problems.push(problem(error, where));
+    }
+
+    return problems;
+}
+
+/** A thrown error's message with its details, as one problem message. */
+function describeCopyError(error: unknown): string {
+    if (!(error instanceof Error)) {
+        return String(error);
+    }
+
+    return [error.message.trim(), ...(error instanceof ConfigError ? error.details : [])].join(" ");
 }
 
 /**

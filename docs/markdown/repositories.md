@@ -50,7 +50,9 @@ skills, memories, prompts, config layers and variable definitions in any mixture
 subscribing to it gets all of them. A recipe may ship a plugin for a coding tool (a Claude Code
 plugin, say), and it may ship a plugin for sous itself, as one bundled file (see
 [Recipes that ship sous plugins](repositories-authoring.md#recipes-that-ship-sous-plugins)). A recipe may
-also require sous plugins from npm.
+also require sous plugins from npm. A recipe is one folder, and it may also ship files from elsewhere in its
+repository, such as the project's docs inside a skill (see
+[Copy files from elsewhere in the repository](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository)).
 
 ```yaml
 # recipes/workflow/task-files/sous.recipe.yaml
@@ -174,11 +176,15 @@ download and nothing else.
 ~/.sous/cache/_indexes/github.com/sous-io/the-pantry.json
 ```
 
+A version that copies files from elsewhere in its repository has them in a second entry beside it,
+`1.0.3+copies/`, at their repository paths.
+
 `sous repo gc` collects the store back to a size cap, least recently used first, never evicting
 an entry the lockfile of the project you run it in still pins; entries another project pins may
 go, because they are re-fetchable from that project's lockfile. It also removes the download
 folders (`.sous-restore-*`, `.sous-fetch-*`) that a build stopped with Ctrl-C left in the store,
 once they are more than an hour old; every download removes such folders too before it starts.
+It keeps a version's `+copies` entry whenever it keeps the version.
 
 ### Trust
 
@@ -413,6 +419,12 @@ resolves against every recipe the lockfile pins, whatever brought it in: a recip
 to, a member of a set you subscribe to, or a library another recipe depends on. Inside a recipe,
 it resolves only against that recipe's own `depends` and `subscribes` at the versions the
 lockfile pins. The path after the recipe name may not be absolute or hold a `.` or `..` segment.
+
+A file a recipe [copies](repositories-authoring.md#copy-files-from-elsewhere-in-the-repository) from elsewhere
+in its repository is included by the path it lands at in the recipe, as if it were in the recipe's folder:
+`@~review/checklist/_partials/review-rules.md` for a copy whose `destination` is `_partials`. A copied file the
+copy marks `verbatim: true` is included exactly as written, frontmatter included, never rendered and never read
+for include lines.
 
 An include naming a recipe the lockfile does not pin fails the build. When sous can tell what
 used to bring the recipe in (a switched-off subscription, or an earlier version of a set that

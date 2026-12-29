@@ -4,6 +4,7 @@
  */
 
 import { deepEqual, isJsonObject, parseLines, stableStringify, type JsonValue } from "@sous-io/sous-lib-documents";
+import { compileRegexSpelling } from "@sous-io/sous-plugin-host";
 import { commentStyleFor, linesOfText } from "./documents-adapter.js";
 
 /** What a check reads: the file as it is about to be written. */
@@ -168,11 +169,9 @@ function blockAt(subject: CheckSubject, path: string, name: string): string[] | 
     }
 }
 
-/** A regular expression from `"^a"` or `"/^a/i"`. */
+/** A regular expression from `"/^a/i"` (read by `compileRegexSpelling`), or from the bare source `"^a"`. */
 export function toRegExp(pattern: string): RegExp {
-    const literal = /^\/(.*)\/([dgimsuvy]*)$/s.exec(pattern);
-
-    return literal ? new RegExp(literal[1]!, literal[2]) : new RegExp(pattern);
+    return compileRegexSpelling(pattern) ?? new RegExp(pattern);
 }
 
 function textOf(arg: JsonValue): string {

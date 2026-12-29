@@ -11,7 +11,9 @@
  *
  * A repository that publishes through its tags alone is read through its `file://` URL, the way git
  * reads any remote. A recipe's files come from a sparse clone of the local path at the tag; a directory that is not
- * a git repository, or has no such tag, has its folder copied from the working tree instead.
+ * a git repository, or has no such tag, has its folder copied from the working tree instead. The
+ * files a recipe copies from elsewhere in the repository come the same way; from a working tree,
+ * only the files git tracks are taken when it is a git checkout.
  */
 
 import { existsSync } from "node:fs";
@@ -20,7 +22,17 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ConfigError } from "@sous-io/sous-plugin-api";
 import type { RepositoryHostContext, RepositoryReadStrategy } from "@sous-io/sous-plugin-recipes/types";
-import { copyRecipeTree, fetchRecipeTree, formatHostedLocator, gitFailureReason, gitTagSource, type CanonicalRepository } from "@sous-io/sous-lib-repository-hosts";
+import {
+    copyRecipeTree,
+    copyWorkingTreeFiles,
+    fetchCopiedFiles,
+    fetchRecipeTree,
+    formatHostedLocator,
+    gitFailureReason,
+    gitTagSource,
+    type CanonicalRepository,
+} from "@sous-io/sous-lib-repository-hosts";
+import type { CopySource } from "@sous-io/sous-plugin-formats/types";
 import { identityOwnerPath, localRepoPath } from "./paths.js";
 import { assertLocalRepoDirectory } from "./repo-directory.js";
 import type { LocalRepositoryHost } from "./types.js";
@@ -130,9 +142,40 @@ export function createLocalHost(): LocalRepositoryHost {
 
         fetchRecipeTree: (repository, recipePath, tag, destination, ctx) => fetchLocalRecipeTree(repository, recipePath, tag, destination, ctx),
 
+        fetchCopiedFiles: (repository, tag, sources, destination, ctx) => fetchLocalCopiedFiles(repository, tag, sources, destination, ctx),
+
         // Through a `file://` URL, so git serves the directory as it serves any remote.
         tags: gitTagSource({ urls: (repository) => [repository.sshUrl] }),
     };
+}
+
+/** Whether the directory is a git repository holding the tag, so a download clones it at the tag. */
+async function hasTag(directory: string, tag: string, ctx: RepositoryHostContext): Promise<boolean> {
+    const git = ctx.services.get("git.runner");
+
+    return (await git.root(directory)) !== undefined && (await git.revParse(`refs/tags/${tag}`, directory)) !== undefined;
+}
+
+/**
+ * A recipe version's copied files: cloned at the tag from a git repository holding it; otherwise
+ * copied from the working tree (only the files git tracks, when it is a git checkout).
+ */
+async function fetchLocalCopiedFiles(
+    repository: CanonicalRepository,
+    tag: string,
+    sources: readonly CopySource[],
+    destination: string,
+    ctx: RepositoryHostContext,
+): Promise<void> {
+    const directory = repoDirectory(repository);
+
+    if (await hasTag(directory, tag, ctx)) {
+        await fetchCopiedFiles({ urls: [directory], tag, sources, destination }, ctx);
+
+        return;
+    }
+
+    await copyWorkingTreeFiles(directory, sources, destination, ctx);
 }
 
 /** A git repository holding the tag is cloned at it; anything else has its working tree copied. */
@@ -144,9 +187,8 @@ async function fetchLocalRecipeTree(
     ctx: RepositoryHostContext,
 ): Promise<void> {
     const directory = repoDirectory(repository);
-    const git = ctx.services.get("git.runner");
 
-    if ((await git.root(directory)) !== undefined && (await git.revParse(`refs/tags/${tag}`, directory)) !== undefined) {
+    if (await hasTag(directory, tag, ctx)) {
         await fetchRecipeTree({ urls: [directory], tag, recipePath, destination }, ctx);
 
         return;

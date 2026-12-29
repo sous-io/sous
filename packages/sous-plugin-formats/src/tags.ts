@@ -9,6 +9,9 @@
  *     Release core/sous-skills@1.4.0
  *
  *     Sous-Hash: sha256-3f0c...
+ *
+ * A version whose manifest has copies carries a second line after it, the hash of the copied files
+ * (`Sous-Copies-Hash: sha256-...`). A reader that predates it looks only for `Sous-Hash`.
  */
 
 import { CONTENT_HASH_PATTERN, RECIPE_KEY_PATTERN } from "./formats/patterns.js";
@@ -16,6 +19,9 @@ import type { ContentHash, FormatsTags, RecipeTag } from "./types.js";
 
 /** The name of the line in a tag message that carries the content hash. */
 export const SOUS_HASH_TRAILER = "Sous-Hash";
+
+/** The name of the line in a tag message that carries the hash of the files a version's copies bring in. */
+export const SOUS_COPIES_HASH_TRAILER = "Sous-Copies-Hash";
 
 /**
  * The tag that publishes one version of one recipe.
@@ -71,20 +77,33 @@ export function formatHashTrailer(hash: ContentHash): string {
     return `${SOUS_HASH_TRAILER}: ${hash}`;
 }
 
+/** The copies hash line of a tag message: `Sous-Copies-Hash: sha256-...`. */
+export function formatCopiesHashTrailer(hash: ContentHash): string {
+    return `${SOUS_COPIES_HASH_TRAILER}: ${hash}`;
+}
+
 /**
- * A whole annotated tag message: the subject, a blank line, then the hash line.
+ * A whole annotated tag message: the subject, a blank line, then the hash line, and the copies hash
+ * line after it when one is given.
  *
  * ```ts
  * tagMessageWithHash("Release core/one@1.0.0", "sha256-3f0c...");
  * // -> "Release core/one@1.0.0\n\nSous-Hash: sha256-3f0c...\n"
+ * tagMessageWithHash("Release core/one@1.0.0", "sha256-3f0c...", "sha256-9a1b...");
+ * // -> "Release core/one@1.0.0\n\nSous-Hash: sha256-3f0c...\nSous-Copies-Hash: sha256-9a1b...\n"
  * ```
  */
-export function tagMessageWithHash(subject: string, hash: ContentHash): string {
-    return `${subject.trimEnd()}\n\n${formatHashTrailer(hash)}\n`;
+export function tagMessageWithHash(subject: string, hash: ContentHash, copiesHash?: ContentHash): string {
+    const copiesLine = copiesHash === undefined ? "" : `${formatCopiesHashTrailer(copiesHash)}\n`;
+
+    return `${subject.trimEnd()}\n\n${formatHashTrailer(hash)}\n${copiesLine}`;
 }
 
 /** A `Sous-Hash` line: the name in any case, then the hash. */
 const HASH_TRAILER_LINE = /^sous-hash:[ \t]*(\S+)[ \t]*$/i;
+
+/** A `Sous-Copies-Hash` line: the name in any case, then the hash. */
+const COPIES_HASH_TRAILER_LINE = /^sous-copies-hash:[ \t]*(\S+)[ \t]*$/i;
 
 /**
  * The content hash a tag message carries, or `undefined` when it carries none or the value is not
@@ -97,10 +116,28 @@ const HASH_TRAILER_LINE = /^sous-hash:[ \t]*(\S+)[ \t]*$/i;
  * ```
  */
 export function parseHashTrailer(message: string): ContentHash | undefined {
+    return lastHashLine(message, HASH_TRAILER_LINE);
+}
+
+/**
+ * The copies hash a tag message carries, read the way `parseHashTrailer` reads the hash, or
+ * `undefined` when it carries none (a version with no copies, or one released before copies).
+ *
+ * ```ts
+ * parseCopiesHashTrailer("Release core/one@1.0.0\n\nSous-Hash: sha256-3f0c...\nSous-Copies-Hash: sha256-9a1b...\n");
+ * // -> "sha256-9a1b..."
+ * ```
+ */
+export function parseCopiesHashTrailer(message: string): ContentHash | undefined {
+    return lastHashLine(message, COPIES_HASH_TRAILER_LINE);
+}
+
+/** The hash on the last line matching `line`, in lowercase, or `undefined` when none holds a well-formed hash. */
+function lastHashLine(message: string, line: RegExp): ContentHash | undefined {
     let found: string | undefined;
 
-    for (const line of message.split(/\r?\n/)) {
-        const match = HASH_TRAILER_LINE.exec(line.trim());
+    for (const text of message.split(/\r?\n/)) {
+        const match = line.exec(text.trim());
 
         if (match !== null) {
             found = match[1]!.toLowerCase();
@@ -117,6 +154,8 @@ export const recipeTags: FormatsTags = {
     keyOf: recipeTagKey,
     parse: parseRecipeTag,
     hashTrailer: formatHashTrailer,
+    copiesHashTrailer: formatCopiesHashTrailer,
     messageWithHash: tagMessageWithHash,
     parseHash: parseHashTrailer,
+    parseCopiesHash: parseCopiesHashTrailer,
 };

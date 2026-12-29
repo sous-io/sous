@@ -105,7 +105,10 @@ export function contentTargets(kind: string, contents: readonly ActiveRecipeCont
                 continue;
             }
 
-            targets.push({ id, entryPoint: file.file, globBase: file.base, origin, outputs: [{ destinationDir: directory, harness: HARNESS_ID }] });
+            // A verbatim copy's file keeps its name, `.tpl.` included.
+            const verbatim = file.verbatim === true ? { verbatim: true } : {};
+
+            targets.push({ id, entryPoint: file.file, globBase: file.base, ...verbatim, origin, outputs: [{ destinationDir: directory, harness: HARNESS_ID }] });
         }
     }
 

@@ -3,7 +3,7 @@ import { indexFileSchema, parseIndexFile, stringifyIndexFile } from "./index-fil
 import { NeedsNewerSousError } from "@sous-io/sous-plugin-api";
 import type { IgnoredItem } from "./common.js";
 import { isConfigError } from "../../test/errors.js";
-import { expectIgnoredSurviveRewrite } from "../../test/support/forward-compat.js";
+import { expectIgnoredSurviveRewrite, expectOlderOutcome } from "../../test/support/forward-compat.js";
 import { VariablePriority } from "../types.js";
 
 /**
@@ -700,5 +700,98 @@ describe("a version's manifestFormatVersion and requires", () => {
 
     expect(ignored.map((item) => `${item.kind} ${item.path}`)).toEqual([`entry ${VERSION_PATH}`]);
     expect(Object.keys(value.recipes["workflow/task-files"]!.versions)).toEqual(["1.1.0-beta.1"]);
+  });
+});
+
+describe("a version's copies", () => {
+  const COPIES_HASH = `sha256-${"c".repeat(64)}`;
+
+  /** The index with `copies` set on its 1.0.0 entry. */
+  function indexWithCopies(copies: unknown) {
+    const index = validIndex();
+    Object.assign(index.recipes["workflow/task-files"].versions["1.0.0"], { copies });
+    return index;
+  }
+
+  /**
+   * A version entry may record what its copies bring in: their hash, and one
+   * source per copy, with repository-relative patterns, in manifest order.
+   *
+   * copies: { hash, sources: [{ include: ["docs/**\/*"], exclude: ["docs/adrs/**"] }, { include: ["shared/p.md"] }] }
+   * // -> read as written
+   */
+  it("should read the copies of a version entry", () => {
+    const copies = { hash: COPIES_HASH, sources: [{ include: ["docs/**/*"], exclude: ["docs/adrs/**"] }, { include: ["shared/p.md"] }] };
+    const { value, ignored } = readIndex(indexWithCopies(copies));
+
+    expect(ignored).toEqual([]);
+    expect(value.recipes["workflow/task-files"]!.versions["1.0.0"]!.copies).toEqual(copies);
+  });
+
+  /**
+   * `copies` is optional: an entry without it reads as before, so an index
+   * written before copies existed still parses, and a version with no
+   * copies records none.
+   */
+  it("should leave copies out when an entry does not record them", () => {
+    expect(readIndex(validIndex()).value.recipes["workflow/task-files"]!.versions["1.0.0"]!.copies).toBeUndefined();
+  });
+
+  /**
+   * A version entry whose copies are not valid is left out alone, as any
+   * unreadable version entry is: a source with a `..` pattern or no include
+   * pattern, a bad hash, or no sources.
+   */
+  it("should leave out a version whose copies are not valid", () => {
+    for (const copies of [
+      { hash: COPIES_HASH, sources: [{ include: ["../docs/**"] }] },
+      { hash: COPIES_HASH, sources: [{ include: [] }] },
+      { hash: COPIES_HASH, sources: [] },
+      { hash: "md5-abc", sources: [{ include: ["docs/**"] }] },
+      { sources: [{ include: ["docs/**"] }] },
+    ]) {
+      const { value, ignored } = readIndex(indexWithCopies(copies));
+
+      expect(ignored.map((item) => `${item.kind} ${item.path}`), JSON.stringify(copies)).toEqual([`entry ${VERSION_PATH}`]);
+      expect(Object.keys(value.recipes["workflow/task-files"]!.versions)).toEqual(["1.1.0-beta.1"]);
+    }
+  });
+
+  /**
+   * Without `copies`, the entry reads with nothing left out and names no
+   * files to fetch beside the recipe's own: what a Sous that predates copies
+   * does with the same index.
+   */
+  it("should give the older outcome without copies", () => {
+    expectOlderOutcome({
+      content: indexWithCopies({ hash: COPIES_HASH, sources: [{ include: ["docs/**/*"] }] }),
+      newContent: [["recipes", "workflow/task-files", "versions", "1.0.0", "copies"]],
+      read: (value) => readIndex(value),
+      outcome: (index) => index.recipes["workflow/task-files"]!.versions["1.0.0"]!.copies?.sources.flatMap((source) => source.include) ?? [],
+      olderOutcome: [],
+    });
+  });
+
+  /**
+   * A release rewriting the index keeps every version's copies as they were,
+   * and keeps what a newer Sous wrote inside them.
+   */
+  it("should keep copies, and what this Sous does not know inside them, through a rewrite", () => {
+    const copies = { hash: COPIES_HASH, sources: [{ include: ["docs/**/*"], futureSourceField: true }], futureCopiesField: 1 };
+    const index = indexWithCopies(copies);
+
+    expect([...ignoredBy(index).items].sort()).toEqual([
+      `key ${VERSION_PATH}.copies.futureCopiesField`,
+      `key ${VERSION_PATH}.copies.sources[0].futureSourceField`,
+    ]);
+
+    expectIgnoredSurviveRewrite({
+      text: JSON.stringify(index),
+      read: (text) => readIndex(JSON.parse(text)),
+      write: (value, previous) => stringifyIndexFile(value, previous, SOURCE),
+    });
+
+    const rewritten = JSON.parse(stringifyIndexFile(parseIndexFile(index, SOURCE), JSON.stringify(index), SOURCE));
+    expect(rewritten.recipes["workflow/task-files"].versions["1.0.0"].copies).toEqual(copies);
   });
 });

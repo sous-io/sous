@@ -3,12 +3,13 @@
  * `#` name, recipe and `${var}` resolution as an include line, so `{% render "#project/x.md" %}`,
  * `{% render "@docs/y.md" %}` and `{% render "~workflow/task-files/x.md" %}` all work. The leading
  * `@` is optional for a `~` or `#` path. Any other path resolves against Liquid's roots as usual.
+ * Files are read through the compiler's source files, so a virtual file renders like any other.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import type { FS } from "liquidjs";
 import type { VarScope } from "@sous-io/sous-plugin-variables/types";
+import { SourceFiles } from "../source-files.js";
 import type { CompilerIncludes } from "../types.js";
 
 /** Where a render is written. */
@@ -18,6 +19,14 @@ export interface RenderFsOptions {
     readonly scope: VarScope;
     /** The template being rendered, for the namespace resolver's scoping. */
     readonly fromFile?: string;
+    /** Where files are read. Default: the disk only. */
+    readonly files?: SourceFiles;
+    /**
+     * What Liquid reads in place of a verbatim file's text, which then stands for that text in the
+     * rendered output (a marker the compiler replaces after the render), so the text goes in as
+     * written. Without it, a verbatim file renders like any other.
+     */
+    readonly placeVerbatim?: (text: string) => string;
 }
 
 /**
@@ -25,6 +34,13 @@ export interface RenderFsOptions {
  * reaches the user instead of a bare "file not found".
  */
 export function createRenderFs(options: RenderFsOptions): FS {
+    const files = options.files ?? SourceFiles.disk;
+    const placeVerbatim = options.placeVerbatim;
+    const read = (file: string): string => {
+        const text = files.read(file).toString("utf8");
+
+        return placeVerbatim !== undefined && files.isVerbatim(file) ? placeVerbatim(text) : text;
+    };
     const resolveSymbolic = (file: string, dir: string): string | null => {
         const isAt = file.startsWith("@");
 
@@ -66,10 +82,10 @@ export function createRenderFs(options: RenderFsOptions): FS {
 
             return ext && !path.extname(joined) ? joined + ext : joined;
         },
-        existsSync: (file: string) => fs.existsSync(file),
-        exists: async (file: string) => fs.existsSync(file),
-        readFileSync: (file: string) => fs.readFileSync(file, "utf8"),
-        readFile: async (file: string) => fs.promises.readFile(file, "utf8"),
+        existsSync: (file: string) => files.exists(file),
+        exists: async (file: string) => files.exists(file),
+        readFileSync: read,
+        readFile: async (file: string) => read(file),
         dirname: (file: string) => path.dirname(file),
         sep: path.sep,
     };

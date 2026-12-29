@@ -188,15 +188,18 @@ export function splitIncludeQuery(raw: string): { path: string; query: string } 
  * a destination directory.
  *
  * A `destinationFile` is used as it stands. A `destinationDir` mirrors the source under it,
- * relative to `globBase` (or by its base name, without one), with `.tpl.` taken out of the name.
+ * relative to `globBase` (or by its base name, without one), with `.tpl.` taken out of the name,
+ * unless the source is `verbatim`, whose name is kept.
  *
  * ```ts
  * resolveOutputPath({ source: "/p/docs/a/x.tpl.md", globBase: "/p/docs" }, { destinationDir: "/out" });
  * // "/out/a/x.md"
+ * resolveOutputPath({ source: "/p/docs/a/x.tpl.md", globBase: "/p/docs", verbatim: true }, { destinationDir: "/out" });
+ * // "/out/a/x.tpl.md"
  * ```
  */
 export function resolveOutputPath(
-    unit: { readonly source: string; readonly globBase?: string | undefined },
+    unit: { readonly source: string; readonly globBase?: string | undefined; readonly verbatim?: boolean | undefined },
     output: { readonly destinationFile?: string | undefined; readonly destinationDir?: string | undefined },
 ): string | undefined {
     if (output.destinationFile) {
@@ -209,7 +212,7 @@ export function resolveOutputPath(
 
     const sourceRelative = unit.globBase ? path.relative(unit.globBase, unit.source) : path.basename(unit.source);
 
-    return path.join(output.destinationDir, sourceRelative.replace(/\.tpl\./, "."));
+    return path.join(output.destinationDir, unit.verbatim === true ? sourceRelative : sourceRelative.replace(/\.tpl\./, "."));
 }
 
 /**

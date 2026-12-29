@@ -12,8 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ConfigBuilder, ContributorDefinition } from "@sous-io/sous-plugin-api";
 import type { RecipeContentGroup } from "@sous-io/sous-plugin-formats/types";
-import { inlineText, isInline, RecipeContents } from "../../part-a/contents.js";
-import type { ActiveRecipeEntity, RecipeContentsEntry } from "../../types.js";
+import { inlineText, isInline } from "../../part-a/contents.js";
+import type { ActiveRecipeEntity, RecipeContentFile, RecipeContentsEntry } from "../../types.js";
 import { CONTRIBUTORS } from "../constants.js";
 import type { RecipesPluginOptions } from "../fetch/fetch-contributor.js";
 import type { PartBRuntime } from "../runtime.js";
@@ -125,12 +125,17 @@ export function plainContentsEntries(recipes: readonly ActiveRecipeEntity[]): Re
 
 /**
  * Every config layer the `config` entries of `recipes.contents` name, by recipe key then path, and
- * warnings. An inline layer (`{ $inline, path }`) is read by its path's extension.
+ * warnings. An inline layer (`{ $inline, path }`) is read by its path's extension. A recipe's own
+ * layers are what `match` finds (dot names left out, a link whose target cannot be read warned
+ * about); a layer a copy brings in (`copied`) is named by its path in the recipe and read from its
+ * real file, and replaces the recipe's own layer at that path.
  */
 export function readRecipeConfigLayers(
     entries: readonly RecipeContentsEntry[],
     io: {
         readonly match: (patterns: readonly string[], cwd: string, ignore: readonly string[]) => string[];
+        /** The copied files among one entry's files: `recipes.contents` `copiedFiles(entry, config, { dot: false })`. Default: none. */
+        readonly copied?: (entry: RecipeContentsEntry) => readonly RecipeContentFile[];
         readonly parse: (text: string, fileName: string) => unknown;
         readonly extraKeys?: readonly string[];
     },
@@ -151,6 +156,8 @@ export function readRecipeConfigLayers(
         const recipe = { id: recipeId };
         const found = new Set<string>();
         const inline = new Map<string, string>();
+        // A copied layer is named by its path in the recipe, and read from its real file.
+        const copied = new Map<string, string>();
 
         for (const content of byRecipe.get(recipeId)!) {
             const patterns = content.include.filter((item): item is string => typeof item === "string");
@@ -164,7 +171,15 @@ export function readRecipeConfigLayers(
                 }
             }
 
-            for (const file of patterns.length === 0 ? [] : io.match(patterns, content.dir, content.exclude ?? [])) {
+            const landed = patterns.length === 0 ? [] : (io.copied?.(content) ?? []);
+
+            for (const { file, source } of landed) {
+                copied.set(path.normalize(file), source!);
+            }
+
+            const own = patterns.length === 0 ? [] : io.match(patterns, content.dir, content.exclude ?? []).filter((file) => !copied.has(path.normalize(file)));
+
+            for (const file of [...own, ...landed.map((one) => one.file)]) {
                 const extension = path.extname(file).toLowerCase();
 
                 if ((RECIPE_LAYER_EXECUTABLE_EXTENSIONS as readonly string[]).includes(extension)) {
@@ -181,7 +196,7 @@ export function readRecipeConfigLayers(
             let raw: unknown;
 
             try {
-                raw = io.parse(inline.get(file) ?? fs.readFileSync(file, "utf8"), file);
+                raw = io.parse(inline.get(file) ?? fs.readFileSync(copied.get(file) ?? file, "utf8"), file);
             } catch (error) {
                 warnings.push(`The recipe ${recipe.id} contributes a config layer sous could not read, so none of it was merged (${file}): ${messageOf(error)}`);
                 continue;
@@ -217,17 +232,19 @@ export function configLayersContributor(runtime: PartBRuntime): ContributorDefin
 
         contribute(config: ConfigBuilder) {
             // The `config` entries of `recipes.contents` (law L8): never the manifests themselves.
-            const entries = new RecipeContents(runtime.services).entries(config, "config");
+            const contents = runtime.services.get("recipes.contents");
+            const entries = contents.entries(config, "config");
 
             if (entries.length === 0) {
                 return;
             }
 
-            const globs = runtime.services.get("host.globs");
             const manifests = runtime.services.get("formats.manifests");
             const extraKeys = config.options<RecipesPluginOptions>()?.configLayers?.allowedKeys ?? [];
+            const globs = runtime.services.get("host.globs");
             const { layers, warnings } = readRecipeConfigLayers(entries, {
                 match: (patterns, cwd, ignore) => globs.matchSync(patterns, { cwd, ignore, absolute: true }),
+                copied: (entry) => contents.copiedFiles(entry, config, { dot: false }),
                 parse: (text, file) => manifests.parseText(text, file),
                 extraKeys,
             });

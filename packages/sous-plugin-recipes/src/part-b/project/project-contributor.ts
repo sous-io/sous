@@ -17,6 +17,7 @@ import type { ProjectActiveRecipe, ProjectNamespaceDeclaration, ProjectRecipesSe
 import { CONTRIBUTORS, DEFAULT_PROJECT_RECIPE_PATHS, PROJECT_HOLDER, PROJECT_NAMESPACES_KEY, PROJECT_RECIPES_REPO, PROJECT_REPOSITORY_KEY } from "../constants.js";
 import type { PartBRuntime } from "../runtime.js";
 import { messageOf } from "../support.js";
+import { workingCopyRepository } from "../../part-a/copies.js";
 
 /** The config path `projectRecipes.exclude` entries are named by. */
 const EXCLUDE_KEY = "projectRecipes.exclude";
@@ -136,6 +137,8 @@ export function projectContributor(runtime: PartBRuntime): ContributorDefinition
                     manifest: { ...recipe.manifest, namespace: recipe.namespace },
                     namespaceFrom: recipe.namespaceFrom,
                     ...(recipe.namespaceFile === undefined ? {} : { namespaceFile: recipe.namespaceFile }),
+                    // A project's own recipe copies from the project's working copy.
+                    repository: workingCopyRepository(project.root, recipe.dir),
                 };
 
                 config.addEntity("active-recipe", entity);

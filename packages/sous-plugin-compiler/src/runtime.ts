@@ -15,6 +15,7 @@ import { BackupClock, Backups } from "./backups.js";
 import type { IncludeEnvironment, ViewMap } from "./includes.js";
 import { withHarnessFiles } from "./harness-files.js";
 import { DEFAULT_STATE_FILE } from "./schema.js";
+import { SourceFiles } from "./source-files.js";
 import { StateStore } from "./state.js";
 import type { AliasesSettings, CompilationSettings, NamespaceResolver } from "./types.js";
 
@@ -45,6 +46,7 @@ export function compilationSettings(config: Pick<BuiltConfig, "get">): Compilati
 export class CompilerRuntime {
     private cachedScope: VarScope | undefined;
     private cachedNames: { aliases: AliasMap; views: ViewMap } | undefined;
+    private cachedFiles: SourceFiles | undefined;
     /** Every file the latest full compile with this config would write, for prune. */
     produced: ReadonlySet<string> | undefined;
 
@@ -106,6 +108,13 @@ export class CompilerRuntime {
         return this.source.services.has("compiler.namespace-resolver") ? this.source.services.get("compiler.namespace-resolver") : undefined;
     }
 
+    /** Where source files are read: through `compiler.file-lookup` when a plugin registers one, else from the disk alone. */
+    sourceFiles(): SourceFiles {
+        this.cachedFiles ??= this.source.services.has("compiler.file-lookup") ? new SourceFiles(this.source.services.get("compiler.file-lookup")) : SourceFiles.disk;
+
+        return this.cachedFiles;
+    }
+
     /** The `#` names: those standing for directories become aliases, those listing files views. */
     private hashNames(): { aliases: AliasMap; views: ViewMap } {
         if (this.cachedNames) {
@@ -155,6 +164,7 @@ export class CompilerRuntime {
             views: this.views(),
             globs: this.globs(),
             namespaceResolver: this.namespaceResolver(),
+            files: this.sourceFiles(),
             substitute: (text, scope) => resolver.substitute(text, scope),
             home: homeDirectory(this.source.env),
         };

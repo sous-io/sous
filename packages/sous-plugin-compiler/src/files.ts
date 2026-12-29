@@ -110,7 +110,7 @@ function listTarget(target: CompilationTarget, index: number, env: ListEnvironme
     });
     const entriesFor = (source: string, globBase: string | undefined): CompilationFile[] =>
         outputs.flatMap((output) => {
-            const destination = resolveOutputPath({ source, ...(globBase === undefined ? {} : { globBase }) }, output);
+            const destination = resolveOutputPath({ source, ...(globBase === undefined ? {} : { globBase }), verbatim: target.verbatim }, output);
 
             if (destination === undefined) {
                 return [];
