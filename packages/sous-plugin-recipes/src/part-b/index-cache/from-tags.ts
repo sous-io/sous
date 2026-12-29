@@ -683,7 +683,8 @@ export class TagsIndexBuilder {
                 if (paths.length > 0) {
                     const pathspecs = paths.map((wanted) => (wanted === "" ? "." : wanted));
 
-                    await tools.git.run(["--work-tree", tree, "checkout", one.commit, "--", ...pathspecs], { cwd: gitDir, env: { GIT_INDEX_FILE: path.join(scratch, "index") } });
+                    // A copy folder named `:x` is a path, never pathspec magic, as `git ls-files` reads it.
+                    await tools.git.run(["--literal-pathspecs", "--work-tree", tree, "checkout", one.commit, "--", ...pathspecs], { cwd: gitDir, env: { GIT_INDEX_FILE: path.join(scratch, "index") } });
                 }
 
                 if (one.folder !== undefined) {

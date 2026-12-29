@@ -420,6 +420,30 @@ describe("TagsIndexBuilder copies", () => {
     });
 });
 
+describe("TagsIndexBuilder copies from a folder whose name starts with a colon", () => {
+    /**
+     * A copy folder named `:notes` is checked out as a path, not read as git's pathspec magic, so a
+     * tag made by hand records its copies, as a release from the working tree does.
+     *
+     * copies: [{ include: [":notes/**\/*"] }]; git tag acme/widget@1.0.0
+     * // -> versions["1.0.0"].copies == describeCopies(working tree)
+     */
+    it("should hash by hand the copies of a folder whose name starts with a colon", async () => {
+        writeRepository({ extraFiles: { ":notes/a.md": "a\n" } });
+        const manifest = path.join(repo, "recipes/widget/sous.recipe.yaml");
+
+        fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace("docs/**/*", ":notes/**/*"));
+        commitAll(repo, "copy a folder named with a colon");
+        tag("acme/widget@1.0.0");
+
+        const index = await build();
+        const copies = index.recipes["acme/widget"]!.versions["1.0.0"]!.copies;
+
+        expect(copies?.sources).toEqual([{ include: [":notes/**/*"], exclude: ["docs/adrs/**"] }]);
+        expect(copies).toEqual(await workingCopies());
+    });
+});
+
 describe("TagsIndexBuilder copies written for a newer Sous", () => {
     /** A second copy with a key this Sous does not know, as a later Sous might write one. */
     const NEWER_COPY = "  - include:\n      - notes/**/*\n    destination: skills/widget/notes\n    later: true\n";

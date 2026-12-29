@@ -304,6 +304,7 @@ function docsRepository() {
 describe("copyGitPaths() with a real git", () => {
     /** Every file of the repository the shapes are tried on. */
     const FILES = [
+        ":notes/a.md",
         "CHANGELOG.md",
         "README.md",
         "notes.txt",
@@ -328,6 +329,7 @@ describe("copyGitPaths() with a real git", () => {
         ["a brace pattern at the root", ["{docs,guides}/*.md"]],
         ["a brace pattern in a folder", ["docs/{guides,adrs}/*.md"]],
         ["a wildcard folder at the root", ["*/README.md"]],
+        ["a folder whose name starts with a colon", [":notes/**/*"]],
     ] as const;
 
     /** Runs the machine's git in `cwd` without the user's settings, with `env` added. */
@@ -422,6 +424,7 @@ describe("copyGitPaths() with a real git", () => {
             { sparseFolders: undefined, pathspecs: [] },
             { sparseFolders: ["docs"], pathspecs: ["docs"] },
             { sparseFolders: undefined, pathspecs: [] },
+            { sparseFolders: [":notes"], pathspecs: [":notes"] },
         ]);
     });
 });
